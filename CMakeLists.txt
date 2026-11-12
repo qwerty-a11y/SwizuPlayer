@@ -1,0 +1,262 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(SwizuPlayer VERSION 0.1 LANGUAGES CXX)
+
+# 链接是 Debug 构建里最慢的一步：ld.bfd 单线程合并几十兆 DWARF。
+# gold 更快但认不了 Qt 传来的 --subsystem,windows（只接受 = 形式），用不了。
+# 折中办法是少生成调试信息，用 EXPERIMENTAL_G1 开关控制，默认关闭。
+option(SWIZU_LEAN_DEBUG_INFO "Debug 构建只生成行号级调试信息，链接明显更快" OFF)
+if(SWIZU_LEAN_DEBUG_INFO)
+    add_compile_options($<$<CONFIG:Debug>:-g1>)
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Concurrent)
+
+qt_standard_project_setup(REQUIRES 6.10)
+
+# ---------------------------------------------------------------- FFmpeg
+set(FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-n9.0-latest-win64-gpl-shared-9.0"
+    CACHE PATH "FFmpeg shared build root")
+
+if(NOT EXISTS "${FFMPEG_ROOT}/include/libavcodec/avcodec.h")
+    message(FATAL_ERROR "未找到 FFmpeg 开发文件，请检查 FFMPEG_ROOT: ${FFMPEG_ROOT}")
+endif()
+
+# ---------------------------------------------------------------- FluidSynth
+# MIDI 合成的唯一后端。LGPL-2.1，与本工程的 GPL v3 兼容。
+set(FLUIDSYNTH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fluidsynth"
+    CACHE PATH "FluidSynth root")
+
+if(NOT EXISTS "${FLUIDSYNTH_ROOT}/include/fluidsynth.h")
+    message(FATAL_ERROR "未找到 FluidSynth 开发文件，请检查 FLUIDSYNTH_ROOT: ${FLUIDSYNTH_ROOT}")
+endif()
+
+# 播放核心：解码、后处理、输出、插件路由。主程序与测试探针共用同一份，
+# 两边必须跑同一条链路，否则探针量出来的东西代表不了实际播放。
+set(SWIZU_AUDIO_CORE
+    src/audio/AudioTypes.h
+    src/audio/AudioDecoder.h
+    src/audio/AudioProcessor.cpp
+    src/audio/AudioProcessor.h
+    src/audio/AudioOutput.h
+    src/audio/AudioOutputFactory.cpp
+    src/audio/NullOutput.cpp
+    src/audio/NullOutput.h
+    src/audio/AudioPlayer.cpp
+    src/audio/AudioPlayer.h
+    src/plugin/FormatPluginRegistry.cpp
+    src/plugin/FormatPluginRegistry.h
+    src/plugin/PluginDecoder.cpp
+    src/plugin/PluginDecoder.h
+    src/plugin/DecoderFactory.cpp
+    src/plugin/DecoderFactory.h
+    src/plugin/BuiltinFormatPlugins.h
+    src/plugin/PluginManifest.cpp
+    src/plugin/PluginManifest.h
+    src/plugin/ffmpeg/MediaProbe.cpp
+    src/plugin/ffmpeg/MediaProbe.h
+    src/plugin/ffmpeg/FfmpegDecoder.cpp
+    src/plugin/ffmpeg/FfmpegFormatPlugin.cpp
+    src/plugin/midi/MidiDecoder.cpp
+    src/plugin/midi/MidiLoaderImpl.cpp
+    src/plugin/midi/MidiFormatPlugin.cpp
+    src/plugin/midi/SoundFontLibrary.cpp
+    src/plugin/midi/TrackRenderer.cpp
+    src/plugin/midi/TrackRenderer.h
+    src/core/EngineConfig.cpp
+    src/core/EngineConfig.h
+)
+
+# 平台相关的音频输出实现
+if(WIN32)
+    list(APPEND SWIZU_AUDIO_CORE
+        src/audio/WasapiOutput.cpp
+        src/audio/WasapiOutput.h)
+endif()
+
+qt_add_executable(appSwizuPlayer
+    main.cpp
+    src/AppController.cpp
+    src/AppController.h
+    src/library/LibraryDatabase.cpp
+    src/library/LibraryDatabase.h
+    src/library/CoverImageProvider.cpp
+    src/library/CoverImageProvider.h
+    src/audio/LoudnessAnalyzer.cpp
+    src/audio/LoudnessAnalyzer.h
+    src/models/TrackModels.cpp
+    src/models/TrackModels.h
+    ${SWIZU_AUDIO_CORE}
+)
+
+target_include_directories(appSwizuPlayer PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins"
+    "${FFMPEG_ROOT}/include"
+    "${FLUIDSYNTH_ROOT}/include"
+)
+
+target_link_directories(appSwizuPlayer PRIVATE "${FFMPEG_ROOT}/lib")
+target_link_libraries(appSwizuPlayer PRIVATE
+    Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent
+    avformat avcodec avutil swresample
+    # MinGW 可以直接按 DLL 的导出表链接，不需要中间的 import 库
+    "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
+)
+
+# 单头文件第三方库按 C 语义书写，实现单元不参与本工程的告警口径
+set_source_files_properties(src/plugin/midi/MidiLoaderImpl.cpp
+    PROPERTIES COMPILE_OPTIONS "-w")
+
+if(WIN32)
+    target_link_libraries(appSwizuPlayer PRIVATE ole32 uuid avrt ksuser)
+endif()
+
+# ---------------------------------------------------------------- QML 模块
+set_source_files_properties(Constants.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+qt_add_qml_module(appSwizuPlayer
+    URI SwizuPlayer
+    VERSION 1.0
+    QML_FILES
+        Main.qml
+        Constants.qml
+        AlbumArt.qml
+        IconGlyph.qml
+        Txt.qml
+        SeekBar.qml
+        Segmented.qml
+        ToggleSwitch.qml
+        SettingRow.qml
+        MainPlayer.qml
+        SideBar.qml
+        PlayerBar.qml
+        QueuePanel.qml
+        PlaylistPickerDialog.qml
+        DraggableItem.qml
+        EditTrackDialog.qml
+        ActionMenu.qml
+        ConfirmDialog.qml
+        PromptDialog.qml
+        Toast.qml
+        NowPlayingPage.qml
+        TrackTable.qml
+        PlaylistsPage.qml
+        PlaylistDetailPage.qml
+        LibraryPage.qml
+        LibraryGroupGrid.qml
+        LoudnessDialog.qml
+        SettingsPage.qml
+    RESOURCES
+        IconData.js
+        covers/cover_placeholder.png
+)
+
+set_target_properties(appSwizuPlayer PROPERTIES
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
+    MACOSX_BUNDLE TRUE
+    WIN32_EXECUTABLE TRUE
+)
+
+# ---------------------------------------------------------------- MIDI 音色库
+# MIDI 文件不含波形，必须由 SoundFont 合成。音色库体积不小，发布时通常单独
+# 成包；测试构建默认随产物部署一份，省得每次手动摆放。
+set(SOUNDFONT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/soundfonts"
+    CACHE PATH "Bundled SoundFont root")
+
+option(SWIZU_BUNDLE_SOUNDFONT "把音色库部署到构建产物旁边" ON)
+
+if(SWIZU_BUNDLE_SOUNDFONT)
+    add_custom_command(TARGET appSwizuPlayer POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory
+                "$<TARGET_FILE_DIR:appSwizuPlayer>/soundfonts"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${SOUNDFONT_ROOT}/MuseScore_General.sf3"
+                "$<TARGET_FILE_DIR:appSwizuPlayer>/soundfonts/default.sf3"
+        COMMENT "部署 MIDI 音色库"
+        VERBATIM)
+endif()
+
+# ---------------------------------------------------------------- 部署
+if(WIN32)
+    get_target_property(_qmake_exe Qt6::qmake IMPORTED_LOCATION)
+    get_filename_component(_qt_bin_dir "${_qmake_exe}" DIRECTORY)
+    find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${_qt_bin_dir}")
+
+    add_custom_command(TARGET appSwizuPlayer POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory
+                "$<TARGET_FILE_DIR:appSwizuPlayer>/formatplugins"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${FFMPEG_ROOT}/bin/avcodec-63.dll"
+                "${FFMPEG_ROOT}/bin/avformat-63.dll"
+                "${FFMPEG_ROOT}/bin/avutil-61.dll"
+                "${FFMPEG_ROOT}/bin/swresample-7.dll"
+                "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
+                "${FLUIDSYNTH_ROOT}/bin/sndfile.dll"
+                "$<TARGET_FILE_DIR:appSwizuPlayer>"
+        COMMENT "部署 FFmpeg 与合成器运行库"
+        VERBATIM)
+
+    if(WINDEPLOYQT_EXECUTABLE)
+        add_custom_command(TARGET appSwizuPlayer POST_BUILD
+            COMMAND "${WINDEPLOYQT_EXECUTABLE}"
+                    --no-translations --no-system-d3d-compiler --no-opengl-sw
+                    --qmldir "${CMAKE_CURRENT_SOURCE_DIR}"
+                    "$<TARGET_FILE:appSwizuPlayer>"
+            COMMENT "部署 Qt 运行库"
+            VERBATIM)
+    endif()
+endif()
+
+# ---------------------------------------------------------------- 测试与诊断工具
+# 独立的小程序，与主程序的产物互不干扰。共用 SWIZU_AUDIO_CORE，
+# 保证量的是同一条播放链路。
+option(SWIZU_BUILD_TESTS "构建测试与诊断工具" ON)
+
+if(SWIZU_BUILD_TESTS AND WIN32)
+    qt_add_executable(audioPathProbe
+        tests/AudioPathProbe.cpp
+        ${SWIZU_AUDIO_CORE}
+    )
+
+    qt_add_executable(pcmContinuityProbe
+        tests/PcmContinuityProbe.cpp
+        ${SWIZU_AUDIO_CORE}
+    )
+
+    target_include_directories(pcmContinuityProbe PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/plugins"
+        "${FFMPEG_ROOT}/include"
+        "${FLUIDSYNTH_ROOT}/include")
+
+    target_link_directories(pcmContinuityProbe PRIVATE "${FFMPEG_ROOT}/lib")
+    target_link_libraries(pcmContinuityProbe PRIVATE
+        Qt6::Core
+        avformat avcodec avutil swresample
+        "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
+        ole32 uuid avrt ksuser)
+
+    target_include_directories(audioPathProbe PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/plugins"
+        "${FFMPEG_ROOT}/include"
+        "${FLUIDSYNTH_ROOT}/include")
+
+    target_link_directories(audioPathProbe PRIVATE "${FFMPEG_ROOT}/lib")
+    target_link_libraries(audioPathProbe PRIVATE
+        Qt6::Core
+        avformat avcodec avutil swresample
+        "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
+        ole32 uuid avrt ksuser)
+endif()
+
+install(TARGETS appSwizuPlayer
+    BUNDLE DESTINATION .
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)

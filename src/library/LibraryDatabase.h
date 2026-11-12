@@ -1,0 +1,179 @@
+#pragma once
+
+#include <QObject>
+#include <QSqlDatabase>
+#include <QVector>
+#include <QString>
+#include <QHash>
+#include <QJsonObject>
+
+/*! 曲目记录：数据库中的一行，也是播放器与界面之间传递的载体 */
+struct TrackRecord {
+    qint64 id = -1;
+    QString path;
+    QString contentHash;      // 音频区段前 1 MiB 的 SHA-256
+    QString container;        // 由文件头识别出的真实容器格式
+    QString codec;            // 音频编码名
+    QString title;
+    QString artist;
+    QString album;
+    qint64 durationMs = 0;
+    int sampleRate = 0;
+    int channels = 0;
+    int bitDepth = 0;
+    qint64 fileSize = 0;
+    qint64 addedAt = 0;
+    QString coverPath;         // 旧列兼容，供图统一使用 contentHash
+    bool liked = false;        // 收藏标记
+
+    /*! 格式相关的扩展数据，原样以 JSON 存进 extra 列。
+        格式特有的元信息（例如 MIDI 的音色库与合成规格）都放这里，
+        不必为每种格式在表结构上加一个专用列。 */
+    QJsonObject extra;
+
+    QVariantMap toVariantMap() const;
+};
+
+
+struct PlaylistRecord {
+    qint64 id = -1;
+    QString name;
+    qint64 coverTrackId = -1;
+    int trackCount = 0;
+    bool isSystem = false;     // 系统歌单不可删除
+    QString coverHash;         // 歌单首曲的 contentHash，用于取封面
+    qint64 createdAt = 0;      // 创建时刻（秒），按创建顺序排时用
+};
+
+/*! 一首曲目的电平测量记录。
+
+    单独成表而不是挂在 tracks 上：它是「对某一段具体内容的一次测量」，
+    内容一变（哈希变化）整条作废，和曲目本身的元数据是两回事。
+    两种口径各占一列，用哪种由用户在对话框里选。 */
+struct LoudnessRecord {
+    double peakDb = -200.0;
+    double lufsBs1770 = -200.0;
+    /*! 短窗响度的分布宽度，稀疏度补偿的依据 */
+    double sparsityDb = 0.0;
+    /*! 补偿后的响度 */
+    double lufsSparsity = -200.0;
+    QByteArray envelope;
+    /*! 与 LoudnessAnalyzer::kVersion 不符就作废重测 */
+    int version = 0;
+    bool valid = false;
+};
+
+/*! 歌单的音量均衡设置。
+
+    均衡不改动音频文件，只是给每首曲目录一个固定的增益，播放时叠加在
+    后处理上。启用之后，从该歌单起播才生效；从音乐库直接播不受影响。 */
+struct PlaylistLoudness {
+    bool enabled = false;
+    double targetDb = -18.0;   //!< 目标平均响度
+};
+
+/*! 本地音乐库数据库（SQLite）。
+    曲目按内容哈希唯一；歌单只保存对曲目的引用，同一首曲目出现在多个歌单里不重复占用空间。 */
+class LibraryDatabase : public QObject
+{
+    Q_OBJECT
+public:
+    explicit LibraryDatabase(QObject *parent = nullptr);
+    ~LibraryDatabase() override;
+
+    bool open(const QString &filePath, QString *error = nullptr);
+    void close();
+    QString filePath() const { return m_path; }
+
+    /* 曲目 */
+    /*! 按内容哈希查重。
+
+        单靠音频区段的哈希会在「同一段音频被重新编码成等长片段」时误判，
+        所以时长也要对上——两个都一致才当成同一首。 */
+    qint64 trackIdByHash(const QString &contentHash, qint64 durationMs) const;
+    TrackRecord trackByPath(const QString &path) const;
+    qint64 insertTrack(const TrackRecord &rec, QString *error = nullptr);
+    bool updateTrackMetadata(qint64 id, const TrackRecord &rec);
+    /*! 用重新探测到的结果整行覆盖（含 content_hash 与时长） */
+    bool refreshTrack(qint64 id, const TrackRecord &rec);
+    /*! 记下一首曲目的测量结果，下次均衡直接复用 */
+    /*! 内容变了之后把封面缓存搬到新哈希名下 */
+    bool renameCover(const QString &oldHash, const QString &newHash);
+    QVector<TrackRecord> allTracks() const;
+    TrackRecord track(qint64 id) const;
+    bool removeTrack(qint64 id);
+    bool setLiked(qint64 id, bool liked);
+    bool removeCover(const QString &contentHash);
+
+    /* 歌单 */
+    qint64 createPlaylist(const QString &name, QString *error = nullptr);
+    bool removePlaylist(qint64 id);
+    bool renamePlaylist(qint64 id, const QString &name);
+
+    /*! 确保"我喜欢的音乐"存在，返回其 id */
+    qint64 ensureLikedPlaylist();
+    QVector<PlaylistRecord> playlists() const;
+    PlaylistRecord playlist(qint64 id) const;
+
+    /* 歌单内容（仅引用） */
+    bool addTrackToPlaylist(qint64 playlistId, qint64 trackId);
+    bool isTrackInPlaylist(qint64 playlistId, qint64 trackId) const;
+    bool removeTrackFromPlaylist(qint64 playlistId, qint64 trackId);
+    QVector<TrackRecord> playlistTracks(qint64 playlistId) const;
+
+    /*! 把歌单里的第 from 项挪到第 to 项。
+
+        顺序存在 playlist_items.position 上，没有别的表达方式，
+        所以整段重写一遍。歌单量级是几百首，一次事务足够。 */
+    /*! 按给定顺序整份重写 position。
+
+        拖动过程中界面已经按新顺序排好了，落库只需要把这份顺序誊进去；
+        逐条 move 反而会把中间态也写一遍。 */
+    bool reorderPlaylistItems(qint64 playlistId, const QVector<qint64> &orderedIds);
+
+    /* ---- 曲目电平测量 ---- */
+    LoudnessRecord trackLoudness(qint64 trackId) const;
+    /*! 某个歌单下所有曲目的测量记录，键是 track id */
+    QHash<qint64, LoudnessRecord> trackLoudnessOfPlaylist(qint64 playlistId) const;
+    bool saveTrackLoudness(qint64 trackId, const LoudnessRecord &rec);
+    bool dropTrackLoudness(qint64 trackId);
+
+    /* ---- 歌单音量均衡 ---- */
+    PlaylistLoudness loudnessOf(qint64 playlistId) const;
+    bool saveLoudness(qint64 playlistId, const PlaylistLoudness &cfg);
+    /*! 该歌单下每首曲目的增益，键是 track id */
+    QHash<qint64, double> gainsOf(qint64 playlistId) const;
+    bool saveGains(qint64 playlistId, const QHash<qint64, double> &gains);
+    /*! 连同目标响度与逐曲增益一起删掉，等于这个歌单从没做过均衡 */
+    bool clearLoudness(qint64 playlistId);
+
+    QString lastError() const { return m_lastError; }
+
+    /* ---- 封面缓存 ----
+       缩略图与原始图都以 BLOB 存在 cover_cache 表：
+       SQLite 对 100 KB 以内的 BLOB 读取开销低于文件系统往返。 */
+    bool saveCover(const QString &contentHash, const QByteArray &full, const QString &mime);
+    QByteArray coverFull(const QString &contentHash) const;
+    bool hasCover(const QString &contentHash) const;
+
+    /* ---- 歌词 ----
+       存原文与格式标识（lrc / 纯文本），解析交给上层：时间轴格式以后
+       还可能扩展（逐字、双语），存储层不该被它绑住。 */
+    bool saveLyrics(qint64 trackId, const QString &format, const QString &content);
+    bool lyricsOf(qint64 trackId, QString *format, QString *content) const;
+    bool hasLyrics(qint64 trackId) const;
+    bool removeLyrics(qint64 trackId);
+
+signals:
+    void libraryChanged();
+    void playlistsChanged();
+
+private:
+    bool ensureSchema(QString *error);
+    void setError(const QString &e);
+
+    QSqlDatabase m_db;
+    QString m_path;
+    QString m_connection;
+    QString m_lastError;
+};

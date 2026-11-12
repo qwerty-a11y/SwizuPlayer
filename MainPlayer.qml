@@ -1,0 +1,217 @@
+import QtQuick
+import SwizuPlayer
+
+/*! 主装配：内容层占满整窗，播放条作为浮层压在底部。
+
+    页面用 Loader 按需创建。四个主页面里同时只有一个可见，全部常驻的话，
+    没打开的那些也照样占着整棵对象树和各自的列表代理——实测能到一百多兆。
+    切页时销毁上一页，代价是回来时列表回到顶部，这个交换划算。 */
+Item {
+    id: root
+
+    property int currentPage: 0          // 0 歌单 / 1 音乐库 / 2 设置
+    property int openPlaylistId: -1
+
+    readonly property bool detailOpen: openPlaylistId >= 0
+
+    function isPage(p) {
+        return root.currentPage === p && !root.detailOpen;
+    }
+
+    Component.onCompleted: {
+        /* 主题必须在其它界面初始化之前恢复 */
+        Constants.themeMode = App.setting("themeMode", 0);
+    }
+
+
+    Rectangle {
+        anchors.fill: parent
+        color: Constants.bgBase
+    }
+
+    Item {
+        id: body
+        anchors.fill: parent
+
+        SideBar {
+            id: sideBar
+            width: Constants.sidebarWidth
+            height: body.height
+            currentPage: root.currentPage
+            openPlaylistId: root.openPlaylistId
+
+            onNavigate: function(page) {
+                root.currentPage = page;
+                root.openPlaylistId = -1;
+            }
+            onOpenPlaylist: function(id) {
+                root.currentPage = 0;
+                App.openPlaylist(id);
+                root.openPlaylistId = id;
+            }
+        }
+
+        Item {
+            id: pageHost
+            anchors.left: sideBar.right
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+
+            Loader {
+                anchors.fill: parent
+                active: root.isPage(0)
+                asynchronous: true
+                sourceComponent: Component {
+                    PlaylistsPage {
+                        onOpenPlaylist: function(id) {
+                            App.openPlaylist(id);
+                            root.openPlaylistId = id;
+                        }
+                    }
+                }
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: root.detailOpen
+                asynchronous: true
+                sourceComponent: Component {
+                    PlaylistDetailPage {
+                        playlistId: root.openPlaylistId
+                        onBack: root.openPlaylistId = -1
+                        onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
+                        onPickerRequested: function(ids) { playlistPicker.open(ids); }
+                    }
+                }
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: root.isPage(1)
+                asynchronous: true
+                sourceComponent: Component {
+                    LibraryPage {
+                        onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
+                        onPickerRequested: function(ids) { playlistPicker.open(ids); }
+                    }
+                }
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: root.isPage(2)
+                asynchronous: true
+                sourceComponent: Component {
+                    SettingsPage {}
+                }
+            }
+        }
+    }
+
+    PlayerBar {
+        id: playerBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: Constants.playerHeight
+        z: 10
+
+        onQueueRequested: queuePanel.opened = !queuePanel.opened
+        /* 播放条那块封面是同一个开关：详情关着就打开，开着就收起 */
+        onCoverRequested: nowPlaying.opened = !nowPlaying.opened
+    }
+
+    /* 正在播放：封面大图 + 歌词。关掉时整个界面树一并销毁，
+       模糊底图和歌词列表都不必在看不见的时候占着内存。 */
+    Loader {
+        id: nowPlaying
+        anchors.fill: parent
+
+        property bool opened: false
+        /*! 界面还在，但已经在收起了。
+
+            收起时不能立刻销毁：组件内部的滑出动画要播完才有动画可看。
+            先挂着，等定时器到点再拆。 */
+        property bool fading: false
+
+        active: opened || fading
+        asynchronous: true
+        /* 实例化完成的这一刻把 opened 置真，内部的滑入动画才会起播 */
+        onLoaded: item.opened = true
+        sourceComponent: Component {
+            NowPlayingPage {
+                coverSource: Player.coverPath && Player.coverPath.length > 0
+                             ? Player.coverPath : "covers/cover_placeholder.png"
+                onClosed: {
+                    /* 先把 alive 挂住，再触发收起。
+                       顺序反过来的话，opened 置假的那一瞬间 active 就变假，
+                       界面当场销毁，紧接着 fading 又把它拉回来重建——
+                       看到的就是「消失一下，再滑进来」。 */
+                    nowPlaying.fading = true;
+                    nowPlaying.opened = false;
+                    exitTimer.restart();
+                }
+            }
+        }
+    }
+
+    /* 等滑出动画播完再销毁。时长比组件里的过渡略长，留一点余量。 */
+    Timer {
+        id: exitTimer
+        interval: 320
+        onTriggered: nowPlaying.fading = false
+    }
+
+    Loader {
+        id: queuePanel
+        anchors.fill: parent
+        z: 20
+
+        property bool opened: false
+        /*! 同正在播放页：收起动画播完之前不能拆 */
+        property bool fading: false
+
+        active: opened || fading
+        asynchronous: true
+        onLoaded: item.opened = true
+        sourceComponent: Component {
+            QueuePanel {
+                onClosed: {
+                    /* 同正在播放页：先挂住再用 opened 触发收起 */
+                    queuePanel.fading = true;
+                    queuePanel.opened = false;
+                    queueExitTimer.restart();
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: queueExitTimer
+        interval: 220
+        onTriggered: queuePanel.fading = false
+    }
+
+    /* 全局上下文菜单：始终位于播放条、队列面板之上 */
+    ActionMenu {
+        id: globalMenu
+        z: 1000
+    }
+
+    /* 挑歌单：居中弹出，各页面通过 pickerRequested 唤起 */
+    PlaylistPickerDialog {
+        id: playlistPicker
+    }
+
+    /* 一次性结果提示 */
+    Toast {
+        id: toast
+        z: 950
+    }
+
+    Connections {
+        target: App
+        function onNotice(text) { toast.show(text); }
+    }
+}

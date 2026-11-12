@@ -1,0 +1,81 @@
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QDebug>
+
+#include "src/AppController.h"
+#include "src/audio/AudioPlayer.h"
+#include "src/models/TrackModels.h"
+#include "src/library/CoverImageProvider.h"
+
+int main(int argc, char *argv[])
+{
+    /* 无控制台的 GUI 进程默认把日志交给 OutputDebugString，重定向拿不到。
+       从终端或重定向启动时按控制台处理，排查才有依据。 */
+    qputenv("QT_ASSUME_STDERR_HAS_CONSOLE", "1");
+
+    QGuiApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("SwizuPlayer"));
+    app.setOrganizationName(QStringLiteral("Swizu"));
+
+    qmlRegisterType<TrackListModel>("Swizu", 1, 0, "TrackListModel");
+    qmlRegisterType<PlaylistListModel>("Swizu", 1, 0, "PlaylistListModel");
+    qmlRegisterType<AudioPlayer>("Swizu", 1, 0, "AudioPlayer");
+    qmlRegisterUncreatableType<AppController>("Swizu", 1, 0, "AppController",
+                                              QStringLiteral("通过上下文属性 App 访问"));
+
+    AppController controller;
+    controller.initialize();
+
+    /* 命令行导入模式：appSwizuPlayer --import <目录> [--quiet] */
+    const QStringList args = app.arguments();
+    const int importIdx = args.indexOf(QStringLiteral("--import"));
+    if (importIdx >= 0 && importIdx + 1 < args.size()) {
+        const QString dir = args.at(importIdx + 1);
+        const int added = controller.importFolder(QUrl::fromLocalFile(dir));
+        qInfo().noquote() << QStringLiteral("导入完成：新增 %1 首").arg(added);
+        return 0;
+    }
+
+    /* 命令行电平分析：appSwizuPlayer --loudness <歌单id>
+       整张歌单量一遍，把建议目标与削波情况打进日志。 */
+    const int loudIdx = args.indexOf(QStringLiteral("--loudness"));
+    if (loudIdx >= 0 && loudIdx + 1 < args.size()) {
+        controller.analyzePlaylistLoudness(args.at(loudIdx + 1).toLongLong());
+        QObject::connect(&controller, &AppController::loudnessReady, &app, [&controller, &app] {
+            if (!controller.analyzingLoudness())
+                app.quit();
+        });
+        return app.exec();
+    }
+
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &controller, &AppController::saveSession);
+
+    QQmlApplicationEngine engine;
+    /* 告警统一走下面的连接，避免同一条错误被打印两次 */
+    engine.setOutputWarningsToStandardError(false);
+    /* 取图在别的线程上跑，只把库文件路径交过去——它自己开连接 */
+    engine.addImageProvider(QStringLiteral("swizu-cover"),
+                            new CoverImageProvider(controller.database()->filePath()));
+    engine.rootContext()->setContextProperty(QStringLiteral("App"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("Player"), controller.player());
+
+    /* QML 运行期错误（未定义的 id、类型错误等）默认不会写入 stderr，
+       这里统一转成日志，避免出现"点了没反应"却查不到原因的情况。 */
+    QObject::connect(&engine, &QQmlApplicationEngine::warnings,
+                     &app, [](const QList<QQmlError> &warnings) {
+        for (const QQmlError &w : warnings)
+            qWarning().noquote() << "[qml]" << w.toString();
+    });
+
+    QObject::connect(
+        &engine,
+        &QQmlApplicationEngine::objectCreationFailed,
+        &app,
+        []() { QCoreApplication::exit(-1); },
+        Qt::QueuedConnection);
+
+    engine.loadFromModule("SwizuPlayer", "Main");
+
+    return QGuiApplication::exec();
+}

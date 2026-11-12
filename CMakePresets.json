@@ -1,0 +1,36 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "qt-mingw-debug",
+      "displayName": "Qt 6.12 - MinGW 13.1 (Debug)",
+      "description": "使用 Qt 配套的 MinGW 13.1 编译，避免与 IDE 内置 GCC 15 的 ABI 冲突",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/cmake-build-debug",
+      "environment": {
+        "PATH": "H:/Qt/Tools/mingw1310_64/bin;H:/Qt/6.12.0/mingw_64/bin;$penv{PATH}"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_PREFIX_PATH": "H:/Qt/6.12.0/mingw_64",
+        "CMAKE_C_COMPILER": "H:/Qt/Tools/mingw1310_64/bin/gcc.exe",
+        "CMAKE_CXX_COMPILER": "H:/Qt/Tools/mingw1310_64/bin/g++.exe",
+        "CMAKE_MAKE_PROGRAM": "H:/Qt/Tools/Ninja/ninja.exe"
+      }
+    },
+    {
+      "name": "qt-mingw-release",
+      "displayName": "Qt 6.12 - MinGW 13.1 (Release)",
+      "inherits": "qt-mingw-debug",
+      "binaryDir": "${sourceDir}/cmake-build-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "qt-mingw-debug", "configurePreset": "qt-mingw-debug", "jobs": 32 },
+    { "name": "qt-mingw-release", "configurePreset": "qt-mingw-release", "jobs": 32 }
+  ]
+}

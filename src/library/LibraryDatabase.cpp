@@ -1,0 +1,968 @@
+#include "LibraryDatabase.h"
+
+#include <QSqlQuery>
+#include <QSqlError>
+#include <QVariantMap>
+#include <QDateTime>
+#include <QFileInfo>
+#include <QDir>
+#include <QJsonDocument>
+
+QVariantMap TrackRecord::toVariantMap() const
+{
+    QVariantMap m;
+    m.insert(QStringLiteral("id"), id);
+    m.insert(QStringLiteral("path"), path);
+    m.insert(QStringLiteral("title"), title.isEmpty() ? QFileInfo(path).fileName() : title);
+    m.insert(QStringLiteral("artist"), artist);
+    m.insert(QStringLiteral("album"), album);
+    m.insert(QStringLiteral("durationMs"), durationMs);
+    m.insert(QStringLiteral("duration"), QStringLiteral("%1:%2")
+             .arg(durationMs / 60000)
+             .arg((durationMs / 1000) % 60, 2, 10, QLatin1Char('0')));
+    m.insert(QStringLiteral("codec"), codec);
+    m.insert(QStringLiteral("container"), container);
+    m.insert(QStringLiteral("sampleRate"), sampleRate);
+    m.insert(QStringLiteral("channels"), channels);
+    m.insert(QStringLiteral("bitDepth"), bitDepth);
+    /* 格式相关的扩展数据整块带出去，界面不必了解每种格式的字段 */
+    if (!extra.isEmpty())
+        m.insert(QStringLiteral("extra"), extra.toVariantMap());
+    return m;
+}
+
+LibraryDatabase::LibraryDatabase(QObject *parent)
+    : QObject(parent)
+{
+}
+
+LibraryDatabase::~LibraryDatabase()
+{
+    close();
+}
+
+void LibraryDatabase::setError(const QString &e)
+{
+    m_lastError = e;
+}
+
+bool LibraryDatabase::open(const QString &filePath, QString *error)
+{
+    close();
+    m_connection = QStringLiteral("swizu_library");
+    m_path = filePath;
+
+    QFileInfo fi(filePath);
+    if (!fi.absoluteDir().exists())
+        fi.absoluteDir().mkpath(QStringLiteral("."));
+
+    m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connection);
+    m_db.setDatabaseName(filePath);
+    if (!m_db.open()) {
+        setError(m_db.lastError().text());
+        if (error)
+            *error = m_lastError;
+        return false;
+    }
+
+    QSqlQuery pragma(m_db);
+    pragma.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+    pragma.exec(QStringLiteral("PRAGMA journal_mode = WAL"));
+
+    if (!ensureSchema(error))
+        return false;
+    return true;
+}
+
+void LibraryDatabase::close()
+{
+    if (m_db.isOpen())
+        m_db.close();
+    m_db = QSqlDatabase();
+    if (!m_connection.isEmpty()) {
+        QSqlDatabase::removeDatabase(m_connection);
+        m_connection.clear();
+    }
+}
+
+bool LibraryDatabase::ensureSchema(QString *error)
+{
+    /* 电平表的结构跟着测量口径走。新库按这套结构建；老库靠下面的补列
+       迁移对齐，两条路径的列名必须一致，所以提成常量只写一份。 */
+    static const QString kTrackLoudnessDdl = QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS track_loudness ("
+        " track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,"
+        " peak_db REAL, sparsity_db REAL,"
+        " lufs_bs1770 REAL, lufs_sparsity REAL,"
+        " envelope BLOB, version INTEGER NOT NULL DEFAULT 0,"
+        " updated_at INTEGER NOT NULL DEFAULT 0)");
+
+    QSqlQuery q(m_db);
+    const QStringList stmts = {
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS tracks ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " path TEXT NOT NULL UNIQUE,"
+            " content_hash TEXT NOT NULL UNIQUE,"
+            " container TEXT, codec TEXT,"
+            " title TEXT, artist TEXT, album TEXT,"
+            " duration_ms INTEGER DEFAULT 0,"
+            " sample_rate INTEGER DEFAULT 0,"
+            " channels INTEGER DEFAULT 0,"
+            " bit_depth INTEGER DEFAULT 0,"
+            " file_size INTEGER DEFAULT 0,"
+            " added_at INTEGER DEFAULT 0,"
+            " cover_path TEXT DEFAULT '',"
+            " liked INTEGER DEFAULT 0,"
+            " peak_db REAL, lufs REAL, envelope BLOB, loudness_ver INTEGER DEFAULT 0)"),
+        QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS idx_tracks_hash ON tracks(content_hash)"),
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS playlists ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " name TEXT NOT NULL,"
+            " cover_track_id INTEGER REFERENCES tracks(id) ON DELETE SET NULL,"
+            " is_system INTEGER DEFAULT 0,"
+            " created_at INTEGER DEFAULT 0)"),
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS cover_cache ("
+            " content_hash TEXT PRIMARY KEY,"
+            " thumb BLOB, full BLOB, mime TEXT,"
+            " updated_at INTEGER DEFAULT 0)"),
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS playlist_items ("
+            " playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,"
+            " track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,"
+            " position INTEGER NOT NULL DEFAULT 0,"
+            " PRIMARY KEY (playlist_id, track_id))"),
+        /* 歌词：按曲目存原文与格式，解析交给上层 */
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS lyrics ("
+            " track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,"
+            " format TEXT DEFAULT 'lrc',"
+            " content TEXT,"
+            " updated_at INTEGER DEFAULT 0)"),
+        /* 音量均衡：歌单级的目标响度，和曲目级的固定增益。
+           增益存在这里而不是 tracks 上——同一首歌在另一个歌单里
+           可以有完全不同的增益。 */
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS playlist_loudness ("
+            " playlist_id INTEGER PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,"
+            " enabled INTEGER NOT NULL DEFAULT 0,"
+            " target_db REAL NOT NULL DEFAULT -18)"),
+        /* 曲目电平：一首一条，两种口径各占一列。 */
+        kTrackLoudnessDdl,
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS playlist_gain ("
+            " playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,"
+            " track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,"
+            " gain_db REAL NOT NULL DEFAULT 0,"
+            " PRIMARY KEY (playlist_id, track_id))")
+    };
+
+    for (const QString &s : stmts) {
+        if (!q.exec(s)) {
+            setError(q.lastError().text());
+            if (error)
+                *error = m_lastError;
+            return false;
+        }
+    }
+
+    /* 旧库迁移：建表之后再补 cover_path 列（针对本列引入之前创建的数据库） */
+    {
+        bool hasCover = false;
+        QSqlQuery info(m_db);
+        if (info.exec(QStringLiteral("PRAGMA table_info(tracks)"))) {
+            while (info.next()) {
+                if (info.value(1).toString() == QLatin1String("cover_path"))
+                    hasCover = true;
+            }
+        }
+        if (!hasCover) {
+            QSqlQuery alter(m_db);
+            alter.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN cover_path TEXT DEFAULT ''"));
+        }
+
+        bool hasLiked = false;
+        QSqlQuery info2(m_db);
+        if (info2.exec(QStringLiteral("PRAGMA table_info(tracks)"))) {
+            while (info2.next()) {
+                if (info2.value(1).toString() == QLatin1String("liked"))
+                    hasLiked = true;
+            }
+        }
+        if (!hasLiked) {
+            QSqlQuery alter2(m_db);
+            alter2.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN liked INTEGER DEFAULT 0"));
+        }
+
+        bool hasSystem = false;
+        QSqlQuery info3(m_db);
+        if (info3.exec(QStringLiteral("PRAGMA table_info(playlists)"))) {
+            while (info3.next()) {
+                if (info3.value(1).toString() == QLatin1String("is_system"))
+                    hasSystem = true;
+            }
+        }
+        if (!hasSystem) {
+            QSqlQuery alter3(m_db);
+            alter3.exec(QStringLiteral("ALTER TABLE playlists ADD COLUMN is_system INTEGER DEFAULT 0"));
+        }
+
+        bool hasExtra = false;
+        QSqlQuery info4(m_db);
+        if (info4.exec(QStringLiteral("PRAGMA table_info(tracks)"))) {
+            while (info4.next()) {
+                if (info4.value(1).toString() == QLatin1String("extra"))
+                    hasExtra = true;
+            }
+        }
+        if (!hasExtra) {
+            QSqlQuery alter4(m_db);
+            alter4.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN extra TEXT DEFAULT ''"));
+        }
+
+        /* 电平测量结果。NULL 表示"还没测过"，与"测得 0 dBFS"是两回事 */
+        auto ensureTrackColumn = [this](const char *name, const char *definition) {
+            QSqlQuery info(m_db);
+            if (!info.exec(QStringLiteral("PRAGMA table_info(tracks)")))
+                return;
+            while (info.next()) {
+                if (info.value(1).toString() == QLatin1String(name))
+                    return;
+            }
+            QSqlQuery alter(m_db);
+            alter.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN %1 %2")
+                           .arg(QLatin1String(name), QLatin1String(definition)));
+        };
+        ensureTrackColumn("peak_db", "REAL");
+        ensureTrackColumn("lufs", "REAL");
+        ensureTrackColumn("envelope", "BLOB");
+        ensureTrackColumn("loudness_ver", "INTEGER DEFAULT 0");
+
+        /* 电平表的结构要跟测量口径严格对上：新口径的列补上，旧口径的列删掉。
+           留着不用的列，看库的人会以为还有几条数据在生效。 */
+        auto hasLoudnessColumn = [this](const QString &name) {
+            QSqlQuery info(m_db);
+            if (!info.exec(QStringLiteral("PRAGMA table_info(track_loudness)")))
+                return false;
+            while (info.next()) {
+                if (info.value(1).toString() == name)
+                    return true;
+            }
+            return false;
+        };
+
+        auto addLoudnessColumn = [this, &hasLoudnessColumn](const QString &name,
+                                                            const QString &definition) {
+            if (hasLoudnessColumn(name))
+                return;
+            QSqlQuery alter(m_db);
+            alter.exec(QStringLiteral("ALTER TABLE track_loudness ADD COLUMN %1 %2")
+                           .arg(name, definition));
+        };
+
+        addLoudnessColumn(QStringLiteral("sparsity_db"), QStringLiteral("REAL"));
+        addLoudnessColumn(QStringLiteral("lufs_sparsity"), QStringLiteral("REAL"));
+
+        /* 上一版口径的三列：峰均比与高分位。删不掉也不影响运行
+           （SQLite 3.35 之前不支持删列），但能删就该删干净。 */
+        for (const char *legacy : {"crest_db", "lufs_crest", "lufs_p95"}) {
+            const QString name = QLatin1String(legacy);
+            if (!hasLoudnessColumn(name))
+                continue;
+            QSqlQuery drop(m_db);
+            drop.exec(QStringLiteral("ALTER TABLE track_loudness DROP COLUMN %1").arg(name));
+        }
+    }
+    return true;
+}
+
+qint64 LibraryDatabase::trackIdByHash(const QString &contentHash, qint64 durationMs) const
+{
+    if (contentHash.isEmpty())
+        return -1;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT id FROM tracks WHERE content_hash = ? AND duration_ms = ?"));
+    q.addBindValue(contentHash);
+    q.addBindValue(durationMs);
+    if (q.exec() && q.next())
+        return q.value(0).toLongLong();
+    return -1;
+}
+
+bool LibraryDatabase::refreshTrack(qint64 id, const TrackRecord &rec)
+{
+    /* content_hash 上有 UNIQUE 约束：如果新哈希撞上了另一首，这条 UPDATE
+       会直接失败，不会把库写坏。调用方据此判断冲突。 */
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "UPDATE tracks SET content_hash=?, container=?, codec=?, title=?, artist=?, album=?,"
+        " duration_ms=?, sample_rate=?, channels=?, bit_depth=?, file_size=?, extra=?"
+        " WHERE id=?"));
+    q.addBindValue(rec.contentHash);
+    q.addBindValue(rec.container);
+    q.addBindValue(rec.codec);
+    q.addBindValue(rec.title);
+    q.addBindValue(rec.artist);
+    q.addBindValue(rec.album);
+    q.addBindValue(rec.durationMs);
+    q.addBindValue(rec.sampleRate);
+    q.addBindValue(rec.channels);
+    q.addBindValue(rec.bitDepth);
+    q.addBindValue(rec.fileSize);
+    q.addBindValue(QString::fromUtf8(rec.extra.isEmpty()
+                                        ? QByteArray()
+                                        : QJsonDocument(rec.extra).toJson(QJsonDocument::Compact)));
+    q.addBindValue(id);
+    const bool ok = q.exec();
+    if (!ok)
+        setError(q.lastError().text());
+    return ok;
+}
+
+/* ---------------------------------------------------------------- 曲目电平 */
+
+LoudnessRecord LibraryDatabase::trackLoudness(qint64 trackId) const
+{
+    LoudnessRecord out;
+    if (trackId <= 0)
+        return out;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "SELECT peak_db, sparsity_db, lufs_bs1770, lufs_sparsity, envelope, version"
+        " FROM track_loudness WHERE track_id = ?"));
+    q.addBindValue(trackId);
+    if (q.exec() && q.next()) {
+        out.peakDb = q.value(0).toDouble();
+        out.sparsityDb = q.value(1).toDouble();
+        out.lufsBs1770 = q.value(2).toDouble();
+        out.lufsSparsity = q.value(3).toDouble();
+        out.envelope = q.value(4).toByteArray();
+        out.version = q.value(5).toInt();
+        out.valid = true;
+    }
+    return out;
+}
+
+QHash<qint64, LoudnessRecord> LibraryDatabase::trackLoudnessOfPlaylist(qint64 playlistId) const
+{
+    QHash<qint64, LoudnessRecord> out;
+    if (playlistId <= 0)
+        return out;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "SELECT l.track_id, l.peak_db, l.sparsity_db, l.lufs_bs1770,"
+        " l.lufs_sparsity, l.envelope, l.version"
+        " FROM track_loudness l JOIN playlist_items p ON p.track_id = l.track_id"
+        " WHERE p.playlist_id = ?"));
+    q.addBindValue(playlistId);
+    if (q.exec()) {
+        while (q.next()) {
+            LoudnessRecord rec;
+            rec.peakDb = q.value(1).toDouble();
+            rec.sparsityDb = q.value(2).toDouble();
+            rec.lufsBs1770 = q.value(3).toDouble();
+            rec.lufsSparsity = q.value(4).toDouble();
+            rec.envelope = q.value(5).toByteArray();
+            rec.version = q.value(6).toInt();
+            rec.valid = true;
+            out.insert(q.value(0).toLongLong(), rec);
+        }
+    }
+    return out;
+}
+
+bool LibraryDatabase::saveTrackLoudness(qint64 trackId, const LoudnessRecord &rec)
+{
+    if (trackId <= 0 || !rec.valid)
+        return false;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "INSERT INTO track_loudness (track_id, peak_db, sparsity_db, lufs_bs1770,"
+        " lufs_sparsity, envelope, version, updated_at)"
+        " VALUES (?,?,?,?,?,?,?,?)"
+        " ON CONFLICT(track_id) DO UPDATE SET"
+        " peak_db=excluded.peak_db, sparsity_db=excluded.sparsity_db,"
+        " lufs_bs1770=excluded.lufs_bs1770, lufs_sparsity=excluded.lufs_sparsity,"
+        " envelope=excluded.envelope,"
+        " version=excluded.version, updated_at=excluded.updated_at"));
+    q.addBindValue(trackId);
+    q.addBindValue(rec.peakDb);
+    q.addBindValue(rec.sparsityDb);
+    q.addBindValue(rec.lufsBs1770);
+    q.addBindValue(rec.lufsSparsity);
+    q.addBindValue(rec.envelope);
+    q.addBindValue(rec.version);
+    q.addBindValue(QDateTime::currentSecsSinceEpoch());
+
+    const bool ok = q.exec();
+    if (!ok)
+        setError(q.lastError().text());
+    return ok;
+}
+
+bool LibraryDatabase::dropTrackLoudness(qint64 trackId)
+{
+    if (trackId <= 0)
+        return false;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("DELETE FROM track_loudness WHERE track_id = ?"));
+    q.addBindValue(trackId);
+    return q.exec();
+}
+
+bool LibraryDatabase::renameCover(const QString &oldHash, const QString &newHash)
+{
+    if (oldHash.isEmpty() || newHash.isEmpty() || oldHash == newHash)
+        return false;
+    /* 新哈希下已经有封面就不动，避免主键冲突 */
+    if (hasCover(newHash))
+        return false;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("UPDATE cover_cache SET content_hash = ? WHERE content_hash = ?"));
+    q.addBindValue(newHash);
+    q.addBindValue(oldHash);
+    return q.exec();
+}
+
+qint64 LibraryDatabase::insertTrack(const TrackRecord &rec, QString *error)
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "INSERT INTO tracks (path, content_hash, container, codec, title, artist, album,"
+        " duration_ms, sample_rate, channels, bit_depth, file_size, added_at, cover_path, extra)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
+    q.addBindValue(rec.path);
+    q.addBindValue(rec.contentHash);
+    q.addBindValue(rec.container);
+    q.addBindValue(rec.codec);
+    q.addBindValue(rec.title);
+    q.addBindValue(rec.artist);
+    q.addBindValue(rec.album);
+    q.addBindValue(rec.durationMs);
+    q.addBindValue(rec.sampleRate);
+    q.addBindValue(rec.channels);
+    q.addBindValue(rec.bitDepth);
+    q.addBindValue(rec.fileSize);
+    q.addBindValue(QDateTime::currentSecsSinceEpoch());
+    q.addBindValue(rec.coverPath);
+    q.addBindValue(QString::fromUtf8(rec.extra.isEmpty()
+                                        ? QByteArray()
+                                        : QJsonDocument(rec.extra).toJson(QJsonDocument::Compact)));
+    if (!q.exec()) {
+        setError(q.lastError().text());
+        qWarning() << "[db] 插入曲目失败:" << rec.path << m_lastError;
+        if (error)
+            *error = m_lastError;
+        return -1;
+    }
+    emit libraryChanged();
+    return q.lastInsertId().toLongLong();
+}
+
+bool LibraryDatabase::updateTrackMetadata(qint64 id, const TrackRecord &rec)
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "UPDATE tracks SET title=?, artist=?, album=?, duration_ms=?,"
+        " sample_rate=?, channels=?, bit_depth=?, extra=? WHERE id=?"));
+    q.addBindValue(rec.title);
+    q.addBindValue(rec.artist);
+    q.addBindValue(rec.album);
+    q.addBindValue(rec.durationMs);
+    q.addBindValue(rec.sampleRate);
+    q.addBindValue(rec.channels);
+    q.addBindValue(rec.bitDepth);
+    q.addBindValue(QString::fromUtf8(rec.extra.isEmpty()
+                                        ? QByteArray()
+                                        : QJsonDocument(rec.extra).toJson(QJsonDocument::Compact)));
+    q.addBindValue(id);
+    const bool ok = q.exec();
+    if (ok)
+        emit libraryChanged();
+    return ok;
+}
+
+static TrackRecord readTrackRow(const QSqlQuery &q)
+{
+    TrackRecord t;
+    t.id = q.value(0).toLongLong();
+    t.path = q.value(1).toString();
+    t.contentHash = q.value(2).toString();
+    t.container = q.value(3).toString();
+    t.codec = q.value(4).toString();
+    t.title = q.value(5).toString();
+    t.artist = q.value(6).toString();
+    t.album = q.value(7).toString();
+    t.durationMs = q.value(8).toLongLong();
+    t.sampleRate = q.value(9).toInt();
+    t.channels = q.value(10).toInt();
+    t.bitDepth = q.value(11).toInt();
+    t.fileSize = q.value(12).toLongLong();
+    t.addedAt = q.value(13).toLongLong();
+    t.coverPath = q.value(14).toString();
+    t.liked = q.value(15).toInt() != 0;
+    t.extra = QJsonDocument::fromJson(q.value(16).toString().toUtf8()).object();
+    return t;
+}
+
+static const char *kTrackColumns =
+    "id, path, content_hash, container, codec, title, artist, album,"
+    " duration_ms, sample_rate, channels, bit_depth, file_size, added_at, cover_path, liked, extra";
+
+TrackRecord LibraryDatabase::trackByPath(const QString &path) const
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT %1 FROM tracks WHERE path = ?").arg(QString::fromLatin1(kTrackColumns)));
+    q.addBindValue(path);
+    if (q.exec() && q.next())
+        return readTrackRow(q);
+    return {};
+}
+
+QVector<TrackRecord> LibraryDatabase::allTracks() const
+{
+    QVector<TrackRecord> out;
+    QSqlQuery q(m_db);
+    if (q.exec(QStringLiteral("SELECT %1 FROM tracks ORDER BY artist, album, title")
+                   .arg(QString::fromLatin1(kTrackColumns)))) {
+        while (q.next())
+            out.append(readTrackRow(q));
+    }
+    return out;
+}
+
+TrackRecord LibraryDatabase::track(qint64 id) const
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT %1 FROM tracks WHERE id = ?").arg(QString::fromLatin1(kTrackColumns)));
+    q.addBindValue(id);
+    if (q.exec() && q.next())
+        return readTrackRow(q);
+    return {};
+}
+
+qint64 LibraryDatabase::createPlaylist(const QString &name, QString *error)
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("INSERT INTO playlists (name, created_at) VALUES (?, ?)"));
+    q.addBindValue(name);
+    q.addBindValue(QDateTime::currentSecsSinceEpoch());
+    if (!q.exec()) {
+        setError(q.lastError().text());
+        if (error)
+            *error = m_lastError;
+        return -1;
+    }
+    emit playlistsChanged();
+    return q.lastInsertId().toLongLong();
+}
+
+qint64 LibraryDatabase::ensureLikedPlaylist()
+{
+    QSqlQuery find(m_db);
+    if (find.exec(QStringLiteral("SELECT id FROM playlists WHERE is_system = 1 LIMIT 1")) && find.next())
+        return find.value(0).toLongLong();
+
+    QSqlQuery create(m_db);
+    create.prepare(QStringLiteral("INSERT INTO playlists (name, is_system, created_at) VALUES (?, 1, ?)"));
+    create.addBindValue(QStringLiteral("我喜欢的音乐"));
+    create.addBindValue(QDateTime::currentSecsSinceEpoch());
+    if (create.exec())
+        return create.lastInsertId().toLongLong();
+    return -1;
+}
+
+bool LibraryDatabase::renamePlaylist(qint64 id, const QString &name)
+{
+    if (name.trimmed().isEmpty())
+        return false;
+
+    QSqlQuery check(m_db);
+    check.prepare(QStringLiteral("SELECT is_system FROM playlists WHERE id = ?"));
+    check.addBindValue(id);
+    if (check.exec() && check.next() && check.value(0).toInt() != 0)
+        return false;   // 系统歌单不可重命名
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("UPDATE playlists SET name = ? WHERE id = ?"));
+    q.addBindValue(name.trimmed());
+    q.addBindValue(id);
+    const bool ok = q.exec();
+    if (ok)
+        emit playlistsChanged();
+    return ok;
+}
+
+bool LibraryDatabase::removePlaylist(qint64 id)
+{
+    /* 系统歌单受保护 */
+    QSqlQuery check(m_db);
+    check.prepare(QStringLiteral("SELECT is_system FROM playlists WHERE id = ?"));
+    check.addBindValue(id);
+    if (check.exec() && check.next() && check.value(0).toInt() != 0)
+        return false;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("DELETE FROM playlists WHERE id = ?"));
+    q.addBindValue(id);
+    const bool ok = q.exec();
+    if (ok)
+        emit playlistsChanged();
+    return ok;
+}
+
+QVector<PlaylistRecord> LibraryDatabase::playlists() const
+{
+    QVector<PlaylistRecord> out;
+    QSqlQuery q(m_db);
+    if (q.exec(QStringLiteral(
+            "SELECT p.id, p.name,"
+            " COALESCE(p.cover_track_id, (SELECT pi.track_id FROM playlist_items pi"
+            "   WHERE pi.playlist_id = p.id ORDER BY pi.position LIMIT 1), -1),"
+            " (SELECT COUNT(*) FROM playlist_items pi WHERE pi.playlist_id = p.id),"
+            " COALESCE((SELECT t.content_hash FROM tracks t WHERE t.id = p.cover_track_id),"
+            "   (SELECT t2.content_hash FROM playlist_items pi2 JOIN tracks t2 ON t2.id = pi2.track_id"
+            "     WHERE pi2.playlist_id = p.id ORDER BY pi2.position LIMIT 1), ''),"
+            " p.is_system, p.created_at"
+            " FROM playlists p ORDER BY p.is_system DESC, p.id"))) {
+        while (q.next()) {
+            PlaylistRecord p;
+            p.id = q.value(0).toLongLong();
+            p.name = q.value(1).toString();
+            p.coverTrackId = q.value(2).toLongLong();
+            p.trackCount = q.value(3).toInt();
+            p.coverHash = q.value(4).toString();
+            p.isSystem = q.value(5).toInt() != 0;
+            p.createdAt = q.value(6).toLongLong();
+            out.append(p);
+        }
+    }
+    return out;
+}
+
+PlaylistRecord LibraryDatabase::playlist(qint64 id) const
+{
+    const auto list = playlists();
+    for (const auto &p : list) {
+        if (p.id == id)
+            return p;
+    }
+    return {};
+}
+
+bool LibraryDatabase::reorderPlaylistItems(qint64 playlistId, const QVector<qint64> &orderedIds)
+{
+    if (playlistId <= 0 || orderedIds.isEmpty())
+        return false;
+
+    m_db.transaction();
+    QSqlQuery upd(m_db);
+    upd.prepare(QStringLiteral(
+        "UPDATE playlist_items SET position = ? WHERE playlist_id = ? AND track_id = ?"));
+    for (int i = 0; i < orderedIds.size(); ++i) {
+        upd.addBindValue(i);
+        upd.addBindValue(playlistId);
+        upd.addBindValue(orderedIds.at(i));
+        if (!upd.exec()) {
+            setError(upd.lastError().text());
+            m_db.rollback();
+            return false;
+        }
+    }
+    return m_db.commit();
+}
+
+bool LibraryDatabase::addTrackToPlaylist(qint64 playlistId, qint64 trackId)
+{
+    QSqlQuery pos(m_db);
+    pos.prepare(QStringLiteral(
+        "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_items WHERE playlist_id = ?"));
+    pos.addBindValue(playlistId);
+    int position = 0;
+    if (pos.exec() && pos.next())
+        position = pos.value(0).toInt();
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "INSERT OR IGNORE INTO playlist_items (playlist_id, track_id, position) VALUES (?,?,?)"));
+    q.addBindValue(playlistId);
+    q.addBindValue(trackId);
+    q.addBindValue(position);
+    const bool ok = q.exec();
+    if (ok)
+        emit playlistsChanged();
+    return ok;
+}
+
+bool LibraryDatabase::isTrackInPlaylist(qint64 playlistId, qint64 trackId) const
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT 1 FROM playlist_items WHERE playlist_id = ? AND track_id = ? LIMIT 1"));
+    q.addBindValue(playlistId);
+    q.addBindValue(trackId);
+    return q.exec() && q.next();
+}
+
+bool LibraryDatabase::removeTrackFromPlaylist(qint64 playlistId, qint64 trackId)
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("DELETE FROM playlist_items WHERE playlist_id = ? AND track_id = ?"));
+    q.addBindValue(playlistId);
+    q.addBindValue(trackId);
+    const bool ok = q.exec();
+    if (ok)
+        emit playlistsChanged();
+    return ok;
+}
+
+QVector<TrackRecord> LibraryDatabase::playlistTracks(qint64 playlistId) const
+{
+    QVector<TrackRecord> out;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "SELECT t.id, t.path, t.content_hash, t.container, t.codec, t.title, t.artist, t.album,"
+        " t.duration_ms, t.sample_rate, t.channels, t.bit_depth, t.file_size, t.added_at, t.cover_path, t.liked,"
+        " t.extra"
+        " FROM playlist_items pi JOIN tracks t ON t.id = pi.track_id"
+        " WHERE pi.playlist_id = ? ORDER BY pi.position"));
+    q.addBindValue(playlistId);
+    if (q.exec()) {
+        while (q.next())
+            out.append(readTrackRow(q));
+    }
+    return out;
+}
+
+bool LibraryDatabase::saveCover(const QString &contentHash, const QByteArray &full, const QString &mime)
+{
+    if (contentHash.isEmpty() || full.isEmpty())
+        return false;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "INSERT INTO cover_cache (content_hash, thumb, full, mime, updated_at)"
+        " VALUES (?,?,?,?,?)"
+        " ON CONFLICT(content_hash) DO UPDATE SET"
+        "  thumb = excluded.thumb, full = excluded.full,"
+        "  mime = excluded.mime, updated_at = excluded.updated_at"));
+    q.addBindValue(contentHash);
+    q.addBindValue(QByteArray());
+    q.addBindValue(full);
+    q.addBindValue(mime);
+    q.addBindValue(QDateTime::currentSecsSinceEpoch());
+    return q.exec();
+}
+
+QByteArray LibraryDatabase::coverFull(const QString &contentHash) const
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT full FROM cover_cache WHERE content_hash = ?"));
+    q.addBindValue(contentHash);
+    if (q.exec() && q.next())
+        return q.value(0).toByteArray();
+    return {};
+}
+
+bool LibraryDatabase::hasCover(const QString &contentHash) const
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT 1 FROM cover_cache WHERE content_hash = ? LIMIT 1"));
+    q.addBindValue(contentHash);
+    return q.exec() && q.next();
+}
+
+bool LibraryDatabase::removeTrack(qint64 id)
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("DELETE FROM tracks WHERE id = ?"));
+    q.addBindValue(id);
+    const bool ok = q.exec();
+    if (ok)
+        emit libraryChanged();
+    return ok;
+}
+
+/* ---------------------------------------------------------------- 音量均衡 */
+
+PlaylistLoudness LibraryDatabase::loudnessOf(qint64 playlistId) const
+{
+    PlaylistLoudness out;
+    if (playlistId <= 0)
+        return out;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT enabled, target_db FROM playlist_loudness"
+                             " WHERE playlist_id = ?"));
+    q.addBindValue(playlistId);
+    if (q.exec() && q.next()) {
+        out.enabled = q.value(0).toInt() != 0;
+        out.targetDb = q.value(1).toDouble();
+    }
+    return out;
+}
+
+bool LibraryDatabase::saveLoudness(qint64 playlistId, const PlaylistLoudness &cfg)
+{
+    if (playlistId <= 0)
+        return false;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "INSERT INTO playlist_loudness (playlist_id, enabled, target_db) VALUES (?,?,?)"
+        " ON CONFLICT(playlist_id) DO UPDATE SET enabled=excluded.enabled,"
+        " target_db=excluded.target_db"));
+    q.addBindValue(playlistId);
+    q.addBindValue(cfg.enabled ? 1 : 0);
+    q.addBindValue(cfg.targetDb);
+    const bool ok = q.exec();
+    if (!ok)
+        setError(q.lastError().text());
+    return ok;
+}
+
+QHash<qint64, double> LibraryDatabase::gainsOf(qint64 playlistId) const
+{
+    QHash<qint64, double> out;
+    if (playlistId <= 0)
+        return out;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT track_id, gain_db FROM playlist_gain WHERE playlist_id = ?"));
+    q.addBindValue(playlistId);
+    if (q.exec()) {
+        while (q.next())
+            out.insert(q.value(0).toLongLong(), q.value(1).toDouble());
+    }
+    return out;
+}
+
+bool LibraryDatabase::saveGains(qint64 playlistId, const QHash<qint64, double> &gains)
+{
+    if (playlistId <= 0)
+        return false;
+
+    m_db.transaction();
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "INSERT INTO playlist_gain (playlist_id, track_id, gain_db) VALUES (?,?,?)"
+        " ON CONFLICT(playlist_id, track_id) DO UPDATE SET gain_db=excluded.gain_db"));
+
+    for (auto it = gains.constBegin(); it != gains.constEnd(); ++it) {
+        q.addBindValue(playlistId);
+        q.addBindValue(it.key());
+        q.addBindValue(it.value());
+        if (!q.exec()) {
+            setError(q.lastError().text());
+            m_db.rollback();
+            return false;
+        }
+    }
+    return m_db.commit();
+}
+
+bool LibraryDatabase::clearLoudness(qint64 playlistId)
+{
+    if (playlistId <= 0)
+        return false;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("DELETE FROM playlist_gain WHERE playlist_id = ?"));
+    q.addBindValue(playlistId);
+    if (!q.exec()) {
+        setError(q.lastError().text());
+        return false;
+    }
+
+    q.prepare(QStringLiteral("DELETE FROM playlist_loudness WHERE playlist_id = ?"));
+    q.addBindValue(playlistId);
+    if (!q.exec()) {
+        setError(q.lastError().text());
+        return false;
+    }
+    return true;
+}
+
+bool LibraryDatabase::removeCover(const QString &contentHash)
+{
+    if (contentHash.isEmpty())
+        return false;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("DELETE FROM cover_cache WHERE content_hash = ?"));
+    q.addBindValue(contentHash);
+    return q.exec();
+}
+
+bool LibraryDatabase::setLiked(qint64 id, bool liked)
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("UPDATE tracks SET liked = ? WHERE id = ?"));
+    q.addBindValue(liked ? 1 : 0);
+    q.addBindValue(id);
+    const bool ok = q.exec();
+    if (ok)
+        emit libraryChanged();
+    return ok;
+}
+
+/* ---------------------------------------------------------------- 歌词 */
+
+bool LibraryDatabase::saveLyrics(qint64 trackId, const QString &format, const QString &content)
+{
+    if (trackId <= 0 || content.isEmpty())
+        return false;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "INSERT INTO lyrics (track_id, format, content, updated_at) VALUES (?,?,?,?)"
+        " ON CONFLICT(track_id) DO UPDATE SET"
+        " format=excluded.format, content=excluded.content, updated_at=excluded.updated_at"));
+    q.addBindValue(trackId);
+    q.addBindValue(format);
+    q.addBindValue(content);
+    q.addBindValue(QDateTime::currentSecsSinceEpoch());
+
+    if (!q.exec()) {
+        setError(q.lastError().text());
+        return false;
+    }
+    return true;
+}
+
+bool LibraryDatabase::lyricsOf(qint64 trackId, QString *format, QString *content) const
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT format, content FROM lyrics WHERE track_id = ?"));
+    q.addBindValue(trackId);
+    if (!q.exec() || !q.next())
+        return false;
+
+    if (format)
+        *format = q.value(0).toString();
+    if (content)
+        *content = q.value(1).toString();
+    return true;
+}
+
+bool LibraryDatabase::hasLyrics(qint64 trackId) const
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT 1 FROM lyrics WHERE track_id = ?"));
+    q.addBindValue(trackId);
+    return q.exec() && q.next();
+}
+
+bool LibraryDatabase::removeLyrics(qint64 trackId)
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("DELETE FROM lyrics WHERE track_id = ?"));
+    q.addBindValue(trackId);
+    return q.exec();
+}
+
