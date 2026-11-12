@@ -109,6 +109,14 @@ Item {
 
                 Item { Layout.fillWidth: true }
 
+                Txt {
+                    readonly property real d: Loudness.globalDeltaDb
+                    visible: Loudness.mode === 2
+                    text: "全局 " + (d >= 0 ? "+" : "") + d.toFixed(1) + " dB"
+                    font.pixelSize: Constants.fsSmall
+                    color: Constants.inkMuted
+                }
+
                 Rectangle {
                     Layout.preferredWidth: 28
                     Layout.preferredHeight: 28

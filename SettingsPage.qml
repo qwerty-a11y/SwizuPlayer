@@ -715,8 +715,13 @@ Item {
                                 }
                             }
 
+                            /* 定宽右对齐：这一格宽度一变，整行跟着变宽，
+                               右锚之后左边的滑条就会左右跳 */
                             Txt {
                                 anchors.verticalCenter: parent.verticalCenter
+                                width: 58
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideNone
                                 readonly property real d: Loudness.globalDeltaDb
                                 text: (d >= 0 ? "+" : "") + d.toFixed(1) + " dB"
                                 font.pixelSize: Constants.fsSmall
