@@ -145,25 +145,11 @@ Item {
                 border.width: 1
                 border.color: Constants.line
 
-                RowLayout {
+                Txt {
                     anchors.centerIn: parent
-                    spacing: 6
-
-                    /* 只有一个点：实心表示开着，空心表示没开 */
-                    Rectangle {
-                        Layout.preferredWidth: 7
-                        Layout.preferredHeight: 7
-                        radius: 3.5
-                        color: Loudness.mode !== 0 ? Constants.accent : "transparent"
-                        border.width: 1
-                        border.color: Loudness.mode !== 0 ? Constants.accent : Constants.inkFaint
-                    }
-
-                    Txt {
-                        text: "音量均衡"
-                        font.pixelSize: Constants.fsSmall
-                        color: Constants.ink
-                    }
+                    text: "音量均衡"
+                    font.pixelSize: Constants.fsSmall
+                    color: Constants.ink
                 }
 
                 HoverHandler { id: loudHover; cursorShape: Qt.PointingHandCursor }
