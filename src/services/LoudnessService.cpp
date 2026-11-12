@@ -361,24 +361,11 @@ void LoudnessService::rebuildRows()
     m_rows.reserve(m_tracks.size());
     m_clipCount = 0;
 
-    QVector<double> levels;
-    levels.reserve(m_tracks.size());
-
     for (const TrackRecord &t : m_tracks) {
         const QVariantMap m = buildRow(t);
         if (m.value(QStringLiteral("clipped")).toBool())
             ++m_clipCount;
-        if (m.value(QStringLiteral("measured")).toBool())
-            levels.append(m.value(QStringLiteral("lufs")).toDouble());
         m_rows.append(m);
-    }
-
-    /* 素材本身的响度中位。只拿来和目标并排显示，让两者的差看得见 */
-    if (levels.isEmpty()) {
-        m_materialLufs = 0.0;
-    } else {
-        std::sort(levels.begin(), levels.end());
-        m_materialLufs = levels.at(levels.size() / 2);
     }
 
     sortRows();

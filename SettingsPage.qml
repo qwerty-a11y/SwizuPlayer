@@ -762,14 +762,6 @@ Item {
                                 color: Loudness.hasUpper ? Constants.ink : Constants.inkFaint
                             }
 
-                            /* 并排给出素材本身的响度：两个数字的差就是保守量 */
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: Loudness.materialLufs < -1
-                                text: "素材 " + Loudness.materialLufs.toFixed(1)
-                                font.pixelSize: Constants.fsTiny
-                                color: Constants.inkFaint
-                            }
 
                             Rectangle {
                                 width: 76
@@ -820,6 +812,22 @@ Item {
                                 }
                             }
                         }
+                    }
+
+                    /* 推荐值下的音量为什么比在线平台小：
+                       那些平台的曲目动态余量本来就被压得很小 */
+                    Txt {
+                        width: parent.width
+                        visible: Loudness.mode !== 0
+                        text: "主流在线音乐平台上的曲目普遍把峰值顶到 0 dBFS、"
+                            + "平均响度压到 -10 LUFS 以上，留给动态的余量很小。"
+                            + "要在不损失音质的前提下把整库拉到同一响度，目标只能落在这条线以下，"
+                            + "所以推荐值下的音量会比这些平台小。"
+                        font.pixelSize: Constants.fsSmall
+                        color: Constants.inkFaint
+                        wrapMode: Text.WordWrap
+                        elide: Text.ElideNone
+                        lineHeight: 1.4
                     }
                 }
             }
