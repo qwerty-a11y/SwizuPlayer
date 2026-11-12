@@ -577,7 +577,7 @@ Item {
                         title: "模式"
 
                         Segmented {
-                            options: ["关闭", "固定值", "全局"]
+                            options: ["关闭", "固定值", "自动"]
                             currentIndex: Loudness.mode
                             small: true
                             onActivated: function(i) { Loudness.mode = i; }
@@ -653,7 +653,7 @@ Item {
 
                     SettingRow {
                         width: parent.width
-                        title: "全局偏移"
+                        title: "偏移"
                         visible: Loudness.mode === 2
 
                         Row {
@@ -730,9 +730,10 @@ Item {
 
                             Txt {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "常见 ±3"
+                                text: "> 0 会削波"
                                 font.pixelSize: Constants.fsTiny
-                                color: Constants.inkFaint
+                                color: Loudness.globalDeltaDb > 0
+                                       ? Constants.danger : Constants.inkFaint
                             }
                         }
                     }

@@ -112,7 +112,7 @@ Item {
                 Txt {
                     readonly property real d: Loudness.globalDeltaDb
                     visible: Loudness.mode === 2
-                    text: "全局 " + (d >= 0 ? "+" : "") + d.toFixed(1) + " dB"
+                    text: "自动 " + (d >= 0 ? "+" : "") + d.toFixed(1) + " dB"
                     font.pixelSize: Constants.fsSmall
                     color: Constants.inkMuted
                 }
