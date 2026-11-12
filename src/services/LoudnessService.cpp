@@ -157,10 +157,8 @@ double LoudnessService::gainFor(qint64 trackId) const
                             ? rec.lufsSparsity
                             : rec.lufsBs1770;
 
-    /* 自动部分封顶在曲目自己能承受的增益上：目标再高也不会把它推过天花板 */
-    const double base = qMin(target - lufs, kCeiling - rec.peakDb);
-    /* 手动偏移不封顶——用户明确要求更响就照做，超了在列表里标出来 */
-    return base + m_db->gainOffset(trackId);
+    /* 目标一旦确定就照办：不存在"拉不到"的曲目，越线的在列表里标出来 */
+    return target - lufs + m_db->gainOffset(trackId);
 }
 
 void LoudnessService::applyTo(qint64 trackId)
@@ -325,7 +323,6 @@ QVariantMap LoudnessService::buildRow(const TrackRecord &t) const
         m.insert(QStringLiteral("gainDb"), 0.0);
         m.insert(QStringLiteral("effectiveDb"), 0.0);
         m.insert(QStringLiteral("clipped"), false);
-        m.insert(QStringLiteral("short"), false);
         m.insert(QStringLiteral("envelope"), QVariantList());
         return m;
     }
@@ -333,10 +330,9 @@ QVariantMap LoudnessService::buildRow(const TrackRecord &t) const
     const double lufs = (m_algorithm == int(LoudnessAlgorithm::Sparsity))
                             ? rec.lufsSparsity
                             : rec.lufsBs1770;
-    const double base = active ? qMin(target - lufs, kCeiling - rec.peakDb) : 0.0;
+    const double base = active ? (target - lufs) : 0.0;
     const double effective = base + offset;
     const bool clipped = active && (rec.peakDb + effective) > kCeiling + kEpsilon;
-    const bool isShort = active && (target - lufs) > (kCeiling - rec.peakDb) + kEpsilon;
 
     m.insert(QStringLiteral("peakDb"), rec.peakDb);
     m.insert(QStringLiteral("lufsBs1770"), rec.lufsBs1770);
@@ -346,7 +342,6 @@ QVariantMap LoudnessService::buildRow(const TrackRecord &t) const
     m.insert(QStringLiteral("gainDb"), base);
     m.insert(QStringLiteral("effectiveDb"), effective);
     m.insert(QStringLiteral("clipped"), clipped);
-    m.insert(QStringLiteral("short"), isShort);
 
     QVariantList env;
     const QVector<float> floats = AppControllerDetail::unpackEnvelope(rec.envelope);
@@ -364,13 +359,12 @@ void LoudnessService::rebuildRows()
 
     m_rows.clear();
     m_rows.reserve(m_tracks.size());
-    m_shortCount = 0;
+    m_clipCount = 0;
 
     for (const TrackRecord &t : m_tracks) {
         const QVariantMap m = buildRow(t);
-        if (m.value(QStringLiteral("clipped")).toBool()
-            || m.value(QStringLiteral("short")).toBool())
-            ++m_shortCount;
+        if (m.value(QStringLiteral("clipped")).toBool())
+            ++m_clipCount;
         m_rows.append(m);
     }
 

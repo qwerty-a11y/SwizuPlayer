@@ -234,8 +234,8 @@ Item {
                 }
 
                 Txt {
-                    visible: !Loudness.analyzing && Loudness.shortCount > 0
-                    text: Loudness.shortCount + " 首达不到目标"
+                    visible: !Loudness.analyzing && Loudness.clipCount > 0
+                    text: Loudness.clipCount + " 首可能损失音质"
                     font.pixelSize: Constants.fsSmall
                     color: Constants.inkMuted
                 }

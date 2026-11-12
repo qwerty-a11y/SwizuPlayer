@@ -31,8 +31,8 @@ class LoudnessService : public QObject
     Q_PROPERTY(qint64 computedAt READ computedAt NOTIFY settingsChanged)
     /*! 当前配置下真正生效的目标响度；关闭或无法推算时为 0 */
     Q_PROPERTY(double targetDb READ targetDb NOTIFY settingsChanged)
-    /*! 当前目标下拿不到目标的曲目数（被峰值顶住） */
-    Q_PROPERTY(int shortCount READ shortCount NOTIFY rowsChanged)
+    /*! 当前目标下会越过 -1 dBFS 的曲目数 */
+    Q_PROPERTY(int clipCount READ clipCount NOTIFY rowsChanged)
 
     Q_PROPERTY(QVariantList rows READ rows NOTIFY rowsChanged)
     Q_PROPERTY(bool analyzing READ analyzing NOTIFY progress)
@@ -69,7 +69,7 @@ public:
     qint64 computedAt() const { return m_settings.computedAt; }
     double targetDb() const;
 
-    int shortCount() const { return m_shortCount; }
+    int clipCount() const { return m_clipCount; }
     QVariantList rows() const { return m_rows; }
     bool analyzing() const { return m_analyzing; }
     int done() const { return m_done; }
@@ -138,7 +138,7 @@ private:
     LoudnessSettings m_settings;
     QVector<TrackRecord> m_tracks;
     QVariantList m_rows;
-    int m_shortCount = 0;
+    int m_clipCount = 0;
     int m_sort = SortDefault;
 
     bool m_analyzing = false;
