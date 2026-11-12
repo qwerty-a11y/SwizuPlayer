@@ -762,6 +762,15 @@ Item {
                                 color: Loudness.hasUpper ? Constants.ink : Constants.inkFaint
                             }
 
+                            /* 并排给出素材本身的响度：两个数字的差就是保守量 */
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: Loudness.materialLufs < -1
+                                text: "素材 " + Loudness.materialLufs.toFixed(1)
+                                font.pixelSize: Constants.fsTiny
+                                color: Constants.inkFaint
+                            }
+
                             Rectangle {
                                 width: 76
                                 height: 30

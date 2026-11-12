@@ -33,6 +33,8 @@ class LoudnessService : public QObject
     Q_PROPERTY(double targetDb READ targetDb NOTIFY settingsChanged)
     /*! 当前目标下会越过 -1 dBFS 的曲目数 */
     Q_PROPERTY(int clipCount READ clipCount NOTIFY rowsChanged)
+    /*! 库内已测曲目的响度中位。只用于显示，不参与任何计算 */
+    Q_PROPERTY(double materialLufs READ materialLufs NOTIFY rowsChanged)
 
     Q_PROPERTY(QVariantList rows READ rows NOTIFY rowsChanged)
     Q_PROPERTY(bool analyzing READ analyzing NOTIFY progress)
@@ -70,6 +72,7 @@ public:
     double targetDb() const;
 
     int clipCount() const { return m_clipCount; }
+    double materialLufs() const { return m_materialLufs; }
     QVariantList rows() const { return m_rows; }
     bool analyzing() const { return m_analyzing; }
     int done() const { return m_done; }
@@ -139,6 +142,7 @@ private:
     QVector<TrackRecord> m_tracks;
     QVariantList m_rows;
     int m_clipCount = 0;
+    double m_materialLufs = 0.0;
     int m_sort = SortDefault;
 
     bool m_analyzing = false;
