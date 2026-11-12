@@ -196,137 +196,257 @@ Item {
 
             delegate: DraggableItem {
                 /* 拖动层挂到窗口根：拖出列表边界也不会被裁，重排与滚动都够不着它。
-                   拖起来的换位只在松手时发一次，拖动全程不动数据。 */
+                拖起来的换位只在松手时发一次，拖动全程不动数据。 */
                 draggedItemParent: root.dragLayer
                 dragEnabled: root.reorderMode && !root.selectionMode
                 onMoveItemRequested: function(from, to) { root.moveRequested(from, to) }
 
                 Rectangle {
-                id: rowItem
+                    id: rowItem
 
-                width: listView.width
-                height: 56
-                radius: Constants.radiusM
+                    width: listView.width
+                    height: 56
+                    radius: Constants.radiusM
 
-                readonly property bool isCurrent: (model.path !== undefined) && model.path === root.playingPath
-                readonly property bool hovered: rowHover.hovered
+                    readonly property bool isCurrent: (model.path !== undefined) && model.path === root.playingPath
+                    readonly property bool hovered: rowHover.hovered
 
-                readonly property bool picked: root.isSelected(model.trackId)
+                    readonly property bool picked: root.isSelected(model.trackId)
 
-                color: picked ? Constants.accentSoft
-                              : (isCurrent ? Constants.accentSoft
-                                 : (hovered ? Constants.surfaceHigh
-                                    : Constants.transparentOf(Constants.surfaceHigh)))
+                    color: picked ? Constants.accentSoft
+                    : (isCurrent ? Constants.accentSoft
+                        : (hovered ? Constants.surfaceHigh
+                            : Constants.transparentOf(Constants.surfaceHigh)))
 
-                Behavior on color {
-                    enabled: !Constants.suppressColorAnimation
-                    ColorAnimation { duration: 110 }
-                }
-
-                /* 内容容器。拖动由外层 DraggableItem 负责，这里只负责把内容包起来。 */
-                Item {
-                    id: dragContent
-                    width: rowItem.width
-                    height: rowItem.height
-
-                    Rectangle {
-                        width: 2
-                        height: parent.height - 16
-                        radius: 1
-                        anchors.left: parent.left
-                        anchors.leftMargin: 2
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: Constants.accent
-                        visible: picked
+                    Behavior on color {
+                        enabled: !Constants.suppressColorAnimation
+                        ColorAnimation { duration: 110 }
                     }
 
+                    /* 内容容器。拖动由外层 DraggableItem 负责，这里只负责把内容包起来。 */
+                    Item {
+                        id: dragContent
+                        width: rowItem.width
+                        height: rowItem.height
 
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: function(mouse) {
-                            root.handleRowClick(model.trackId, index, mouse.modifiers);
+                        Rectangle {
+                            width: 2
+                            height: parent.height - 16
+                            radius: 1
+                            anchors.left: parent.left
+                            anchors.leftMargin: 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Constants.accent
+                            visible: rowItem.picked
                         }
-                        onDoubleClicked: if (!root.selectionMode) root.playRequested(index)
-                    }
 
-                    Row {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
 
-                        /* 序号 / 播放态 */
-                        Item {
-                            width: root.colIndex
-                            height: parent.height
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: function(mouse) {
+                                root.handleRowClick(model.trackId, index, mouse.modifiers);
+                            }
+                            onDoubleClicked: if (!root.selectionMode) root.playRequested(index)
+                        }
 
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+
+                            /* 序号 / 播放态 */
+                            Item {
+                                width: root.colIndex
+                                height: parent.height
+
+                                Txt {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: (index + 1 < 10 ? "0" : "") + (index + 1)
+                                    font.pixelSize: Constants.fsSmall
+                                    color: rowItem.hovered ? Constants.inkMuted : Constants.inkFaint
+                                    visible: !rowItem.isCurrent && !root.reorderMode
+                                }
+
+                                /* 排序模式下序号让位给把手：图标本身就是"这里能拖"的提示 */
+                                IconGlyph {
+                                    anchors.centerIn: parent
+                                    name: "dragHandle"
+                                    size: 16
+                                    color: root.reorderMode ? Constants.accent : Constants.inkFaint
+                                    visible: root.reorderMode && !rowItem.isCurrent
+                                }
+
+                                /* 多选模式下这一格显示序号，不暗示"点一下就播" */
+                                IconGlyph {
+                                    anchors.centerIn: parent
+                                    name: "play"
+                                    size: 14
+                                    color: Constants.ink
+                                    /* 排序模式下这一格归把手，播放图标让位，否则两层图标叠在一起 */
+                                    visible: rowItem.hovered && !rowItem.isCurrent
+                                    && !root.selectionMode && !root.reorderMode
+                                    opacity: 0.8
+                                }
+
+                                Row {
+                                    id: eqRow
+                                    anchors.centerIn: parent
+                                    spacing: 2
+                                    visible: rowItem.isCurrent
+
+                                    Repeater {
+                                        model: 3
+
+                                        Item {
+                                            width: 3
+                                            height: 14
+
+                                            Rectangle {
+                                                id: eqBar
+                                                width: 3
+                                                radius: 1.5
+                                                color: Constants.accentAlt
+                                                anchors.bottom: parent.bottom
+                                                height: 4
+
+                                                SequentialAnimation {
+                                                    running: eqRow.visible && root.playingNow
+                                                    loops: Animation.Infinite
+
+                                                    NumberAnimation {
+                                                        target: eqBar
+                                                        property: "height"
+                                                        to: 13
+                                                        duration: 320 + index * 120
+                                                        easing.type: Easing.InOutSine
+                                                    }
+                                                    NumberAnimation {
+                                                        target: eqBar
+                                                        property: "height"
+                                                        to: 4
+                                                        duration: 320 + index * 120
+                                                        easing.type: Easing.InOutSine
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            /* 标题 + 封面 */
+                            Item {
+                                width: root.titleWidth
+                                height: parent.height
+
+                                Row {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: parent.left
+                                    spacing: 12
+
+                                    AlbumArt {
+                                        width: 38
+                                        height: 38
+                                        radius: Constants.radiusS + 2
+                                        source: model.coverPath || "covers/cover_placeholder.png"
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+
+                                    Column {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: root.titleWidth - 50
+                                        spacing: 2
+
+                                        Txt {
+                                            text: model.title
+                                            width: parent.width
+                                            font.pixelSize: 14
+                                            font.weight: rowItem.isCurrent ? Font.DemiBold : Font.Normal
+                                            color: rowItem.isCurrent ? Constants.accent : Constants.ink
+                                        }
+
+                                        Txt {
+                                            text: model.artist
+                                            width: parent.width
+                                            font.pixelSize: Constants.fsSmall
+                                            color: Constants.inkFaint
+                                        }
+                                    }
+                                }
+                            }
+
+                            /* 专辑 */
                             Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: (index + 1 < 10 ? "0" : "") + (index + 1)
+                                width: root.colAlbum
+                                height: parent.height
+                                visible: root.showAlbum
+                                text: model.album
                                 font.pixelSize: Constants.fsSmall
-                                color: rowItem.hovered ? Constants.inkMuted : Constants.inkFaint
-                                visible: !rowItem.isCurrent && !root.reorderMode
+                                color: Constants.inkMuted
                             }
 
-                            /* 排序模式下序号让位给把手：图标本身就是"这里能拖"的提示 */
-                            IconGlyph {
-                                anchors.centerIn: parent
-                                name: "dragHandle"
-                                size: 16
-                                color: root.reorderMode ? Constants.accent : Constants.inkFaint
-                                visible: root.reorderMode && !rowItem.isCurrent
+                            /* 时长 */
+                            Txt {
+                                width: root.colDur
+                                height: parent.height
+                                horizontalAlignment: Text.AlignRight
+                                text: model.duration
+                                font.pixelSize: Constants.fsSmall
+                                color: Constants.inkMuted
                             }
 
-                            /* 多选模式下这一格显示序号，不暗示"点一下就播" */
-                            IconGlyph {
-                                anchors.centerIn: parent
-                                name: "play"
-                                size: 14
-                                color: Constants.ink
-                                /* 排序模式下这一格归把手，播放图标让位，否则两层图标叠在一起 */
-                                visible: rowItem.hovered && !rowItem.isCurrent
-                                         && !root.selectionMode && !root.reorderMode
-                                opacity: 0.8
-                            }
+                            /* 操作 */
+                            Item {
+                                width: root.colAct
+                                height: parent.height
 
-                            Row {
-                                id: eqRow
-                                anchors.centerIn: parent
-                                spacing: 2
-                                visible: rowItem.isCurrent
-
-                                Repeater {
-                                    model: 3
+                                Row {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 6
 
                                     Item {
-                                        width: 3
-                                        height: 14
+                                        id: heartBtn
+                                        width: 26
+                                        height: 26
 
-                                        Rectangle {
-                                            id: eqBar
-                                            width: 3
-                                            radius: 1.5
-                                            color: Constants.accentAlt
-                                            anchors.bottom: parent.bottom
-                                            height: 4
+                                        readonly property bool liked: model.liked !== undefined ? model.liked : false
 
-                                            SequentialAnimation {
-                                                running: eqRow.visible && root.playingNow
-                                                loops: Animation.Infinite
+                                        IconGlyph {
+                                            anchors.centerIn: parent
+                                            name: heartBtn.liked ? "heart" : "heartOutline"
+                                            size: 17
+                                            color: heartBtn.liked ? Constants.danger
+                                            : (heartHover.hovered ? Constants.ink : Constants.inkFaint)
+                                        }
 
-                                                NumberAnimation {
-                                                    target: eqBar
-                                                    property: "height"
-                                                    to: 13
-                                                    duration: 320 + index * 120
-                                                    easing.type: Easing.InOutSine
-                                                }
-                                                NumberAnimation {
-                                                    target: eqBar
-                                                    property: "height"
-                                                    to: 4
-                                                    duration: 320 + index * 120
-                                                    easing.type: Easing.InOutSine
-                                                }
+                                        HoverHandler { id: heartHover; cursorShape: Qt.PointingHandCursor }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: App.toggleLike(model.trackId)
+                                        }
+                                    }
+
+                                    Item {
+                                        id: moreBtn
+                                        width: 26
+                                        height: 26
+
+                                        IconGlyph {
+                                            anchors.centerIn: parent
+                                            name: "more"
+                                            size: 17
+                                            color: rowMoreHover.hovered ? Constants.ink : Constants.inkFaint
+                                        }
+
+                                        HoverHandler { id: rowMoreHover; cursorShape: Qt.PointingHandCursor }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: function(mouse) {
+                                                /* 转到场景坐标，接收方再换算到自己的坐标系 */
+                                                var p = mapToItem(null, mouse.x, mouse.y);
+                                                root.menuRequested(index, p.x, p.y);
                                             }
                                         }
                                     }
@@ -334,129 +454,9 @@ Item {
                             }
                         }
 
-                        /* 标题 + 封面 */
-                        Item {
-                            width: root.titleWidth
-                            height: parent.height
-
-                            Row {
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.left: parent.left
-                                spacing: 12
-
-                                AlbumArt {
-                                    width: 38
-                                    height: 38
-                                    radius: Constants.radiusS + 2
-                                    source: model.coverPath || "covers/cover_placeholder.png"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-
-                                Column {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: root.titleWidth - 50
-                                    spacing: 2
-
-                                    Txt {
-                                        text: model.title
-                                        width: parent.width
-                                        font.pixelSize: 14
-                                        font.weight: rowItem.isCurrent ? Font.DemiBold : Font.Normal
-                                        color: rowItem.isCurrent ? Constants.accent : Constants.ink
-                                    }
-
-                                    Txt {
-                                        text: model.artist
-                                        width: parent.width
-                                        font.pixelSize: Constants.fsSmall
-                                        color: Constants.inkFaint
-                                    }
-                                }
-                            }
-                        }
-
-                        /* 专辑 */
-                        Txt {
-                            width: root.colAlbum
-                            height: parent.height
-                            visible: root.showAlbum
-                            text: model.album
-                            font.pixelSize: Constants.fsSmall
-                            color: Constants.inkMuted
-                        }
-
-                        /* 时长 */
-                        Txt {
-                            width: root.colDur
-                            height: parent.height
-                            horizontalAlignment: Text.AlignRight
-                            text: model.duration
-                            font.pixelSize: Constants.fsSmall
-                            color: Constants.inkMuted
-                        }
-
-                        /* 操作 */
-                        Item {
-                            width: root.colAct
-                            height: parent.height
-
-                            Row {
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 6
-
-                                Item {
-                                    id: heartBtn
-                                    width: 26
-                                    height: 26
-
-                                    readonly property bool liked: model.liked !== undefined ? model.liked : false
-
-                                    IconGlyph {
-                                        anchors.centerIn: parent
-                                        name: heartBtn.liked ? "heart" : "heartOutline"
-                                        size: 17
-                                        color: heartBtn.liked ? Constants.danger
-                                                              : (heartHover.hovered ? Constants.ink : Constants.inkFaint)
-                                    }
-
-                                    HoverHandler { id: heartHover; cursorShape: Qt.PointingHandCursor }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: App.toggleLike(model.trackId)
-                                    }
-                                }
-
-                                Item {
-                                    id: moreBtn
-                                    width: 26
-                                    height: 26
-
-                                    IconGlyph {
-                                        anchors.centerIn: parent
-                                        name: "more"
-                                        size: 17
-                                        color: rowMoreHover.hovered ? Constants.ink : Constants.inkFaint
-                                    }
-
-                                    HoverHandler { id: rowMoreHover; cursorShape: Qt.PointingHandCursor }
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: function(mouse) {
-                                            /* 转到场景坐标，接收方再换算到自己的坐标系 */
-                                            var p = mapToItem(null, mouse.x, mouse.y);
-                                            root.menuRequested(index, p.x, p.y);
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                     }
-
-                    HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                 }
-            }
             }
         }
     }
