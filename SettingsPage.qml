@@ -730,7 +730,7 @@ Item {
 
                             Txt {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "> 0 会削波"
+                                text: "> 0 可能损失音质"
                                 font.pixelSize: Constants.fsTiny
                                 color: Loudness.globalDeltaDb > 0
                                        ? Constants.danger : Constants.inkFaint
