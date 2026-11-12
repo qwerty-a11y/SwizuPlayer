@@ -1,4 +1,5 @@
 #include "LibraryDatabase.h"
+#include "audio/LoudnessAnalyzer.h"
 
 #include <QSqlQuery>
 #include <QSqlError>
@@ -142,22 +143,25 @@ bool LibraryDatabase::ensureSchema(QString *error)
             " format TEXT DEFAULT 'lrc',"
             " content TEXT,"
             " updated_at INTEGER DEFAULT 0)"),
-        /* 音量均衡：歌单级的目标响度，和曲目级的固定增益。
-           增益存在这里而不是 tracks 上——同一首歌在另一个歌单里
-           可以有完全不同的增益。 */
-        QStringLiteral(
-            "CREATE TABLE IF NOT EXISTS playlist_loudness ("
-            " playlist_id INTEGER PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,"
-            " enabled INTEGER NOT NULL DEFAULT 0,"
-            " target_db REAL NOT NULL DEFAULT -18)"),
         /* 曲目电平：一首一条，两种口径各占一列。 */
         kTrackLoudnessDdl,
+        /* 全局音量均衡配置，只有一行。增益只由曲目和这份配置决定，
+           与音频从哪个歌单、还是从库起播无关。 */
         QStringLiteral(
-            "CREATE TABLE IF NOT EXISTS playlist_gain ("
-            " playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,"
-            " track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,"
-            " gain_db REAL NOT NULL DEFAULT 0,"
-            " PRIMARY KEY (playlist_id, track_id))")
+            "CREATE TABLE IF NOT EXISTS loudness_config ("
+            " id INTEGER PRIMARY KEY CHECK (id = 1),"
+            " mode INTEGER NOT NULL DEFAULT 0,"
+            " fixed_target_db REAL NOT NULL DEFAULT -16,"
+            " global_upper_db REAL,"
+            " global_delta_db REAL NOT NULL DEFAULT 0,"
+            " computed_at INTEGER NOT NULL DEFAULT 0,"
+            " updated_at INTEGER NOT NULL DEFAULT 0)"),
+        /* 逐曲手动偏移：存的是与自动增益的差值，自动部分变了照样成立 */
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS track_gain_offset ("
+            " track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,"
+            " delta_db REAL NOT NULL DEFAULT 0,"
+            " updated_at INTEGER NOT NULL DEFAULT 0)")
     };
 
     for (const QString &s : stmts) {
@@ -791,73 +795,166 @@ bool LibraryDatabase::removeTrack(qint64 id)
 
 /* ---------------------------------------------------------------- 音量均衡 */
 
-PlaylistLoudness LibraryDatabase::loudnessOf(qint64 playlistId) const
+LoudnessSettings LibraryDatabase::loudnessSettings() const
 {
-    PlaylistLoudness out;
-    if (playlistId <= 0)
-        return out;
+    LoudnessSettings out;
 
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral("SELECT enabled, target_db FROM playlist_loudness"
-                             " WHERE playlist_id = ?"));
-    q.addBindValue(playlistId);
-    if (q.exec() && q.next()) {
-        out.enabled = q.value(0).toInt() != 0;
-        out.targetDb = q.value(1).toDouble();
+    if (q.exec(QStringLiteral("SELECT mode, fixed_target_db, global_upper_db,"
+                              " global_delta_db, computed_at FROM loudness_config WHERE id = 1"))
+        && q.next()) {
+        out.mode = LoudnessMode(q.value(0).toInt());
+        out.fixedTargetDb = q.value(1).toDouble();
+        out.hasUpper = !q.value(2).isNull();
+        out.globalUpperDb = q.value(2).toDouble();
+        out.globalDeltaDb = q.value(3).toDouble();
+        out.computedAt = q.value(4).toLongLong();
     }
     return out;
 }
 
-bool LibraryDatabase::saveLoudness(qint64 playlistId, const PlaylistLoudness &cfg)
+bool LibraryDatabase::saveLoudnessSettings(const LoudnessSettings &cfg)
 {
-    if (playlistId <= 0)
-        return false;
-
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral(
-        "INSERT INTO playlist_loudness (playlist_id, enabled, target_db) VALUES (?,?,?)"
-        " ON CONFLICT(playlist_id) DO UPDATE SET enabled=excluded.enabled,"
-        " target_db=excluded.target_db"));
-    q.addBindValue(playlistId);
-    q.addBindValue(cfg.enabled ? 1 : 0);
-    q.addBindValue(cfg.targetDb);
+        "INSERT INTO loudness_config (id, mode, fixed_target_db, global_upper_db,"
+        " global_delta_db, computed_at, updated_at) VALUES (1,?,?,?,?,?,?)"
+        " ON CONFLICT(id) DO UPDATE SET mode=excluded.mode,"
+        " fixed_target_db=excluded.fixed_target_db,"
+        " global_upper_db=excluded.global_upper_db,"
+        " global_delta_db=excluded.global_delta_db,"
+        " computed_at=excluded.computed_at,"
+        " updated_at=excluded.updated_at"));
+    q.addBindValue(int(cfg.mode));
+    q.addBindValue(cfg.fixedTargetDb);
+    if (cfg.hasUpper)
+        q.addBindValue(cfg.globalUpperDb);
+    else
+        q.addBindValue(QVariant(QMetaType(QMetaType::Double)));
+    q.addBindValue(cfg.globalDeltaDb);
+    q.addBindValue(cfg.computedAt);
+    q.addBindValue(QDateTime::currentSecsSinceEpoch());
+
     const bool ok = q.exec();
     if (!ok)
         setError(q.lastError().text());
     return ok;
 }
 
-QHash<qint64, double> LibraryDatabase::gainsOf(qint64 playlistId) const
+QHash<qint64, LoudnessRecord> LibraryDatabase::allTrackLoudness() const
 {
-    QHash<qint64, double> out;
-    if (playlistId <= 0)
-        return out;
+    QHash<qint64, LoudnessRecord> out;
 
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral("SELECT track_id, gain_db FROM playlist_gain WHERE playlist_id = ?"));
-    q.addBindValue(playlistId);
-    if (q.exec()) {
-        while (q.next())
-            out.insert(q.value(0).toLongLong(), q.value(1).toDouble());
+    if (!q.exec(QStringLiteral(
+            "SELECT track_id, peak_db, sparsity_db, lufs_bs1770, lufs_sparsity,"
+            " envelope, version FROM track_loudness")))
+        return out;
+
+    while (q.next()) {
+        LoudnessRecord rec;
+        rec.peakDb = q.value(1).toDouble();
+        rec.sparsityDb = q.value(2).toDouble();
+        rec.lufsBs1770 = q.value(3).toDouble();
+        rec.lufsSparsity = q.value(4).toDouble();
+        rec.envelope = q.value(5).toByteArray();
+        rec.version = q.value(6).toInt();
+        rec.valid = rec.version == LoudnessAnalyzer::kVersion;
+        out.insert(q.value(0).toLongLong(), rec);
     }
     return out;
 }
 
-bool LibraryDatabase::saveGains(qint64 playlistId, const QHash<qint64, double> &gains)
+double LibraryDatabase::upperLoudnessBound(bool *ok) const
 {
-    if (playlistId <= 0)
+    /* 上限定义：把每首都拉到同一响度时，最尖那首刚好不碰 -1 dBFS 的那个目标。
+       等价于 min over 曲目( -1.0 - (peak - lufs) )。 */
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "SELECT MIN(-1.0 - (peak_db - lufs_sparsity)) FROM track_loudness"
+        " WHERE version = ? AND peak_db IS NOT NULL AND lufs_sparsity IS NOT NULL"));
+    q.addBindValue(LoudnessAnalyzer::kVersion);
+
+    if (!q.exec() || !q.next() || q.value(0).isNull()) {
+        if (ok)
+            *ok = false;
+        return 0.0;
+    }
+    if (ok)
+        *ok = true;
+    return q.value(0).toDouble();
+}
+
+QHash<qint64, double> LibraryDatabase::gainOffsets() const
+{
+    QHash<qint64, double> out;
+    QSqlQuery q(m_db);
+    if (q.exec(QStringLiteral("SELECT track_id, delta_db FROM track_gain_offset"))) {
+        while (q.next()) {
+            const double d = q.value(1).toDouble();
+            if (qAbs(d) > 0.001)
+                out.insert(q.value(0).toLongLong(), d);
+        }
+    }
+    return out;
+}
+
+double LibraryDatabase::gainOffset(qint64 trackId) const
+{
+    if (trackId <= 0)
+        return 0.0;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT delta_db FROM track_gain_offset WHERE track_id = ?"));
+    q.addBindValue(trackId);
+    if (q.exec() && q.next())
+        return q.value(0).toDouble();
+    return 0.0;
+}
+
+bool LibraryDatabase::setGainOffset(qint64 trackId, double deltaDb)
+{
+    if (trackId <= 0)
         return false;
+
+    /* 归零就删行：库里只留真正调过的，筛选与统计才不会掺水 */
+    if (qAbs(deltaDb) < 0.001) {
+        QSqlQuery del(m_db);
+        del.prepare(QStringLiteral("DELETE FROM track_gain_offset WHERE track_id = ?"));
+        del.addBindValue(trackId);
+        return del.exec();
+    }
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "INSERT INTO track_gain_offset (track_id, delta_db, updated_at) VALUES (?,?,?)"
+        " ON CONFLICT(track_id) DO UPDATE SET delta_db=excluded.delta_db,"
+        " updated_at=excluded.updated_at"));
+    q.addBindValue(trackId);
+    q.addBindValue(deltaDb);
+    q.addBindValue(QDateTime::currentSecsSinceEpoch());
+    const bool ok = q.exec();
+    if (!ok)
+        setError(q.lastError().text());
+    return ok;
+}
+
+bool LibraryDatabase::clearGainOffsets(const QVector<qint64> &trackIds)
+{
+    /* 空参数视为全部清空 */
+    if (trackIds.isEmpty()) {
+        QSqlQuery all(m_db);
+        if (!all.exec(QStringLiteral("DELETE FROM track_gain_offset"))) {
+            setError(all.lastError().text());
+            return false;
+        }
+        return true;
+    }
 
     m_db.transaction();
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "INSERT INTO playlist_gain (playlist_id, track_id, gain_db) VALUES (?,?,?)"
-        " ON CONFLICT(playlist_id, track_id) DO UPDATE SET gain_db=excluded.gain_db"));
-
-    for (auto it = gains.constBegin(); it != gains.constEnd(); ++it) {
-        q.addBindValue(playlistId);
-        q.addBindValue(it.key());
-        q.addBindValue(it.value());
+    q.prepare(QStringLiteral("DELETE FROM track_gain_offset WHERE track_id = ?"));
+    for (qint64 id : trackIds) {
+        q.addBindValue(id);
         if (!q.exec()) {
             setError(q.lastError().text());
             m_db.rollback();
@@ -867,26 +964,15 @@ bool LibraryDatabase::saveGains(qint64 playlistId, const QHash<qint64, double> &
     return m_db.commit();
 }
 
-bool LibraryDatabase::clearLoudness(qint64 playlistId)
+QVector<qint64> LibraryDatabase::tracksWithGainOffset() const
 {
-    if (playlistId <= 0)
-        return false;
-
+    QVector<qint64> out;
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral("DELETE FROM playlist_gain WHERE playlist_id = ?"));
-    q.addBindValue(playlistId);
-    if (!q.exec()) {
-        setError(q.lastError().text());
-        return false;
+    if (q.exec(QStringLiteral("SELECT track_id FROM track_gain_offset"))) {
+        while (q.next())
+            out.append(q.value(0).toLongLong());
     }
-
-    q.prepare(QStringLiteral("DELETE FROM playlist_loudness WHERE playlist_id = ?"));
-    q.addBindValue(playlistId);
-    if (!q.exec()) {
-        setError(q.lastError().text());
-        return false;
-    }
-    return true;
+    return out;
 }
 
 bool LibraryDatabase::removeCover(const QString &contentHash)

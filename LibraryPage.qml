@@ -10,10 +10,11 @@ Item {
     readonly property var model: Library.tracks
 
     /* 分组维度与枚举值一一对应，Segmented 的下标可以直接当枚举值用 */
-    readonly property var groupOptions: ["歌曲", "歌手", "专辑", "文件夹"]
+    readonly property var groupOptions: ["歌曲", "歌手", "专辑", "文件夹", "已调均衡"]
 
     /*! 正在看分组清单（已选维度但还没点进某一组） */
     readonly property bool showingGroups: Library.group !== Constants.LibraryGroup.None
+                                          && Library.group !== Constants.LibraryGroup.Adjusted
                                           && !Library.groupOpened
 
     readonly property string groupIcon: Library.group === Constants.LibraryGroup.Folder ? "folder"
@@ -452,6 +453,8 @@ Item {
 
     /* 挑歌单交给全局弹窗：居中、带封面，不再挤在菜单里 */
     signal pickerRequested(var trackIds)
+    /*! 请求打开全局均衡视图 */
+    signal loudnessRequested()
 
     function openPlaylistPicker(trackIds) {
         pickerRequested(trackIds);

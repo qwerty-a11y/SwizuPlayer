@@ -19,21 +19,8 @@ Item {
     /*! 排序模式：默认关着，开启后每行左侧显出把手，拖它调整顺序 */
     property bool reorderMode: false
 
-    /*! 该歌单的音量均衡是否开启。库里的状态不是属性，改完要主动回查 */
-    property bool loudnessOn: false
-
-    function refreshLoudness() {
-        loudnessOn = playlistId > 0 && Loudness.enabled(playlistId);
-    }
-
-    onPlaylistIdChanged: refreshLoudness()
-    Component.onCompleted: refreshLoudness()
-
-    LoudnessDialog {
-        id: loudnessDialog
-        anchors.fill: parent
-        onClosed: root.refreshLoudness()
-    }
+    /*! 请求打开全局均衡视图 */
+    signal loudnessRequested()
 
     ColumnLayout {
         anchors.fill: parent
@@ -167,9 +154,9 @@ Item {
                         Layout.preferredWidth: 7
                         Layout.preferredHeight: 7
                         radius: 3.5
-                        color: root.loudnessOn ? Constants.accent : "transparent"
+                        color: Loudness.mode !== 0 ? Constants.accent : "transparent"
                         border.width: 1
-                        border.color: root.loudnessOn ? Constants.accent : Constants.inkFaint
+                        border.color: Loudness.mode !== 0 ? Constants.accent : Constants.inkFaint
                     }
 
                     Txt {
@@ -182,7 +169,7 @@ Item {
                 HoverHandler { id: loudHover; cursorShape: Qt.PointingHandCursor }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: loudnessDialog.openFor(root.playlistId, Playlists.currentName)
+                    onClicked: root.loudnessRequested()
                 }
             }
         }

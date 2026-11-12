@@ -25,12 +25,14 @@ class LibraryService : public QObject
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
     Q_PROPERTY(QString lastImportSummary READ lastImportSummary NOTIFY changed)
 public:
-    /*! 音乐库的查看维度。切换维度只改变聚合方式，不影响库里有什么。 */
+    /*! 音乐库的查看维度。切换维度只改变聚合方式，不影响库里有什么。
+        Adjusted 不是聚合维度，而是"只列出调过均衡的曲目"的筛选视图。 */
     enum Group {
         GroupNone = 0,     //!< 平铺全部曲目
         GroupArtist = 1,
         GroupAlbum = 2,
-        GroupFolder = 3
+        GroupFolder = 3,
+        GroupAdjusted = 4  //!< 只列出手动调过均衡的曲目
     };
     Q_ENUM(Group)
 

@@ -63,13 +63,26 @@ struct LoudnessRecord {
     bool valid = false;
 };
 
-/*! 歌单的音量均衡设置。
+/*! 全局音量均衡配置。只有一行。
 
-    均衡不改动音频文件，只是给每首曲目录一个固定的增益，播放时叠加在
-    后处理上。启用之后，从该歌单起播才生效；从音乐库直接播不受影响。 */
-struct PlaylistLoudness {
-    bool enabled = false;
-    double targetDb = -18.0;   //!< 目标平均响度
+    均衡不改动音频文件，只给每首曲目算一个固定增益叠在后处理上。
+    作用是跨歌单、跨库播放时响度一致——增益只由曲目和这份配置决定，
+    不依赖音频从哪来。 */
+enum class LoudnessMode {
+    Off = 0,      //!< 不处理
+    Fixed = 1,    //!< 固定目标，用户直接给一个 LUFS
+    Global = 2    //!< 全局：目标 = 冻结的不削波上限 + 全局偏移
+};
+
+struct LoudnessSettings {
+    LoudnessMode mode = LoudnessMode::Off;
+    double fixedTargetDb = -16.0;
+    /*! 不削波上限：把全库拉到同一响度时，最尖那首刚好不碰天花板的目标。
+        冻结保存，库变了也不动，只有用户手动重新推算才刷新。 */
+    double globalUpperDb = 0.0;
+    bool hasUpper = false;
+    double globalDeltaDb = 0.0;
+    qint64 computedAt = 0;     //!< 上限的推算时刻
 };
 
 /*! 本地音乐库数据库（SQLite）。
@@ -138,14 +151,25 @@ public:
     bool saveTrackLoudness(qint64 trackId, const LoudnessRecord &rec);
     bool dropTrackLoudness(qint64 trackId);
 
-    /* ---- 歌单音量均衡 ---- */
-    PlaylistLoudness loudnessOf(qint64 playlistId) const;
-    bool saveLoudness(qint64 playlistId, const PlaylistLoudness &cfg);
-    /*! 该歌单下每首曲目的增益，键是 track id */
-    QHash<qint64, double> gainsOf(qint64 playlistId) const;
-    bool saveGains(qint64 playlistId, const QHash<qint64, double> &gains);
-    /*! 连同目标响度与逐曲增益一起删掉，等于这个歌单从没做过均衡 */
-    bool clearLoudness(qint64 playlistId);
+    /* ---- 全局音量均衡 ---- */
+    LoudnessSettings loudnessSettings() const;
+    bool saveLoudnessSettings(const LoudnessSettings &cfg);
+
+    /*! 全库已测曲目的测量记录，键是 track id */
+    QHash<qint64, LoudnessRecord> allTrackLoudness() const;
+    /*! 不削波上限 = min over 已测 (-1 - (peak - lufs))。
+        没有测量记录时 hasUpper 为 false。 */
+    double upperLoudnessBound(bool *ok = nullptr) const;
+
+    /*! 逐曲手动偏移（相对自动增益的差值），键是 track id。
+        只返回非零项。 */
+    QHash<qint64, double> gainOffsets() const;
+    double gainOffset(qint64 trackId) const;
+    bool setGainOffset(qint64 trackId, double deltaDb);
+    /*! 清零给定的偏移；ids 为空表示全部 */
+    bool clearGainOffsets(const QVector<qint64> &trackIds = {});
+    /*! 调节过均衡的曲目 id */
+    QVector<qint64> tracksWithGainOffset() const;
 
     QString lastError() const { return m_lastError; }
 

@@ -2,30 +2,30 @@ import QtQuick
 import QtQuick.Layouts
 import SwizuPlayer
 
-/*! 歌单音量均衡。
+/*! 音量均衡：全库视图。
 
-    整张歌单量一遍电平，给出一个建议目标响度；用户确认后写入数据库，
-    从该歌单起播时叠加在后处理上，音频文件本身不动。
+    目标是全局的，与音频从哪个歌单来无关。这里只看得到每首曲目的测量值
+    和它的手动偏移——点一行展开波形，拖动改的是这一首的偏移（相对自动增益）。
 
-    列表只给概要，点某一行才展开它的波形与单独增益——一屏里同时摆几十条
-    波形既看不清也没有意义。 */
+    真正在播的那首会立刻跟着变；其余曲目下次播到时生效。 */
 Item {
     id: root
 
     property bool opened: false
-    property int playlistId: -1
-    property string playlistName: ""
-    /*! 界面自己的一份副本，改增益不会去动控制器的数据 */
-    property var rows: []
-    property real targetLufs: -14.0
-    /*! 已经拿到一次结果；之后用户拖滑块就不再被建议值覆盖 */
-    property bool hasData: false
     /*! 当前展开的曲目，-1 表示没打开详情层 */
     property int detailIndex: -1
-    /*! 打开详情那一刻的增益，取消时用它回滚 */
-    property real originalGain: 0
-    /*! 与 AppController::LoudnessSort 一致 */
+    /*! 与 LoudnessService::Sort 一致 */
     property int sortMode: 0
+
+    readonly property var rows: Loudness.rows
+    /*! 调过偏移的曲目数 */
+    readonly property int adjustedCount: {
+        var n = 0;
+        for (var i = 0; i < rows.length; ++i)
+            if (Math.abs(rows[i].offsetDb) > 0.05)
+                ++n;
+        return n;
+    }
 
     anchors.fill: parent
     visible: opened
@@ -39,75 +39,27 @@ Item {
 
     signal closed()
 
-    function openFor(id, name) {
-        playlistId = id;
-        playlistName = name;
-        rows = [];
+    function open() {
         detailIndex = -1;
-        hasData = false;
         opened = true;
-        Loudness.analyze(id);
     }
 
     function openDetail(index) {
         if (index < 0 || index >= rows.length)
             return;
-        originalGain = rows[index].gainDb;
         detailIndex = index;
     }
 
-    /*! 取消：把这一首改回打开前的值 */
-    function cancelDetail() {
-        if (detailIndex >= 0 && detailIndex < rows.length)
-            setGain(detailIndex, originalGain);
-        detailIndex = -1;
-    }
-
-    function resetGain() {
-        if (detailIndex < 0 || detailIndex >= rows.length)
+    /*! 逐曲偏移。存的是与自动增益的差值，目标变了照样成立 */
+    function setOffset(index, delta) {
+        if (index < 0 || index >= rows.length)
             return;
-        /* 默认值就是当前目标响度下这首该有的增益 */
-        setGain(detailIndex, root.targetLufs - rows[detailIndex].lufs);
+        Loudness.setOffset(rows[index].trackId, delta);
     }
 
-    /*! 关闭均衡：停用并保留已保存的目标与增益，以后还能再打开 */
-    function disableLoudness() {
-        Loudness.setEnabled(root.playlistId, false);
-        root.opened = false;
-        root.closed();
-    }
-
-    /*! 逐曲微调：整份数组换掉，界面才会重算削波标记 */
-    function setGain(index, value) {
-        const next = rows.slice();
-        const item = Object.assign({}, next[index]);
-        item.gainDb = value;
-        /* 恰好 -1.0 dB 是允许的，越过去才算削波；容差吸收浮点误差 */
-        item.clipped = (item.peakDb + value) > -0.9999;
-        next[index] = item;
-        rows = next;
-    }
-
-    function clippedCount() {
-        var n = 0;
-        for (var i = 0; i < rows.length; ++i)
-            if (rows[i].clipped)
-                ++n;
-        return n;
-    }
-
-    Connections {
-        target: Loudness
-
-        function onReady() {
-            if (!root.opened || Loudness.analyzing)
-                return;
-            root.rows = Loudness.rows;
-            if (!root.hasData) {
-                root.targetLufs = Loudness.suggestedLufs;
-                root.hasData = true;
-            }
-        }
+    /*! 恢复全部：把每首的偏移清零 */
+    function resetAll() {
+        Loudness.resetAllOffsets();
     }
 
     /* ── 遮罩 ─────────────────────────────── */
@@ -155,12 +107,7 @@ Item {
                     font.weight: Font.DemiBold
                 }
 
-                Txt {
-                    Layout.fillWidth: true
-                    text: root.playlistName
-                    font.pixelSize: Constants.fsSmall
-                    color: Constants.inkMuted
-                }
+                Item { Layout.fillWidth: true }
 
                 Rectangle {
                     Layout.preferredWidth: 28
@@ -227,137 +174,13 @@ Item {
 
             }
 
-            /* 整体目标响度 */
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Txt {
-                        text: "目标响度"
-                        font.pixelSize: Constants.fsSmall
-                        color: Constants.inkMuted
-                    }
-
-                    Rectangle {
-                        Layout.preferredWidth: 72
-                        Layout.preferredHeight: 28
-                        radius: Constants.radiusS + 2
-                        color: Constants.surfaceHigh
-                        border.width: 1
-                        border.color: targetInput.activeFocus ? Constants.accent : Constants.line
-
-                        TextInput {
-                            id: targetInput
-                            anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
-                            verticalAlignment: TextInput.AlignVCenter
-                            horizontalAlignment: TextInput.AlignRight
-                            color: Constants.ink
-                            font.family: Constants.fontFamily
-                            font.pixelSize: Constants.fsSmall
-                            selectByMouse: true
-                            text: root.targetLufs.toFixed(1)
-                            onEditingFinished: {
-                                const v = parseFloat(text);
-                                if (!isNaN(v)) {
-                                    root.targetLufs = v;
-                                    Loudness.preview(v);
-                                }
-                            }
-                        }
-                    }
-
-                    Txt {
-                        text: "LUFS"
-                        font.pixelSize: Constants.fsTiny
-                        color: Constants.inkFaint
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    Txt {
-                        text: "建议 " + Loudness.suggestedLufs.toFixed(1)
-                        font.pixelSize: Constants.fsTiny
-                        color: Constants.inkFaint
-                    }
-                }
-
-                /* 自绘滑块：QtQuick.Controls 的原生样式不允许定制 handle / background */
-                Item {
-                    id: targetSlider
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 22
-
-                    readonly property real span: -5 - (-32)
-                    readonly property real ratio: Math.max(0, Math.min(1,
-                                                        (root.targetLufs + 32) / span))
-
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        height: 3
-                        radius: 1.5
-                        color: Constants.line
-
-                        Rectangle {
-                            width: parent.width * targetSlider.ratio
-                            height: parent.height
-                            radius: parent.radius
-                            color: Constants.accent
-                        }
-                    }
-
-                    Rectangle {
-                        x: targetSlider.ratio * (targetSlider.width - width)
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        height: 16
-                        radius: 8
-                        color: Constants.surface
-                        border.width: 2
-                        border.color: Constants.accent
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-
-                        function valueAt(x) {
-                            const r = Math.max(0, Math.min(1, x / width));
-                            return -32 + r * targetSlider.span;
-                        }
-
-                        /* 按 0.5 LU 步进再提交：每次提交都要重算整张歌单的增益 */
-                        function commit(x) {
-                            const v = Math.round(valueAt(x) * 2) / 2;
-                            if (v === root.targetLufs)
-                                return;
-                            root.targetLufs = v;
-                            Loudness.preview(v);
-                        }
-
-                        onPressed: function(mouse) { commit(mouse.x); }
-                        onPositionChanged: function(mouse) {
-                            if (pressed)
-                                commit(mouse.x);
-                        }
-                    }
-                }
-            }
-
             /* 排序方式 + 状态 */
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
 
                 Segmented {
-                    options: ["默认", "按峰值", "按响度"]
+                    options: ["默认", "按峰值", "按响度", "按增益"]
                     currentIndex: root.sortMode
                     small: true
                     onActivated: function(i) {
@@ -403,10 +226,10 @@ Item {
                 }
 
                 Txt {
-                    visible: !Loudness.analyzing && root.clippedCount() > 0
-                    text: root.clippedCount() + " 首在当前目标下会削波"
+                    visible: !Loudness.analyzing && Loudness.shortCount > 0
+                    text: Loudness.shortCount + " 首达不到目标"
                     font.pixelSize: Constants.fsSmall
-                    color: Constants.danger
+                    color: Constants.inkMuted
                 }
             }
 
@@ -499,9 +322,12 @@ Item {
                             Txt {
                                 Layout.preferredWidth: 68
                                 horizontalAlignment: Text.AlignRight
-                                text: (modelData.gainDb >= 0 ? "+" : "") + modelData.gainDb.toFixed(1) + " dB"
+                                text: (modelData.effectiveDb >= 0 ? "+" : "")
+                                      + modelData.effectiveDb.toFixed(1) + " dB"
                                 font.pixelSize: Constants.fsTiny
-                                color: modelData.clipped ? Constants.danger : Constants.inkMuted
+                                color: modelData.clipped ? Constants.danger
+                                     : (Math.abs(modelData.offsetDb) > 0.05
+                                        ? Constants.accent : Constants.inkMuted)
                             }
 
                             Rectangle {
@@ -524,7 +350,7 @@ Item {
                                 HoverHandler { id: auditionHover; cursorShape: Qt.PointingHandCursor }
                                 MouseArea {
                                     anchors.fill: parent
-                                    onClicked: Loudness.audition(modelData.trackId, modelData.gainDb)
+                                    onClicked: Loudness.audition(modelData.trackId)
                                 }
                             }
 
@@ -542,7 +368,7 @@ Item {
                 Txt {
                     anchors.centerIn: parent
                     visible: root.rows.length === 0 && !Loudness.analyzing
-                    text: "这个歌单没有可测量的曲目"
+                    text: "还没有测量结果"
                     font.pixelSize: Constants.fsSmall
                     color: Constants.inkFaint
                 }
@@ -626,16 +452,18 @@ Item {
                 spacing: 10
 
                 Rectangle {
-                    Layout.preferredWidth: 116
+                    Layout.preferredWidth: 108
                     Layout.preferredHeight: 32
                     radius: Constants.radiusS + 2
+                    opacity: root.adjustedCount > 0 ? 1.0 : 0.45
                     color: revertHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
                     border.width: 1
                     border.color: Constants.line
 
                     Txt {
                         anchors.centerIn: parent
-                        text: "关闭音量均衡"
+                        text: "恢复全部" + (root.adjustedCount > 0
+                                         ? "（" + root.adjustedCount + "）" : "")
                         font.pixelSize: Constants.fsSmall
                         color: Constants.ink
                     }
@@ -643,16 +471,12 @@ Item {
                     HoverHandler { id: revertHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: root.disableLoudness()
+                        enabled: root.adjustedCount > 0
+                        onClicked: root.resetAll()
                     }
                 }
 
-                Txt {
-                    Layout.fillWidth: true
-                    text: "点一行展开波形与单曲增益"
-                    font.pixelSize: Constants.fsTiny
-                    color: Constants.inkFaint
-                }
+                Item { Layout.fillWidth: true }
 
                 Rectangle {
                     Layout.preferredWidth: 78
@@ -664,7 +488,7 @@ Item {
 
                     Txt {
                         anchors.centerIn: parent
-                        text: "取消"
+                        text: "关闭"
                         font.pixelSize: Constants.fsSmall
                         color: Constants.ink
                     }
@@ -675,34 +499,6 @@ Item {
                         onClicked: {
                             root.opened = false;
                             root.closed();
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: 116
-                    Layout.preferredHeight: 32
-                    radius: Constants.radiusS + 2
-                    opacity: root.rows.length > 0 ? 1.0 : 0.45
-                    color: saveHover.hovered ? Constants.accentHover : Constants.accent
-
-                    Txt {
-                        anchors.centerIn: parent
-                        text: "保存并启用"
-                        font.pixelSize: Constants.fsSmall
-                        font.weight: Font.DemiBold
-                        color: "#FFFFFF"
-                    }
-
-                    HoverHandler { id: saveHover; cursorShape: Qt.PointingHandCursor }
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: root.rows.length > 0
-                        onClicked: {
-                            if (Loudness.commit(root.playlistId, root.targetLufs, root.rows)) {
-                                root.opened = false;
-                                root.closed();
-                            }
                         }
                     }
                 }
@@ -852,9 +648,9 @@ Item {
                         anchors.margins: 6
 
                         readonly property var item: detailLayer.item
-                        readonly property real gainDb: item ? item.gainDb : 0
+                        readonly property real offsetDb: item ? item.offsetDb : 0
 
-                        onGainDbChanged: requestPaint()
+                        onOffsetDbChanged: requestPaint()
                         onWidthChanged: requestPaint()
                         onHeightChanged: requestPaint()
                         onItemChanged: requestPaint()
@@ -915,7 +711,7 @@ Item {
 
                             const env = item.envelope;
                             const step = plotW / env.length;
-                            const g = Math.pow(10, gainDb / 20);
+                            const g = Math.pow(10, (item ? item.effectiveDb : 0) / 20);
 
                             /* 主体：统一画到上限线为止，超出的部分留给下面标红 */
                             ctx.fillStyle = Constants.accent;
@@ -957,7 +753,7 @@ Item {
                     spacing: 10
 
                     Txt {
-                        text: "本曲增益"
+                        text: "本曲偏移"
                         font.pixelSize: Constants.fsTiny
                         color: Constants.inkMuted
                     }
@@ -967,9 +763,9 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 22
 
-                        readonly property real span: 48
-                        readonly property real current: detailLayer.item ? detailLayer.item.gainDb : 0
-                        readonly property real ratio: Math.max(0, Math.min(1, (current + 24) / span))
+                        readonly property real span: 24
+                        readonly property real current: detailLayer.item ? detailLayer.item.offsetDb : 0
+                        readonly property real ratio: Math.max(0, Math.min(1, (current + 12) / span))
 
                         /* 拖滑块时同步输入框；正在打字就不动它，免得抢光标 */
                         onCurrentChanged: {
@@ -1012,10 +808,10 @@ Item {
                                 if (root.detailIndex < 0 || root.detailIndex >= root.rows.length)
                                     return;
                                 const r = Math.max(0, Math.min(1, x / width));
-                                const v = Math.round((-24 + r * gainSlider.span) * 2) / 2;
-                                if (v === root.rows[root.detailIndex].gainDb)
+                                const v = Math.round((-12 + r * gainSlider.span) * 2) / 2;
+                                if (v === root.rows[root.detailIndex].offsetDb)
                                     return;
-                                root.setGain(root.detailIndex, v);
+                                root.setOffset(root.detailIndex, v);
                             }
 
                             onPressed: function(mouse) { commit(mouse.x); }
@@ -1058,8 +854,8 @@ Item {
                                    那受限于滑块自身的分辨率，和手打无关 */
                                 const lim = gainSlider.span / 2;
                                 const clamped = Math.max(-lim, Math.min(lim, v));
-                                if (clamped !== root.rows[root.detailIndex].gainDb)
-                                    root.setGain(root.detailIndex, clamped);
+                                if (clamped !== root.rows[root.detailIndex].offsetDb)
+                                    root.setOffset(root.detailIndex, clamped);
                                 /* 输入不合法或原地未动时把显示拉回真实值 */
                                 text = (gainSlider.current >= 0 ? "+" : "")
                                        + gainSlider.current.toFixed(1);
@@ -1088,7 +884,7 @@ Item {
 
                         Txt {
                             anchors.centerIn: parent
-                            text: "恢复默认"
+                            text: "恢复"
                             font.pixelSize: Constants.fsSmall
                             color: Constants.ink
                         }
@@ -1096,7 +892,7 @@ Item {
                         HoverHandler { id: resetHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: root.resetGain()
+                            onClicked: root.setOffset(root.detailIndex, 0)
                         }
                     }
 
@@ -1141,8 +937,7 @@ Item {
                                 if (Loudness.auditionTrackId === detailLayer.item.trackId)
                                     Loudness.stopAudition();
                                 else
-                                    Loudness.audition(detailLayer.item.trackId,
-                                                      detailLayer.item.gainDb);
+                                    Loudness.audition(detailLayer.item.trackId);
                             }
                         }
                     }

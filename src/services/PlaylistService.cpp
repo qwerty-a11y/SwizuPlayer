@@ -137,8 +137,7 @@ bool PlaylistService::playTrack(int row)
 {
     if (!m_playback)
         return false;
-    /* 记下来源歌单：均衡的增益就挂在这一层 */
-    return m_playback->start(m_tracks.tracks(), row, m_currentId);
+    return m_playback->start(m_tracks.tracks(), row);
 }
 
 void PlaylistService::toggleLike(qint64 trackId)

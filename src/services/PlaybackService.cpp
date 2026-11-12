@@ -33,15 +33,10 @@ qint64 PlaybackService::currentTrackId() const
     return m_queueModel.trackAt(m_index).id;
 }
 
-bool PlaybackService::start(const QVector<TrackRecord> &tracks, int row, qint64 sourcePlaylistId)
+bool PlaybackService::start(const QVector<TrackRecord> &tracks, int row)
 {
     if (tracks.isEmpty())
         return false;
-
-    if (m_sourcePlaylistId != sourcePlaylistId) {
-        m_sourcePlaylistId = sourcePlaylistId;
-        emit sourceChanged(sourcePlaylistId);
-    }
 
     m_queueSource = tracks;
     m_queueModel.setTracks(tracks);
@@ -424,9 +419,6 @@ void PlaybackService::clearQueue()
     m_queueModel.setTracks({});
     m_index = -1;
 
-    m_sourcePlaylistId = -1;
-    emit sourceChanged(-1);
-
     prepareNextTrack();
     emit queueChanged();
     saveSession(false);
@@ -493,9 +485,6 @@ void PlaybackService::saveSession(bool includePosition)
 
     s.setValue(QStringLiteral("queue"), paths);
     s.setValue(QStringLiteral("queueIndex"), m_index);
-    /* 队列是从哪张歌单起播的。均衡增益挂在这一层：不记下来的话，重启后
-       队列还在、均衡却没了，界面上的开关和实际听到的对不上。 */
-    s.setValue(QStringLiteral("queuePlaylistId"), m_sourcePlaylistId);
     s.setValue(QStringLiteral("volume"), double(m_player->volume()));
     s.setValue(QStringLiteral("repeatMode"), int(m_repeatMode));
 
@@ -522,15 +511,7 @@ void PlaybackService::restoreSession()
     const QStringList paths = s.value(QStringLiteral("queue")).toStringList();
     const int savedIndex = s.value(QStringLiteral("queueIndex"), -1).toInt();
     const qint64 savedPos = s.value(QStringLiteral("positionMs"), 0).toLongLong();
-    const qint64 savedPlaylistId = s.value(QStringLiteral("queuePlaylistId"), -1).toLongLong();
     s.endGroup();
-
-    /* 设进去之前先校验：歌单可能已经被删掉，或者均衡后来被关掉了 */
-    const bool keepSource = savedPlaylistId > 0
-                            && m_db->playlist(savedPlaylistId).id > 0
-                            && m_db->loudnessOf(savedPlaylistId).enabled;
-    m_sourcePlaylistId = keepSource ? savedPlaylistId : -1;
-    emit sourceChanged(m_sourcePlaylistId);
 
     qInfo().noquote() << "[session] 恢复队列" << paths.size() << "项，索引" << savedIndex;
 

@@ -37,12 +37,12 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    /* 命令行电平分析：appSwizuPlayer --loudness <歌单id>
-       整张歌单量一遍，把建议目标与削波情况打进日志。 */
-    const int loudIdx = args.indexOf(QStringLiteral("--loudness"));
-    if (loudIdx >= 0 && loudIdx + 1 < args.size()) {
-        controller.loudness()->analyze(args.at(loudIdx + 1).toLongLong());
-        QObject::connect(controller.loudness(), &LoudnessService::ready, &app, [&controller, &app] {
+    /* 命令行电平分析：appSwizuPlayer --loudness
+       全库量一遍并推算不削波上限，结果打进日志。 */
+    if (args.contains(QStringLiteral("--loudness"))) {
+        controller.loudness()->analyze({});
+        QObject::connect(controller.loudness(), &LoudnessService::progress, &app,
+                         [&controller, &app] {
             if (!controller.loudness()->analyzing())
                 app.quit();
         });

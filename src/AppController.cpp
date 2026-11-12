@@ -35,9 +35,10 @@ AppController::AppController(QObject *parent)
         m_lyrics.updatePosition(m_player->position());
     });
 
-    /* 队列换了来源歌单：均衡跟着换增益表 */
-    connect(&m_playback, &PlaybackService::sourceChanged,
-            &m_loudness, &LoudnessService::setQueueSource);
+    /* 均衡配置变了，当前曲目立刻按新增益走 */
+    connect(&m_loudness, &LoudnessService::gainChanged, this, [this] {
+        m_loudness.applyTo(m_playback.currentTrackId());
+    });
 
     /* 播放规格归播放器自己管，它重建完输出后通知预载下一首 */
     connect(m_player, &AudioPlayer::outputReconfigured, this, [this] {
@@ -98,6 +99,7 @@ void AppController::initialize()
                           << FormatPluginRegistry::instance().settingsOf(id).size() << "项设置";
     }
 
+    m_loudness.loadSettings();
     m_library.reload();
     m_playlists.reload();
     m_playback.restoreSession();

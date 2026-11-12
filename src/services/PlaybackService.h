@@ -49,8 +49,8 @@ public:
     /*! 当前播放模式对应的图标名 */
     QString repeatIcon() const;
 
-    /*! 用一批曲目接管队列并从 row 起播。sourcePlaylistId < 0 表示不是歌单来的 */
-    bool start(const QVector<TrackRecord> &tracks, int row, qint64 sourcePlaylistId);
+    /*! 用一批曲目接管队列并从 row 起播 */
+    bool start(const QVector<TrackRecord> &tracks, int row);
 
     Q_INVOKABLE void playQueueAt(int row);
     Q_INVOKABLE void playNext();
@@ -69,9 +69,6 @@ public:
     /*! 曲目换了内容哈希：队列存的是快照，封面地址要跟着更新 */
     void patchHashes(const QHash<qint64, QString> &rehashed);
 
-    /*! 队列来源歌单；-1 表示不是从歌单起播的 */
-    qint64 sourcePlaylist() const { return m_sourcePlaylistId; }
-
     /*! includePosition=false 时不写进度（切歌时的快照），
         非正常退出后恢复会从曲目开头起播 */
     void saveSession(bool includePosition);
@@ -83,8 +80,6 @@ signals:
     void repeatModeChanged();
     /*! 当前曲目换了（索引变化或队列内容变化），带上新曲目 id */
     void trackChanged(qint64 trackId);
-    /*! 队列来源歌单换了 */
-    void sourceChanged(qint64 playlistId);
 
 private:
     bool playCurrent();
@@ -99,7 +94,6 @@ private:
     QVector<TrackRecord> m_queueSource;   // 用于随机播放的原始顺序
     int m_index = -1;
     RepeatMode m_repeatMode = RepeatAll;
-    qint64 m_sourcePlaylistId = -1;
 
     QTimer m_saveTimer;
 

@@ -14,6 +14,9 @@ Item {
     property bool autoScan: Ui.value("autoScan", true)
     property bool dynamicCover: Ui.value("dynamicCover", true)
 
+    /*! 请求打开全局均衡视图 */
+    signal loudnessRequested()
+
     readonly property real pad: Constants.pagePadding
     readonly property real contentWidth: width - pad * 2
 
@@ -21,10 +24,10 @@ Item {
     property int currentTab: 0
 
     readonly property var pluginTabs: Plugins.settingOwners()
-    readonly property int pluginTabBase: 5          // 主程序固定五页，插件页追加在后面
+    readonly property int pluginTabBase: 6          // 主程序固定六页，插件页追加在后面
 
     readonly property var tabTitles: {
-        var titles = ["播放", "音频输出", "外观", "存储", "关于"];
+        var titles = ["播放", "音频输出", "外观", "音量均衡", "存储", "关于"];
         for (var i = 0; i < pluginTabs.length; ++i)
             titles.push(Plugins.displayName(pluginTabs[i]));
         return titles;
@@ -495,7 +498,7 @@ Item {
 
             /* ── 存储 ── */
             Rectangle {
-                visible: root.currentTab === 3
+                visible: root.currentTab === 4
                 width: body.width
                 height: storeCard.height + 36
                 radius: Constants.radiusL
@@ -543,9 +546,272 @@ Item {
                 }
             }
 
+            /* ── 音量均衡 ── */
+            Rectangle {
+                visible: root.currentTab === 3
+                width: body.width
+                height: loudCard.height + 36
+                radius: Constants.radiusL
+                color: Constants.surface
+                border.width: 1
+                border.color: Constants.lineSoft
+
+                Column {
+                    id: loudCard
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 18
+                    spacing: 6
+
+                    Row {
+                        height: 26
+                        spacing: 9
+
+                        IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "equalizer"; size: 17; color: Constants.accent }
+                        Txt { anchors.verticalCenter: parent.verticalCenter; text: "音量均衡"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
+                    }
+
+                    SettingRow {
+                        width: parent.width
+                        title: "模式"
+
+                        Segmented {
+                            options: ["关闭", "固定值", "全局"]
+                            currentIndex: Loudness.mode
+                            small: true
+                            onActivated: function(i) { Loudness.mode = i; }
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Constants.lineSoft
+                        visible: Loudness.mode === 1
+                    }
+
+                    SettingRow {
+                        width: parent.width
+                        title: "目标响度"
+                        visible: Loudness.mode === 1
+
+                        Row {
+                            spacing: 6
+
+                            Rectangle {
+                                width: 76
+                                height: 30
+                                radius: Constants.radiusS + 2
+                                color: Constants.surfaceHigh
+                                border.width: 1
+                                border.color: fixedInput.activeFocus ? Constants.accent : Constants.line
+
+                                TextInput {
+                                    id: fixedInput
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    horizontalAlignment: TextInput.AlignRight
+                                    color: Constants.ink
+                                    font.family: Constants.fontFamily
+                                    font.pixelSize: Constants.fsSmall
+                                    selectByMouse: true
+                                    text: Loudness.fixedTargetDb.toFixed(1)
+                                    onEditingFinished: {
+                                        const v = parseFloat(text);
+                                        if (!isNaN(v))
+                                            Loudness.fixedTargetDb = v;
+                                        text = Loudness.fixedTargetDb.toFixed(1);
+                                    }
+                                }
+                            }
+
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "LUFS"
+                                font.pixelSize: Constants.fsTiny
+                                color: Constants.inkFaint
+                            }
+
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "常见 -16 ~ -14"
+                                font.pixelSize: Constants.fsTiny
+                                color: Constants.inkFaint
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Constants.lineSoft
+                        visible: Loudness.mode === 2
+                    }
+
+                    SettingRow {
+                        width: parent.width
+                        title: "全局偏移"
+                        visible: Loudness.mode === 2
+
+                        Row {
+                            spacing: 8
+
+                            Item {
+                                id: deltaSlider
+                                width: 150
+                                height: 22
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                readonly property real span: 24
+                                readonly property real current: Loudness.globalDeltaDb
+                                readonly property real ratio: Math.max(0, Math.min(1, (current + 12) / span))
+
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    height: 3
+                                    radius: 1.5
+                                    color: Constants.line
+
+                                    Rectangle {
+                                        width: parent.width * deltaSlider.ratio
+                                        height: parent.height
+                                        radius: parent.radius
+                                        color: Constants.accent
+                                    }
+                                }
+
+                                Rectangle {
+                                    x: deltaSlider.ratio * (deltaSlider.width - width)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 16
+                                    height: 16
+                                    radius: 8
+                                    color: Constants.surface
+                                    border.width: 2
+                                    border.color: Constants.accent
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+
+                                    function commit(x) {
+                                        const r = Math.max(0, Math.min(1, x / width));
+                                        const v = Math.round((-12 + r * deltaSlider.span) * 2) / 2;
+                                        if (v !== Loudness.globalDeltaDb)
+                                            Loudness.globalDeltaDb = v;
+                                    }
+
+                                    onPressed: function(mouse) { commit(mouse.x); }
+                                    onPositionChanged: function(mouse) {
+                                        if (pressed)
+                                            commit(mouse.x);
+                                    }
+                                }
+                            }
+
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                readonly property real d: Loudness.globalDeltaDb
+                                text: (d >= 0 ? "+" : "") + d.toFixed(1) + " dB"
+                                font.pixelSize: Constants.fsSmall
+                                color: Constants.ink
+                            }
+
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "常见 ±3"
+                                font.pixelSize: Constants.fsTiny
+                                color: Constants.inkFaint
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Constants.lineSoft
+                        visible: Loudness.mode === 2
+                    }
+
+                    SettingRow {
+                        width: parent.width
+                        title: "目标"
+                        visible: Loudness.mode === 2
+
+                        Row {
+                            spacing: 10
+
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Loudness.hasUpper
+                                      ? Loudness.targetDb.toFixed(1) + " LUFS"
+                                      : "尚未测量"
+                                font.pixelSize: Constants.fsSmall
+                                color: Loudness.hasUpper ? Constants.ink : Constants.inkFaint
+                            }
+
+                            Rectangle {
+                                width: 76
+                                height: 30
+                                radius: Constants.radiusS + 2
+                                color: recalcHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                                border.width: 1
+                                border.color: Constants.line
+
+                                readonly property bool busy: Loudness.analyzing
+
+                                Txt {
+                                    anchors.centerIn: parent
+                                    text: parent.busy
+                                          ? Loudness.done + " / " + Loudness.total
+                                          : "重新推算"
+                                    font.pixelSize: Constants.fsSmall
+                                    color: Constants.ink
+                                }
+
+                                HoverHandler { id: recalcHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: !Loudness.analyzing
+                                    onClicked: Loudness.recomputeUpper()
+                                }
+                            }
+
+                            Rectangle {
+                                width: 76
+                                height: 30
+                                radius: Constants.radiusS + 2
+                                color: detailHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                                border.width: 1
+                                border.color: Constants.line
+
+                                Txt {
+                                    anchors.centerIn: parent
+                                    text: "查看明细"
+                                    font.pixelSize: Constants.fsSmall
+                                    color: Constants.ink
+                                }
+
+                                HoverHandler { id: detailHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: root.loudnessRequested()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             /* ── 关于 ── */
             Rectangle {
-                visible: root.currentTab === 4
+                visible: root.currentTab === 5
                 width: body.width
                 height: 84
                 radius: Constants.radiusL

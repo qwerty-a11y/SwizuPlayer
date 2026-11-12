@@ -82,6 +82,7 @@ Item {
                         onBack: root.openPlaylistId = -1
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
+                        onLoudnessRequested: loudnessDialog.open()
                     }
                 }
             }
@@ -94,6 +95,7 @@ Item {
                     LibraryPage {
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
+                        onLoudnessRequested: loudnessDialog.open()
                     }
                 }
             }
@@ -103,7 +105,9 @@ Item {
                 active: root.isPage(2)
                 asynchronous: true
                 sourceComponent: Component {
-                    SettingsPage {}
+                    SettingsPage {
+                        onLoudnessRequested: loudnessDialog.open()
+                    }
                 }
             }
         }
@@ -202,6 +206,11 @@ Item {
     /* 挑歌单：居中弹出，各页面通过 pickerRequested 唤起 */
     PlaylistPickerDialog {
         id: playlistPicker
+    }
+
+    /* 音量均衡：目标是全局的，所以对话框挂在最外层，各页唤起同一个 */
+    LoudnessDialog {
+        id: loudnessDialog
     }
 
     /* 一次性结果提示 */
