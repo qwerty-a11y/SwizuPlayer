@@ -20,7 +20,7 @@ Item {
 
     Component.onCompleted: {
         /* 主题必须在其它界面初始化之前恢复 */
-        Constants.themeMode = App.setting("themeMode", 0);
+        Constants.themeMode = Ui.value("themeMode", 0);
     }
 
 
@@ -46,7 +46,7 @@ Item {
             }
             onOpenPlaylist: function(id) {
                 root.currentPage = 0;
-                App.openPlaylist(id);
+                Playlists.open(id);
                 root.openPlaylistId = id;
             }
         }
@@ -65,7 +65,7 @@ Item {
                 sourceComponent: Component {
                     PlaylistsPage {
                         onOpenPlaylist: function(id) {
-                            App.openPlaylist(id);
+                            Playlists.open(id);
                             root.openPlaylistId = id;
                         }
                     }
@@ -212,6 +212,7 @@ Item {
 
     Connections {
         target: App
+        /* 各服务的提示都汇总到组合根这一个出口 */
         function onNotice(text) { toast.show(text); }
     }
 }

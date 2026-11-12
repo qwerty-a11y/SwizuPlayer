@@ -7,17 +7,17 @@ import SwizuPlayer
 Item {
     id: root
 
-    readonly property var model: App.libraryTracks
+    readonly property var model: Library.tracks
 
     /* 分组维度与枚举值一一对应，Segmented 的下标可以直接当枚举值用 */
     readonly property var groupOptions: ["歌曲", "歌手", "专辑", "文件夹"]
 
     /*! 正在看分组清单（已选维度但还没点进某一组） */
-    readonly property bool showingGroups: App.libraryGroup !== Constants.LibraryGroup.None
-                                          && !App.libraryGroupOpened
+    readonly property bool showingGroups: Library.group !== Constants.LibraryGroup.None
+                                          && !Library.groupOpened
 
-    readonly property string groupIcon: App.libraryGroup === Constants.LibraryGroup.Folder ? "folder"
-                                      : App.libraryGroup === Constants.LibraryGroup.Album  ? "playlist"
+    readonly property string groupIcon: Library.group === Constants.LibraryGroup.Folder ? "folder"
+                                      : Library.group === Constants.LibraryGroup.Album  ? "playlist"
                                       : "note"
 
     /* 菜单交给 MainPlayer 显示，才能盖住播放条等常驻组件 */
@@ -45,7 +45,7 @@ Item {
                     font.letterSpacing: 0.5
                 }
                 Txt {
-                    text: App.libraryCount + " 首本地曲目"
+                    text: Library.count + " 首本地曲目"
                     font.pixelSize: Constants.fsSmall
                     color: Constants.inkMuted
                 }
@@ -88,7 +88,7 @@ Item {
                     selectionColor: Constants.accent
                     selectByMouse: true
                     clip: true
-                    onTextChanged: App.setSearchFilter(text)
+                    onTextChanged: Library.setSearchFilter(text)
                 }
 
                 Txt {
@@ -188,7 +188,7 @@ Item {
             /* 返回放在最左：点进来之后视线和指针都在左侧，往回走也在左侧。
                它只在进入分组时出现，出现时把内容向右让，不会推开右边的维度切换。 */
             Rectangle {
-                visible: App.libraryGroupOpened
+                visible: Library.groupOpened
                 Layout.preferredWidth: backLabel.implicitWidth + 28
                 Layout.preferredHeight: 30
                 Layout.alignment: Qt.AlignVCenter
@@ -200,7 +200,7 @@ Item {
                 Txt {
                     id: backLabel
                     anchors.centerIn: parent
-                    text: "\u2039 " + App.libraryGroupTitle
+                    text: "\u2039 " + Library.groupTitle
                     font.pixelSize: Constants.fsSmall
                     color: Constants.ink
                 }
@@ -208,17 +208,17 @@ Item {
                 HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: App.closeLibraryGroup()
+                    onClicked: Library.closeGroup()
                 }
             }
 
             Txt {
                 Layout.alignment: Qt.AlignVCenter
-                text: App.lastImportSummary
+                text: Library.lastImportSummary
                 font.pixelSize: Constants.fsSmall
                 color: Constants.inkFaint
-                visible: !App.libraryGroupOpened && !table.selectionMode
-                       && App.lastImportSummary.length > 0
+                visible: !Library.groupOpened && !table.selectionMode
+                       && Library.lastImportSummary.length > 0
             }
 
             Item { Layout.fillWidth: true }
@@ -228,9 +228,9 @@ Item {
             Segmented {
                 Layout.alignment: Qt.AlignVCenter
                 options: root.groupOptions
-                currentIndex: App.libraryGroup
+                currentIndex: Library.group
                 small: true
-                onActivated: function(i) { App.libraryGroup = i; }
+                onActivated: function(i) { Library.group = i; }
             }
         }
 
@@ -314,7 +314,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
-                        App.refreshTracks(table.selectedIdList());
+                        Library.refreshTracks(table.selectedIdList());
                         table.clearSelection();
                     }
                 }
@@ -373,9 +373,9 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: root.showingGroups
-            groups: App.libraryGroups
+            groups: Library.groups
             iconName: root.groupIcon
-            onOpened: function(key) { App.openLibraryGroup(key) }
+            onOpened: function(key) { Library.openGroup(key) }
         }
 
         TrackTable {
@@ -384,25 +384,25 @@ Item {
             Layout.fillHeight: true
             visible: !root.showingGroups
             trackModel: root.model
-            rowCount: App.libraryCount
+            rowCount: Library.count
             bottomInset: Constants.playerHeight
-            emptyHint: App.libraryGroupOpened ? "这一组没有曲目" : "库里没有曲目"
+            emptyHint: Library.groupOpened ? "这一组没有曲目" : "库里没有曲目"
 
-            onPlayRequested: function(index) { App.playLibraryTrack(index) }
+            onPlayRequested: function(index) { Library.playTrack(index) }
 
             onEditRequested: function(index) { root.openEditor(index) }
 
             onMenuRequested: function(index, posX, posY) {
-                var row = App.libraryTracks.trackAtRow(index);
+                var row = Library.tracks.trackAtRow(index);
                 if (!row || !row.trackId)
                     return;
 
-                var liked = App.isLiked(row.trackId);
+                var liked = Playlists.isLiked(row.trackId);
                 var items = [
-                    { label: "下一首播放", action: function() { App.enqueueNext(row.trackId); } },
+                    { label: "下一首播放", action: function() { Playback.enqueueNext(row.trackId); } },
                     {
                         label: liked ? "取消收藏" : "收藏到我喜欢的音乐",
-                        action: function() { App.toggleLike(row.trackId); }
+                        action: function() { Playlists.toggleLike(row.trackId); }
                     },
                     {
                         label: "加入其他歌单…",
@@ -411,14 +411,14 @@ Item {
                 ];
 
                 /* 主机与格式各自声明自己能做什么，界面不需要认识任何具体能力 */
-                var extraActions = App.trackActions(row.trackId);
+                var extraActions = Plugins.trackActions(row.trackId);
                 for (var ai = 0; ai < extraActions.length; ++ai) {
                     (function(a) {
                         items.push({
                             label: a.label,
                             enabled: a.enabled,
                             danger: a.danger,
-                            action: function() { App.runTrackAction(row.trackId, a.id); }
+                            action: function() { Plugins.runTrackAction(row.trackId, a.id); }
                         });
                     })(extraActions[ai]);
                 }
@@ -458,11 +458,11 @@ Item {
     }
 
     function openEditor(index) {
-        var row = App.libraryTracks.trackAtRow(index);
+        var row = Library.tracks.trackAtRow(index);
         if (!row || !row.trackId)
             return;
         editorOpenedId = row.trackId;
-        editor.meta = App.trackMeta(row.trackId);
+        editor.meta = Library.trackMeta(row.trackId);
         editor.coverSource = row.coverPath ? row.coverPath : "";
         editor.opened = true;
     }
@@ -473,7 +473,7 @@ Item {
         z: 100
         onSaved: function(title, artist, album) {
             if (editorOpenedId > 0)
-                App.updateTrackMeta(editorOpenedId, title, artist, album);
+                Library.updateTrackMeta(editorOpenedId, title, artist, album);
         }
         onDeleteRequested: {
             if (editorOpenedId > 0)
@@ -482,7 +482,7 @@ Item {
         }
         onCoverChanged: function(image) {
             if (editorOpenedId > 0)
-                App.updateTrackCover(editorOpenedId, image);
+                Library.updateTrackCover(editorOpenedId, image);
         }
     }
 
@@ -490,7 +490,7 @@ Item {
         id: confirm
         onConfirmed: {
             if (pendingDeleteIds.length > 0) {
-                App.removeTracks(pendingDeleteIds);
+                Library.removeTracks(pendingDeleteIds);
                 table.clearSelection();
             }
             pendingDeleteIds = [];
@@ -504,12 +504,12 @@ Item {
         fileMode: FileDialog.OpenFiles
         /* 不按扩展名筛：能不能导入由文件头判定，改了后缀的文件也得能选进来 */
         nameFilters: ["所有文件 (*)"]
-        onAccepted: App.importFiles(selectedFiles)
+        onAccepted: Library.importFiles(selectedFiles)
     }
 
     FolderDialog {
         id: folderDialog
         title: "选择音乐文件夹"
-        onAccepted: App.importFolder(selectedFolder)
+        onAccepted: Library.importFolder(selectedFolder)
     }
 }

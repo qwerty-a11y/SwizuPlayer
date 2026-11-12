@@ -25,13 +25,13 @@ Item {
     z: 300
 
     function refreshLyrics() {
-        hasLyrics = trackId > 0 && App.trackHasLyrics(trackId);
+        hasLyrics = trackId > 0 && Lyrics.has(trackId);
     }
 
     onOpenedChanged: if (opened) refreshLyrics()
 
     Connections {
-        target: App
+        target: Lyrics
         function onLyricsChanged() { if (root.opened) root.refreshLyrics(); }
     }
 
@@ -187,13 +187,13 @@ Item {
 
                     SmallButton {
                         text: "从元数据导入"
-                        onClicked: App.importEmbeddedLyrics(root.trackId)
+                        onClicked: Lyrics.importEmbedded(root.trackId)
                     }
 
                     SmallButton {
                         text: "清除"
                         visible: root.hasLyrics
-                        onClicked: App.clearLyrics(root.trackId)
+                        onClicked: Lyrics.clear(root.trackId)
                     }
                 }
 
@@ -300,7 +300,7 @@ Item {
         fileMode: FileDialog.OpenFile
         modality: Qt.ApplicationModal
         nameFilters: ["歌词文件 (*.lrc *.txt)", "所有文件 (*)"]
-        onAccepted: App.importLyrics(root.lyricsTrackId, selectedFile)
+        onAccepted: Lyrics.importFromFile(root.lyricsTrackId, selectedFile)
     }
 
     /* 编辑框里的一组同形小按钮 */

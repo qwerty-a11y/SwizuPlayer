@@ -200,7 +200,7 @@ Rectangle {
             clip: true
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
-            model: App.playlists
+            model: Playlists.all
 
             delegate: Rectangle {
                 id: plRow

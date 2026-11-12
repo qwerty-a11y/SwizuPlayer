@@ -110,7 +110,7 @@ Rectangle {
                         HoverHandler { id: prevHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: App.playPrevious()
+                            onClicked: Playback.playPrevious()
                         }
                     }
 
@@ -156,7 +156,7 @@ Rectangle {
                         HoverHandler { id: nextHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: App.playNext()
+                            onClicked: Playback.playNext()
                         }
                     }
 
@@ -168,7 +168,7 @@ Rectangle {
 
                         IconGlyph {
                             anchors.centerIn: parent
-                            name: App.repeatIcon
+                            name: Playback.repeatIcon
                             size: 18
                             color: repeatHover.hovered ? Constants.ink : Constants.inkMuted
                         }
@@ -176,7 +176,7 @@ Rectangle {
                         HoverHandler { id: repeatHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: App.cycleRepeatMode()
+                            onClicked: Playback.cycleRepeatMode()
                         }
                     }
                 }

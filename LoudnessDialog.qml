@@ -34,7 +34,7 @@ Item {
     /* 关掉界面时把试听一起收掉，否则它会一直响下去 */
     onVisibleChanged: {
         if (!visible)
-            App.stopAudition();
+            Loudness.stopAudition();
     }
 
     signal closed()
@@ -46,7 +46,7 @@ Item {
         detailIndex = -1;
         hasData = false;
         opened = true;
-        App.analyzePlaylistLoudness(id);
+        Loudness.analyze(id);
     }
 
     function openDetail(index) {
@@ -72,7 +72,7 @@ Item {
 
     /*! 关闭均衡：停用并保留已保存的目标与增益，以后还能再打开 */
     function disableLoudness() {
-        App.setPlaylistLoudnessEnabled(root.playlistId, false);
+        Loudness.setEnabled(root.playlistId, false);
         root.opened = false;
         root.closed();
     }
@@ -97,14 +97,14 @@ Item {
     }
 
     Connections {
-        target: App
+        target: Loudness
 
-        function onLoudnessReady() {
-            if (!root.opened || App.analyzingLoudness)
+        function onReady() {
+            if (!root.opened || Loudness.analyzing)
                 return;
-            root.rows = App.loudnessRows;
+            root.rows = Loudness.rows;
             if (!root.hasData) {
-                root.targetLufs = App.suggestedLufs;
+                root.targetLufs = Loudness.suggestedLufs;
                 root.hasData = true;
             }
         }
@@ -199,8 +199,8 @@ Item {
 
                 Segmented {
                     options: ["标准", "稀疏补偿"]
-                    currentIndex: App.loudnessAlgorithm
-                    onActivated: function(i) { App.loudnessAlgorithm = i; }
+                    currentIndex: Loudness.algorithm
+                    onActivated: function(i) { Loudness.algorithm = i; }
                 }
 
                 /* 两种口径各自适合什么素材，一句话说清就够 */
@@ -266,7 +266,7 @@ Item {
                                 const v = parseFloat(text);
                                 if (!isNaN(v)) {
                                     root.targetLufs = v;
-                                    App.previewLoudness(v);
+                                    Loudness.preview(v);
                                 }
                             }
                         }
@@ -281,7 +281,7 @@ Item {
                     Item { Layout.fillWidth: true }
 
                     Txt {
-                        text: "建议 " + App.suggestedLufs.toFixed(1)
+                        text: "建议 " + Loudness.suggestedLufs.toFixed(1)
                         font.pixelSize: Constants.fsTiny
                         color: Constants.inkFaint
                     }
@@ -339,7 +339,7 @@ Item {
                             if (v === root.targetLufs)
                                 return;
                             root.targetLufs = v;
-                            App.previewLoudness(v);
+                            Loudness.preview(v);
                         }
 
                         onPressed: function(mouse) { commit(mouse.x); }
@@ -362,7 +362,7 @@ Item {
                     small: true
                     onActivated: function(i) {
                         root.sortMode = i;
-                        App.setLoudnessSort(i);
+                        Loudness.setSort(i);
                     }
                 }
 
@@ -372,7 +372,7 @@ Item {
                 RowLayout {
                     Layout.alignment: Qt.AlignVCenter
                     spacing: 8
-                    visible: App.analyzingLoudness
+                    visible: Loudness.analyzing
 
                     Rectangle {
                         Layout.preferredWidth: 120
@@ -381,8 +381,8 @@ Item {
                         color: Constants.line
 
                         Rectangle {
-                            width: parent.width * (App.loudnessTotal > 0
-                                                   ? Math.min(1, App.loudnessDone / App.loudnessTotal)
+                            width: parent.width * (Loudness.total > 0
+                                                   ? Math.min(1, Loudness.done / Loudness.total)
                                                    : 0)
                             height: parent.height
                             radius: parent.radius
@@ -396,14 +396,14 @@ Item {
                     }
 
                     Txt {
-                        text: App.loudnessDone + " / " + App.loudnessTotal
+                        text: Loudness.done + " / " + Loudness.total
                         font.pixelSize: Constants.fsTiny
                         color: Constants.inkMuted
                     }
                 }
 
                 Txt {
-                    visible: !App.analyzingLoudness && root.clippedCount() > 0
+                    visible: !Loudness.analyzing && root.clippedCount() > 0
                     text: root.clippedCount() + " 首在当前目标下会削波"
                     font.pixelSize: Constants.fsSmall
                     color: Constants.danger
@@ -512,7 +512,7 @@ Item {
 
                                 /* 正在试听的就是这一首时，按钮变成中止 */
                                 readonly property bool auditioning:
-                                    App.auditionTrackId === modelData.trackId
+                                    Loudness.auditionTrackId === modelData.trackId
 
                                 IconGlyph {
                                     anchors.centerIn: parent
@@ -524,7 +524,7 @@ Item {
                                 HoverHandler { id: auditionHover; cursorShape: Qt.PointingHandCursor }
                                 MouseArea {
                                     anchors.fill: parent
-                                    onClicked: App.auditionTrack(modelData.trackId, modelData.gainDb)
+                                    onClicked: Loudness.audition(modelData.trackId, modelData.gainDb)
                                 }
                             }
 
@@ -541,7 +541,7 @@ Item {
 
                 Txt {
                     anchors.centerIn: parent
-                    visible: root.rows.length === 0 && !App.analyzingLoudness
+                    visible: root.rows.length === 0 && !Loudness.analyzing
                     text: "这个歌单没有可测量的曲目"
                     font.pixelSize: Constants.fsSmall
                     color: Constants.inkFaint
@@ -699,7 +699,7 @@ Item {
                         anchors.fill: parent
                         enabled: root.rows.length > 0
                         onClicked: {
-                            if (App.commitPlaylistLoudness(root.playlistId, root.targetLufs, root.rows)) {
+                            if (Loudness.commit(root.playlistId, root.targetLufs, root.rows)) {
                                 root.opened = false;
                                 root.closed();
                             }
@@ -1111,7 +1111,7 @@ Item {
                         /* 正在试听这一首时，按钮变成中止 */
                         readonly property bool auditioning:
                             detailLayer.item !== null
-                            && App.auditionTrackId === detailLayer.item.trackId
+                            && Loudness.auditionTrackId === detailLayer.item.trackId
 
                         RowLayout {
                             anchors.centerIn: parent
@@ -1138,10 +1138,10 @@ Item {
                                 if (!detailLayer.item)
                                     return;
                                 /* 再点一次就是停：与按钮当前显示的含义一致 */
-                                if (App.auditionTrackId === detailLayer.item.trackId)
-                                    App.stopAudition();
+                                if (Loudness.auditionTrackId === detailLayer.item.trackId)
+                                    Loudness.stopAudition();
                                 else
-                                    App.auditionTrack(detailLayer.item.trackId,
+                                    Loudness.audition(detailLayer.item.trackId,
                                                       detailLayer.item.gainDb);
                             }
                         }

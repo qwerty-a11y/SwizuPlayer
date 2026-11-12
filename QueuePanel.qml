@@ -65,7 +65,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
-                text: "队列 · " + App.queueCount
+                text: "队列 · " + Playback.queueCount
                 font.pixelSize: Constants.fsSmall
                 font.weight: Font.DemiBold
                 color: Constants.inkMuted
@@ -83,7 +83,7 @@ Item {
                 height: 24
                 radius: Constants.radiusS
                 color: clearHover.hovered ? Constants.surfaceHover : "transparent"
-                visible: App.queueCount > 0
+                visible: Playback.queueCount > 0
 
                 Txt {
                     id: clearLabel
@@ -96,7 +96,7 @@ Item {
                 HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: App.clearQueue()
+                    onClicked: Playback.clearQueue()
                 }
             }
 
@@ -118,7 +118,7 @@ Item {
             anchors.rightMargin: 14
             clip: true
             spacing: 2
-            model: App.queue
+            model: Playback.queue
 
             delegate: Rectangle {
                 id: rowItem
@@ -178,7 +178,7 @@ Item {
                 HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: App.playQueueAt(index)
+                    onClicked: Playback.playQueueAt(index)
                 }
 
                 Item {
@@ -212,7 +212,7 @@ Item {
                     HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: App.removeFromQueue(index)
+                        onClicked: Playback.removeFromQueue(index)
                     }
                 }
             }

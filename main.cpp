@@ -32,7 +32,7 @@ int main(int argc, char *argv[])
     const int importIdx = args.indexOf(QStringLiteral("--import"));
     if (importIdx >= 0 && importIdx + 1 < args.size()) {
         const QString dir = args.at(importIdx + 1);
-        const int added = controller.importFolder(QUrl::fromLocalFile(dir));
+        const int added = controller.library()->importFolder(QUrl::fromLocalFile(dir));
         qInfo().noquote() << QStringLiteral("导入完成：新增 %1 首").arg(added);
         return 0;
     }
@@ -41,9 +41,9 @@ int main(int argc, char *argv[])
        整张歌单量一遍，把建议目标与削波情况打进日志。 */
     const int loudIdx = args.indexOf(QStringLiteral("--loudness"));
     if (loudIdx >= 0 && loudIdx + 1 < args.size()) {
-        controller.analyzePlaylistLoudness(args.at(loudIdx + 1).toLongLong());
-        QObject::connect(&controller, &AppController::loudnessReady, &app, [&controller, &app] {
-            if (!controller.analyzingLoudness())
+        controller.loudness()->analyze(args.at(loudIdx + 1).toLongLong());
+        QObject::connect(controller.loudness(), &LoudnessService::ready, &app, [&controller, &app] {
+            if (!controller.loudness()->analyzing())
                 app.quit();
         });
         return app.exec();
@@ -57,7 +57,16 @@ int main(int argc, char *argv[])
     /* 取图在别的线程上跑，只把库文件路径交过去——它自己开连接 */
     engine.addImageProvider(QStringLiteral("swizu-cover"),
                             new CoverImageProvider(controller.database()->filePath()));
+    /* 界面按职责取用服务，不再对着一个全包对象点菜 */
     engine.rootContext()->setContextProperty(QStringLiteral("App"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("Library"), controller.library());
+    engine.rootContext()->setContextProperty(QStringLiteral("Playlists"), controller.playlists());
+    engine.rootContext()->setContextProperty(QStringLiteral("Playback"), controller.playback());
+    engine.rootContext()->setContextProperty(QStringLiteral("Loudness"), controller.loudness());
+    engine.rootContext()->setContextProperty(QStringLiteral("Lyrics"), controller.lyrics());
+    engine.rootContext()->setContextProperty(QStringLiteral("Plugins"), controller.plugins());
+    engine.rootContext()->setContextProperty(QStringLiteral("Settings"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("Ui"), controller.settings());
     engine.rootContext()->setContextProperty(QStringLiteral("Player"), controller.player());
 
     /* QML 运行期错误（未定义的 id、类型错误等）默认不会写入 stderr，

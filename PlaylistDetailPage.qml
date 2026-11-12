@@ -23,7 +23,7 @@ Item {
     property bool loudnessOn: false
 
     function refreshLoudness() {
-        loudnessOn = playlistId > 0 && App.playlistLoudnessEnabled(playlistId);
+        loudnessOn = playlistId > 0 && Loudness.enabled(playlistId);
     }
 
     onPlaylistIdChanged: refreshLoudness()
@@ -182,7 +182,7 @@ Item {
                 HoverHandler { id: loudHover; cursorShape: Qt.PointingHandCursor }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: loudnessDialog.openFor(root.playlistId, App.currentPlaylistName)
+                    onClicked: loudnessDialog.openFor(root.playlistId, Playlists.currentName)
                 }
             }
         }
@@ -199,7 +199,7 @@ Item {
                     width: 150
                     height: 150
                     radius: Constants.radiusL
-                    source: App.currentPlaylistCover
+                    source: Playlists.currentCover
                 }
 
                 Column {
@@ -212,7 +212,7 @@ Item {
                         spacing: 10
 
                         Txt {
-                            text: App.currentPlaylistName
+                            text: Playlists.currentName
                             font.pixelSize: 28
                             font.weight: Font.DemiBold
                             width: parent.width - 34
@@ -222,7 +222,7 @@ Item {
                             width: 26
                             height: 26
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: !App.currentPlaylistIsSystem
+                            visible: !Playlists.currentIsSystem
 
                             IconGlyph {
                                 anchors.centerIn: parent
@@ -238,12 +238,12 @@ Item {
                                     var p = mapToItem(null, mouse.x, mouse.y);
                                     root.menuRequested([
                                         { label: "重命名歌单", action: function() {
-                                            prompt.value = App.currentPlaylistName;
+                                            prompt.value = Playlists.currentName;
                                             prompt.open();
                                         } },
                                         { label: "删除歌单", danger: true, action: function() {
                                             confirm.title = "删除歌单";
-                                            confirm.message = "《" + App.currentPlaylistName + "》将被删除，其中的曲目仍保留在音乐库。";
+                                            confirm.message = "《" + Playlists.currentName + "》将被删除，其中的曲目仍保留在音乐库。";
                                             confirm.opened = true;
                                         } }
                                     ], p.x, p.y);
@@ -253,7 +253,7 @@ Item {
                     }
 
                     Txt {
-                        text: App.playlistTracks.count + " 首曲目"
+                        text: Playlists.tracks.count + " 首曲目"
                         font.pixelSize: Constants.fsBody
                         color: Constants.inkMuted
                     }
@@ -292,7 +292,7 @@ Item {
                             HoverHandler { id: playAllHover; cursorShape: Qt.PointingHandCursor }
                             MouseArea {
                                 anchors.fill: parent
-                                onClicked: App.playPlaylistTrack(0)
+                                onClicked: Playlists.playTrack(0)
                             }
                         }
                     }
@@ -432,7 +432,7 @@ Item {
                         onClicked: {
                             const ids = trackTable.selectedIdList();
                             for (let i = 0; i < ids.length; ++i)
-                                App.removeTrackFromPlaylist(root.playlistId, ids[i]);
+                                Playlists.removeTrack(root.playlistId, ids[i]);
                             trackTable.clearSelection();
                             root.selectionMode = false;
                         }
@@ -445,36 +445,36 @@ Item {
             id: trackTable
             Layout.fillWidth: true
             Layout.fillHeight: true
-            trackModel: App.playlistTracks
-            rowCount: App.playlistTracks.count
+            trackModel: Playlists.tracks
+            rowCount: Playlists.tracks.count
             bottomInset: Constants.playerHeight
             emptyHint: "这个歌单还没有曲目"
             selectionMode: root.selectionMode
             /* 歌单顺序由用户自己定，音乐库不行 */
             reorderMode: root.reorderMode
 
-            onMoveRequested: function(from, to) { App.movePlaylistTrack(from, to) }
-            onPlayRequested: function(index) { App.playPlaylistTrack(index) }
+            onMoveRequested: function(from, to) { Playlists.moveTrack(from, to) }
+            onPlayRequested: function(index) { Playlists.playTrack(index) }
             onMenuRequested: function(index, posX, posY) {
-                var row = App.playlistTracks.trackAtRow(index);
+                var row = Playlists.tracks.trackAtRow(index);
                 if (!row || !row.trackId)
                     return;
-                var liked = App.isLiked(row.trackId);
+                var liked = Playlists.isLiked(row.trackId);
                 var items = [
-                    { label: "下一首播放", action: function() { App.enqueueNext(row.trackId); } },
+                    { label: "下一首播放", action: function() { Playback.enqueueNext(row.trackId); } },
                     { label: liked ? "取消收藏" : "收藏到我喜欢的音乐",
-                      action: function() { App.toggleLike(row.trackId); } }
+                      action: function() { Playlists.toggleLike(row.trackId); } }
                 ];
 
                 /* 主机与格式各自声明自己能做什么，界面不需要认识任何具体能力 */
-                var extraActions = App.trackActions(row.trackId);
+                var extraActions = Plugins.trackActions(row.trackId);
                 for (var ai = 0; ai < extraActions.length; ++ai) {
                     (function(a) {
                         items.push({
                             label: a.label,
                             enabled: a.enabled,
                             danger: a.danger,
-                            action: function() { App.runTrackAction(row.trackId, a.id); }
+                            action: function() { Plugins.runTrackAction(row.trackId, a.id); }
                         });
                     })(extraActions[ai]);
                 }
@@ -485,7 +485,7 @@ Item {
                 });
 
                 items.push({ label: "从歌单移除", danger: true, action: function() {
-                    App.removeTrackFromPlaylist(root.playlistId, row.trackId);
+                    Playlists.removeTrack(root.playlistId, row.trackId);
                 } });
 
                 root.menuRequested(items, posX, posY);
@@ -497,14 +497,14 @@ Item {
         id: prompt
         title: "重命名歌单"
         confirmText: "保存"
-        onAccepted: function(text) { App.renamePlaylist(root.playlistId, text); }
+        onAccepted: function(text) { Playlists.rename(root.playlistId, text); }
     }
 
     ConfirmDialog {
         id: confirm
         confirmText: "删除"
         onConfirmed: {
-            App.deletePlaylist(root.playlistId);
+            Playlists.remove(root.playlistId);
             root.back();
         }
     }

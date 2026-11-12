@@ -1,42 +1,21 @@
-#include "AppController.h"
+#include "PluginService.h"
 #include "AppControllerInternal.h"
-#include "audio/AudioPlayer.h"
-#include "plugin/BuiltinFormatPlugins.h"
-#include "plugin/FormatPluginRegistry.h"
-#include "plugin/DecoderFactory.h"
+
+#include "audio/AudioDecoder.h"
 #include "core/EngineConfig.h"
+#include "library/LibraryDatabase.h"
+#include "plugin/DecoderFactory.h"
+#include "plugin/FormatPluginRegistry.h"
 
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QHash>
-#include <QPair>
-#include <QRegularExpression>
-
-#include <algorithm>
-
-#include <QtConcurrent/QtConcurrentMap>
-#include <QtConcurrent/QtConcurrentRun>
-#include <QFutureWatcher>
-
-#include <QCoreApplication>
-#include <QStandardPaths>
-#include <QDir>
-#include <QFileInfo>
-#include <QDirIterator>
-#include <QVariantMap>
-#include <QRandomGenerator>
-#include <QSettings>
-#include <QUrl>
 #include <QDebug>
-#include <QImage>
-#include <QBuffer>
+#include <QDir>
 #include <QFile>
-#include <QCryptographicHash>
-#include <QStringDecoder>
+#include <QStandardPaths>
+#include <QUrl>
 
-/* ---------------------------------------------------------------- 插件宿主 */
+#include <memory>
 
-namespace AppControllerDetail {
+namespace {
 
 /*! 借给插件的解码句柄：插件只看得到不透明指针 */
 struct ForeignHandle {
@@ -44,7 +23,7 @@ struct ForeignHandle {
     AudioFrame frame;
 };
 
-void writeHostError(char *errBuf, int32_t errBufLen, const QString &message)
+void writeError(char *errBuf, int32_t errBufLen, const QString &message)
 {
     if (!errBuf || errBufLen <= 0)
         return;
@@ -54,9 +33,8 @@ void writeHostError(char *errBuf, int32_t errBufLen, const QString &message)
     errBuf[n] = '\0';
 }
 
-void SWIZU_CALL hostDataDir(void *ctx, char *buf, int32_t bufLen)
+void SWIZU_CALL psHostDataDir(void *, char *buf, int32_t bufLen)
 {
-    Q_UNUSED(ctx)
     if (!buf || bufLen <= 0)
         return;
     const QByteArray dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toUtf8();
@@ -65,17 +43,16 @@ void SWIZU_CALL hostDataDir(void *ctx, char *buf, int32_t bufLen)
     buf[n] = '\0';
 }
 
-void SWIZU_CALL hostNotifyChanged(void *ctx)
+void SWIZU_CALL psHostNotifyChanged(void *ctx)
 {
-    auto *self = static_cast<AppController *>(ctx);
+    auto *self = static_cast<PluginService *>(ctx);
     if (self)
-        QMetaObject::invokeMethod(self, [self] { self->notifyFormatStateChanged(); },
+        QMetaObject::invokeMethod(self, [self] { self->formatStateChanged(); },
                                   Qt::QueuedConnection);
 }
 
-void SWIZU_CALL hostLog(void *ctx, int32_t level, const char *message)
+void SWIZU_CALL psHostLog(void *, int32_t level, const char *message)
 {
-    Q_UNUSED(ctx)
     if (!message)
         return;
     if (level >= 1)
@@ -84,12 +61,11 @@ void SWIZU_CALL hostLog(void *ctx, int32_t level, const char *message)
         qInfo().noquote() << "[format]" << message;
 }
 
-void *SWIZU_CALL hostOpenForeign(void *ctx, const char *pathUtf8, uint32_t flags,
+void *SWIZU_CALL psHostOpenForeign(void *, const char *pathUtf8, uint32_t flags,
                                  char *errBuf, int32_t errBufLen)
 {
-    Q_UNUSED(ctx)
     if (!pathUtf8) {
-        writeHostError(errBuf, errBufLen, QStringLiteral("路径为空"));
+        writeError(errBuf, errBufLen, QStringLiteral("路径为空"));
         return nullptr;
     }
 
@@ -100,13 +76,13 @@ void *SWIZU_CALL hostOpenForeign(void *ctx, const char *pathUtf8, uint32_t flags
 
     auto decoder = DecoderFactory::create(path, options);
     if (!decoder) {
-        writeHostError(errBuf, errBufLen, QStringLiteral("没有能处理该文件的格式"));
+        writeError(errBuf, errBufLen, QStringLiteral("没有能处理该文件的格式"));
         return nullptr;
     }
 
     QString error;
     if (!decoder->open(path, &error)) {
-        writeHostError(errBuf, errBufLen, error);
+        writeError(errBuf, errBufLen, error);
         return nullptr;
     }
 
@@ -115,9 +91,8 @@ void *SWIZU_CALL hostOpenForeign(void *ctx, const char *pathUtf8, uint32_t flags
     return handle;
 }
 
-int SWIZU_CALL hostReadForeignFrame(void *ctx, void *handle, SwizuFrame *out)
+int SWIZU_CALL psHostReadForeignFrame(void *, void *handle, SwizuFrame *out)
 {
-    Q_UNUSED(ctx)
     auto *h = static_cast<ForeignHandle *>(handle);
     if (!h || !out)
         return -1;
@@ -144,34 +119,52 @@ int SWIZU_CALL hostReadForeignFrame(void *ctx, void *handle, SwizuFrame *out)
     return 1;
 }
 
-int SWIZU_CALL hostSeekForeign(void *ctx, void *handle, int64_t positionMs)
+int SWIZU_CALL psHostSeekForeign(void *, void *handle, int64_t positionMs)
 {
-    Q_UNUSED(ctx)
     auto *h = static_cast<ForeignHandle *>(handle);
     if (!h)
         return 0;
     return h->decoder->seek(positionMs) ? 1 : 0;
 }
 
-void SWIZU_CALL hostCloseForeign(void *ctx, void *handle)
+void SWIZU_CALL psHostCloseForeign(void *, void *handle)
 {
-    Q_UNUSED(ctx)
     delete static_cast<ForeignHandle *>(handle);
 }
 
-} // namespace AppControllerDetail
+} // namespace
 
-QStringList AppController::pluginSettingOwners() const
+/*! 只为了让头文件不必包含 <memory> */
+class PluginService::Detail {};
+
+PluginService::PluginService(LibraryDatabase *db, QObject *parent)
+    : QObject(parent)
+    , m_db(db)
+    , m_detail(new Detail)
+{
+    m_host.ctx = this;
+    m_host.dataDir = psHostDataDir;
+    m_host.notifyChanged = psHostNotifyChanged;
+    m_host.log = psHostLog;
+    m_host.openForeign = psHostOpenForeign;
+    m_host.readForeignFrame = psHostReadForeignFrame;
+    m_host.seekForeign = psHostSeekForeign;
+    m_host.closeForeign = psHostCloseForeign;
+}
+
+PluginService::~PluginService() = default;
+
+QStringList PluginService::settingOwners() const
 {
     return FormatPluginRegistry::instance().settingOwners();
 }
 
-QString AppController::pluginDisplayName(const QString &pluginId) const
+QString PluginService::displayName(const QString &pluginId) const
 {
     return FormatPluginRegistry::instance().displayNameOf(pluginId);
 }
 
-QVariantList AppController::pluginSettings(const QString &pluginId) const
+QVariantList PluginService::settings(const QString &pluginId) const
 {
     QVariantList out;
     for (const PluginSetting &s : FormatPluginRegistry::instance().settingsOf(pluginId)) {
@@ -190,25 +183,25 @@ QVariantList AppController::pluginSettings(const QString &pluginId) const
     return out;
 }
 
-void AppController::setPluginSetting(const QString &pluginId, const QString &key,
-                                     const QVariant &value)
+void PluginService::setSetting(const QString &pluginId, const QString &key,
+                               const QVariant &value)
 {
     FormatPluginRegistry::instance().setSetting(pluginId, key, value);
-    emit pluginSettingsChanged(pluginId);
+    emit settingsChanged(pluginId);
 }
 
-void AppController::setPluginSettingFromUrl(const QString &pluginId, const QString &key,
-                                            const QUrl &url)
+void PluginService::setSettingFromUrl(const QString &pluginId, const QString &key,
+                                      const QUrl &url)
 {
     if (!url.isLocalFile())
         return;
-    setPluginSetting(pluginId, key, url.toLocalFile());
+    setSetting(pluginId, key, url.toLocalFile());
 }
 
-QVariantList AppController::trackActions(qint64 trackId)
+QVariantList PluginService::trackActions(qint64 trackId)
 {
     QVariantList out;
-    const TrackRecord t = m_db.track(trackId);
+    const TrackRecord t = m_db->track(trackId);
     if (t.id <= 0)
         return out;
 
@@ -229,12 +222,12 @@ QVariantList AppController::trackActions(qint64 trackId)
     return out;
 }
 
-bool AppController::runTrackAction(qint64 trackId, const QString &actionId)
+bool PluginService::runTrackAction(qint64 trackId, const QString &actionId)
 {
     if (trackId <= 0)
         return false;
 
-    const TrackRecord t = m_db.track(trackId);
+    const TrackRecord t = m_db->track(trackId);
     if (t.id <= 0)
         return false;
 
@@ -245,4 +238,3 @@ bool AppController::runTrackAction(qint64 trackId, const QString &actionId)
     return iface->runAction(actionId.toUtf8().constData(), t.path.toUtf8().constData(),
                             &m_host) == 1;
 }
-

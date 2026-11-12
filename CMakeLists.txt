@@ -82,11 +82,20 @@ qt_add_executable(appSwizuPlayer
     src/AppController.cpp
     src/AppController.h
     src/AppControllerInternal.h
-    src/AppControllerPlayback.cpp
-    src/AppControllerLibrary.cpp
-    src/AppControllerPlugin.cpp
-    src/AppControllerLoudness.cpp
-    src/AppControllerLyrics.cpp
+    src/services/UiSettings.h
+    src/services/UiSettings.cpp
+    src/services/LibraryService.h
+    src/services/LibraryService.cpp
+    src/services/PlaylistService.h
+    src/services/PlaylistService.cpp
+    src/services/PlaybackService.h
+    src/services/PlaybackService.cpp
+    src/services/LoudnessService.h
+    src/services/LoudnessService.cpp
+    src/services/LyricsService.h
+    src/services/LyricsService.cpp
+    src/services/PluginService.h
+    src/services/PluginService.cpp
     src/library/LibraryDatabase.cpp
     src/library/LibraryDatabase.h
     src/library/CoverImageProvider.cpp

@@ -424,7 +424,7 @@ Item {
 
                                         MouseArea {
                                             anchors.fill: parent
-                                            onClicked: App.toggleLike(model.trackId)
+                                            onClicked: Playlists.toggleLike(model.trackId)
                                         }
                                     }
 

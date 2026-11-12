@@ -73,9 +73,9 @@ Item {
                 height: Math.min(contentHeight, 360)
                 clip: true
                 spacing: 2
-                model: App.playlists
+                model: Playlists.all
                 boundsBehavior: Flickable.StopAtBounds
-                visible: App.playlists.count > 0
+                visible: Playlists.all.count > 0
 
                 delegate: Rectangle {
                     width: list.width
@@ -120,7 +120,7 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         onClicked: {
-                            App.addTracksToPlaylist(model.playlistId, root.trackIds);
+                            Playlists.addTracks(model.playlistId, root.trackIds);
                             root.close();
                         }
                     }
@@ -129,7 +129,7 @@ Item {
 
             Txt {
                 text: "还没有歌单"
-                visible: App.playlists.count === 0
+                visible: Playlists.all.count === 0
                 font.pixelSize: Constants.fsSmall
                 color: Constants.inkFaint
             }

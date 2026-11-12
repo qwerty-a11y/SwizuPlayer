@@ -42,7 +42,7 @@ Item {
                         font.letterSpacing: 0.5
                     }
                     Txt {
-                        text: App.playlists.count + " 个歌单"
+                        text: Playlists.all.count + " 个歌单"
                         font.pixelSize: Constants.fsSmall
                         color: Constants.inkMuted
                     }
@@ -77,7 +77,7 @@ Item {
                     HoverHandler { id: newHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: App.createPlaylist("新建歌单")
+                        onClicked: Playlists.create("新建歌单")
                     }
                 }
             }
@@ -93,7 +93,7 @@ Item {
                     cellHeight: root.cellWidth * 0.86 + 66
                     interactive: false
                     clip: false
-                    model: App.playlists
+                    model: Playlists.all
 
                     delegate: Rectangle {
                         width: root.cellWidth

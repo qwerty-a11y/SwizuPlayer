@@ -62,7 +62,7 @@ Item {
     }
 
     function reloadLyrics() {
-        lines = App.lyricLines();
+        lines = Lyrics.lines();
         /* 换了歌词就回到自动跟随：上一首的手动滚动位置对新歌词没有意义 */
         if (lyricView) {
             lyricView.following = true;
@@ -73,14 +73,14 @@ Item {
     onOpenedChanged: if (opened) reloadLyrics()
 
     Connections {
-        target: App
+        target: Lyrics
         function onLyricsChanged() { root.reloadLyrics() }
 
         /* 换句时把当前行送到中线，前提是用户没有正在看别处 */
         function onCurrentLyricChanged() {
             if (!lyricView || !lyricView.following)
                 return;
-            const idx = App.currentLyricIndex;
+            const idx = Lyrics.currentIndex;
             if (idx >= 0 && idx < lyricView.count)
                 lyricView.positionViewAtIndex(idx, ListView.Center);
         }
@@ -252,7 +252,7 @@ Item {
             delegate: Item {
                 id: lyricBlock
 
-                readonly property bool current: index === App.currentLyricIndex
+                readonly property bool current: index === Lyrics.currentIndex
                 readonly property real stamp: modelData.time
 
                 width: ListView.view.width
@@ -315,7 +315,7 @@ Item {
             interval: 3000
             onTriggered: {
                 lyricView.following = true;
-                const idx = App.currentLyricIndex;
+                const idx = Lyrics.currentIndex;
                 if (idx >= 0 && idx < lyricView.count)
                     lyricView.positionViewAtIndex(idx, ListView.Center);
             }

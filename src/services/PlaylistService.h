@@ -1,0 +1,78 @@
+#pragma once
+
+#include "library/LibraryDatabase.h"
+#include "models/TrackModels.h"
+
+#include <QObject>
+#include <QVariantList>
+
+class LibraryService;
+class PlaybackService;
+
+/*! 歌单：清单、内容、增删改、喜欢的收藏。
+
+    歌单里存的只是对曲目的引用，顺序由库里的 position 决定。
+    "我喜欢的音乐"是一个系统歌单，喜欢操作也归这里。 */
+class PlaylistService : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(PlaylistListModel *all READ all CONSTANT)
+    Q_PROPERTY(TrackListModel *tracks READ tracks CONSTANT)
+    Q_PROPERTY(qint64 currentId READ currentId NOTIFY currentChanged)
+    Q_PROPERTY(bool currentIsSystem READ currentIsSystem NOTIFY currentChanged)
+    Q_PROPERTY(QString currentName READ currentName NOTIFY currentChanged)
+    Q_PROPERTY(QString currentCover READ currentCover NOTIFY currentChanged)
+    Q_PROPERTY(qint64 likedId READ likedId NOTIFY changed)
+public:
+    explicit PlaylistService(LibraryDatabase *db, QObject *parent = nullptr);
+
+    void setLibrary(LibraryService *library) { m_library = library; }
+    void setPlayback(PlaybackService *playback) { m_playback = playback; }
+
+    PlaylistListModel *all() { return &m_model; }
+    TrackListModel *tracks() { return &m_tracks; }
+    const QVector<TrackRecord> &currentTracks() const { return m_tracks.tracks(); }
+
+    qint64 currentId() const { return m_currentId; }
+    bool currentIsSystem() const { return m_currentIsSystem; }
+    QString currentName() const { return m_currentName; }
+    QString currentCover() const;
+    qint64 likedId() const { return m_likedId; }
+
+    Q_INVOKABLE qint64 create(const QString &name);
+    Q_INVOKABLE void open(qint64 playlistId);
+    Q_INVOKABLE void rename(qint64 playlistId, const QString &name);
+    Q_INVOKABLE void remove(qint64 playlistId);
+    Q_INVOKABLE void removeTrack(qint64 playlistId, qint64 trackId);
+    Q_INVOKABLE int addTracks(qint64 playlistId, const QVariantList &trackIds);
+
+    /*! 把歌单里第 from 首挪到第 to 首。松手时调一次。 */
+    Q_INVOKABLE void moveTrack(int from, int to);
+
+    /*! 以当前歌单为队列起播第 row 首。均衡的增益挂在这个歌单上 */
+    Q_INVOKABLE bool playTrack(int row);
+
+    Q_INVOKABLE void toggleLike(qint64 trackId);
+    Q_INVOKABLE bool isLiked(qint64 trackId) const;
+
+    /*! 从库里重读歌单清单与当前歌单内容 */
+    void reload();
+
+signals:
+    void changed();
+    void currentChanged();
+    void notice(const QString &text);
+
+private:
+    LibraryDatabase *m_db = nullptr;
+    LibraryService *m_library = nullptr;
+    PlaybackService *m_playback = nullptr;
+
+    PlaylistListModel m_model;
+    TrackListModel m_tracks;
+
+    qint64 m_currentId = -1;
+    qint64 m_likedId = -1;
+    bool m_currentIsSystem = false;
+    QString m_currentName;
+};

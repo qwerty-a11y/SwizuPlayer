@@ -93,16 +93,4 @@ inline QString contentHashOf(const QString &path, qint64 offset)
         QCryptographicHash::hash(f.read(window), QCryptographicHash::Sha256).toHex());
 }
 
-/* ---- 宿主能力：交给格式插件的一组回调 ----
-   定义在 AppControllerPlugin.cpp，构造函数里填进 SwizuHost。 */
-
-void SWIZU_CALL hostDataDir(void *ctx, char *buf, int32_t bufLen);
-void SWIZU_CALL hostNotifyChanged(void *ctx);
-void SWIZU_CALL hostLog(void *ctx, int32_t level, const char *message);
-void *SWIZU_CALL hostOpenForeign(void *ctx, const char *pathUtf8, uint32_t flags,
-                                 char *errBuf, int32_t errBufLen);
-int SWIZU_CALL hostReadForeignFrame(void *ctx, void *handle, SwizuFrame *out);
-int SWIZU_CALL hostSeekForeign(void *ctx, void *handle, int64_t positionMs);
-void SWIZU_CALL hostCloseForeign(void *ctx, void *handle);
-
 } // namespace AppControllerDetail

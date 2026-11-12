@@ -1,44 +1,20 @@
-#include "AppController.h"
+#include "LyricsService.h"
 #include "AppControllerInternal.h"
-#include "audio/AudioPlayer.h"
-#include "plugin/BuiltinFormatPlugins.h"
-#include "plugin/FormatPluginRegistry.h"
+
 #include "plugin/DecoderFactory.h"
-#include "core/EngineConfig.h"
 
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QHash>
-#include <QPair>
-#include <QRegularExpression>
-
-#include <algorithm>
-
-#include <QtConcurrent/QtConcurrentMap>
-#include <QtConcurrent/QtConcurrentRun>
-#include <QFutureWatcher>
-
-#include <QCoreApplication>
-#include <QStandardPaths>
-#include <QDir>
-#include <QFileInfo>
-#include <QDirIterator>
-#include <QVariantMap>
-#include <QRandomGenerator>
-#include <QSettings>
-#include <QUrl>
-#include <QDebug>
-#include <QImage>
-#include <QBuffer>
 #include <QFile>
-#include <QCryptographicHash>
-#include <QStringDecoder>
+#include <QMap>
+#include <QRegularExpression>
+#include <QUrl>
 
-using namespace AppControllerDetail;
+LyricsService::LyricsService(LibraryDatabase *db, QObject *parent)
+    : QObject(parent)
+    , m_db(db)
+{
+}
 
-/* ---------------------------------------------------------------- 歌词 */
-
-QVector<AppController::LyricLine> AppController::parseLrc(const QString &content)
+QVector<LyricsService::Line> LyricsService::parseLrc(const QString &content)
 {
     static const QRegularExpression stamp(QStringLiteral("\\[(\\d+):(\\d+)(?:[.:](\\d+))?\\]"));
 
@@ -72,10 +48,10 @@ QVector<AppController::LyricLine> AppController::parseLrc(const QString &content
     }
 
     /* QMap 的键天然有序，不必再排一次 */
-    QVector<LyricLine> out;
+    QVector<Line> out;
     out.reserve(byTime.size());
     for (auto it = byTime.constBegin(); it != byTime.constEnd(); ++it) {
-        LyricLine line;
+        Line line;
         line.timeMs = it.key();
         line.texts = it.value();
         out.append(line);
@@ -83,15 +59,15 @@ QVector<AppController::LyricLine> AppController::parseLrc(const QString &content
     return out;
 }
 
-QVector<AppController::LyricLine> AppController::parsePlain(const QString &content)
+QVector<LyricsService::Line> LyricsService::parsePlain(const QString &content)
 {
-    QVector<LyricLine> out;
+    QVector<Line> out;
     const QStringList lines = content.split(QLatin1Char('\n'));
     for (const QString &raw : lines) {
         const QString text = raw.trimmed();
         if (text.isEmpty())
             continue;
-        LyricLine line;
+        Line line;
         line.timeMs = -1;          // 没有时间轴
         line.texts = { text };
         out.append(line);
@@ -99,48 +75,41 @@ QVector<AppController::LyricLine> AppController::parsePlain(const QString &conte
     return out;
 }
 
-QString AppController::lyricsFormatOf(const QString &content)
+QString LyricsService::formatOf(const QString &content)
 {
     return parseLrc(content).isEmpty() ? QStringLiteral("plain") : QStringLiteral("lrc");
 }
 
-void AppController::loadLyricsFor(qint64 trackId)
+void LyricsService::load(qint64 trackId)
 {
-    m_lyrics.clear();
-    m_lyricIndex = -1;
-    m_currentLyric.clear();
+    m_lines.clear();
+    m_index = -1;
+    m_current.clear();
 
     QString content;
-    if (trackId > 0 && m_db.lyricsOf(trackId, nullptr, &content) && !content.isEmpty()) {
+    if (trackId > 0 && m_db->lyricsOf(trackId, nullptr, &content) && !content.isEmpty()) {
         /* 一律以内容为准：带时间戳的走 LRC 解析，否则当整篇文本 */
-        m_lyrics = parseLrc(content);
-        if (m_lyrics.isEmpty())
-            m_lyrics = parsePlain(content);
+        m_lines = parseLrc(content);
+        if (m_lines.isEmpty())
+            m_lines = parsePlain(content);
     }
 
     emit lyricsChanged();
     emit currentLyricChanged();
 }
 
-bool AppController::trackHasLyrics(qint64 trackId) const
-{
-    return trackId > 0 && m_db.hasLyrics(trackId);
-}
-
-void AppController::updateCurrentLyric()
+void LyricsService::updatePosition(qint64 positionMs)
 {
     /* 纯文本歌词没有时间轴，不参与滚动定位 */
-    if (m_lyrics.isEmpty() || m_lyrics.first().timeMs < 0)
+    if (m_lines.isEmpty() || m_lines.first().timeMs < 0)
         return;
 
-    const qint64 pos = m_player->position();
-
     int lo = 0;
-    int hi = int(m_lyrics.size()) - 1;
+    int hi = int(m_lines.size()) - 1;
     int found = -1;
     while (lo <= hi) {
         const int mid = (lo + hi) / 2;
-        if (m_lyrics.at(mid).timeMs <= pos) {
+        if (m_lines.at(mid).timeMs <= positionMs) {
             found = mid;
             lo = mid + 1;
         } else {
@@ -148,19 +117,19 @@ void AppController::updateCurrentLyric()
         }
     }
 
-    if (found == m_lyricIndex)
+    if (found == m_index)
         return;
 
-    m_lyricIndex = found;
-    m_currentLyric = (found >= 0) ? m_lyrics.at(found).texts.join(QStringLiteral(" / "))
-                                  : QString();
+    m_index = found;
+    m_current = (found >= 0) ? m_lines.at(found).texts.join(QStringLiteral(" / "))
+                             : QString();
     emit currentLyricChanged();
 }
 
-QVariantList AppController::lyricLines() const
+QVariantList LyricsService::lines() const
 {
     QVariantList out;
-    for (const LyricLine &line : m_lyrics) {
+    for (const Line &line : m_lines) {
         QVariantMap m;
         m.insert(QStringLiteral("time"), line.timeMs);
         /* 一个时间点可能有原文和译文两条，交给界面逐条渲染 */
@@ -170,7 +139,12 @@ QVariantList AppController::lyricLines() const
     return out;
 }
 
-bool AppController::importLyrics(qint64 trackId, const QUrl &file)
+bool LyricsService::has(qint64 trackId) const
+{
+    return trackId > 0 && m_db->hasLyrics(trackId);
+}
+
+bool LyricsService::importFromFile(qint64 trackId, const QUrl &file)
 {
     if (trackId <= 0 || !file.isLocalFile())
         return false;
@@ -178,61 +152,46 @@ bool AppController::importLyrics(qint64 trackId, const QUrl &file)
     QFile f(file.toLocalFile());
     if (!f.open(QIODevice::ReadOnly))
         return false;
-    const QString content = decodeLyricText(f.readAll());
+    const QString content = AppControllerDetail::decodeLyricText(f.readAll());
     f.close();
 
     if (content.trimmed().isEmpty())
         return false;
 
-    const bool ok = m_db.saveLyrics(trackId, lyricsFormatOf(content), content);
-    if (!ok) {
+    if (!m_db->saveLyrics(trackId, formatOf(content), content)) {
         emit notice(QStringLiteral("歌词写入失败"));
         return false;
     }
 
-    /* 只有正在放的那首才需要换显示，否则会把别人的歌词顶掉 */
-    if (trackId == currentTrackId())
-        loadLyricsFor(trackId);
-    else
-        emit lyricsChanged();
+    emit lyricsChanged();
     emit notice(QStringLiteral("歌词已导入"));
     return true;
 }
 
-bool AppController::importEmbeddedLyrics(qint64 trackId)
+bool LyricsService::importEmbedded(qint64 trackId, const QString &path)
 {
-    const TrackRecord t = m_db.track(trackId);
-    if (t.id <= 0)
-        return false;
-
     AudioMetadata meta;
-    if (!DecoderFactory::readMetadata(t.path, meta) || meta.lyrics.isEmpty()) {
+    if (!DecoderFactory::readMetadata(path, meta) || meta.lyrics.isEmpty()) {
         emit notice(QStringLiteral("该文件不含内嵌歌词"));
         return false;
     }
 
-    if (!m_db.saveLyrics(trackId, lyricsFormatOf(meta.lyrics), meta.lyrics)) {
+    if (!m_db->saveLyrics(trackId, formatOf(meta.lyrics), meta.lyrics)) {
         emit notice(QStringLiteral("歌词写入失败"));
         return false;
     }
 
-    if (trackId == currentTrackId())
-        loadLyricsFor(trackId);
-    else
-        emit lyricsChanged();
+    emit lyricsChanged();
     emit notice(QStringLiteral("已从元数据导入歌词"));
     return true;
 }
 
-void AppController::clearLyrics(qint64 trackId)
+void LyricsService::clear(qint64 trackId)
 {
     if (trackId <= 0)
         return;
-    if (!m_db.removeLyrics(trackId))
+    if (!m_db->removeLyrics(trackId))
         return;
-    if (trackId == currentTrackId())
-        loadLyricsFor(trackId);
-    else
-        emit lyricsChanged();
-}
 
+    emit lyricsChanged();
+}

@@ -7,12 +7,12 @@ Item {
     id: root
 
     /* 全部从持久化存储初始化 */
-    property int fadeMode: App.setting("fadeMode", 1)
-    property int density: App.setting("density", 1)
-    property int outputDevice: App.setting("outputDevice", 0)
-    property bool exclusive: App.setting("exclusive", false)
-    property bool autoScan: App.setting("autoScan", true)
-    property bool dynamicCover: App.setting("dynamicCover", true)
+    property int fadeMode: Ui.value("fadeMode", 1)
+    property int density: Ui.value("density", 1)
+    property int outputDevice: Ui.value("outputDevice", 0)
+    property bool exclusive: Ui.value("exclusive", false)
+    property bool autoScan: Ui.value("autoScan", true)
+    property bool dynamicCover: Ui.value("dynamicCover", true)
 
     readonly property real pad: Constants.pagePadding
     readonly property real contentWidth: width - pad * 2
@@ -20,13 +20,13 @@ Item {
     /* 选项卡：固定三页 + 每个声明了设置项的插件各占一页 + 外观 + 关于 */
     property int currentTab: 0
 
-    readonly property var pluginTabs: App.pluginSettingOwners()
+    readonly property var pluginTabs: Plugins.settingOwners()
     readonly property int pluginTabBase: 5          // 主程序固定五页，插件页追加在后面
 
     readonly property var tabTitles: {
         var titles = ["播放", "音频输出", "外观", "存储", "关于"];
         for (var i = 0; i < pluginTabs.length; ++i)
-            titles.push(App.pluginDisplayName(pluginTabs[i]));
+            titles.push(Plugins.displayName(pluginTabs[i]));
         return titles;
     }
 
@@ -189,7 +189,7 @@ Item {
                             options: ["关闭", "1 秒", "3 秒", "5 秒"]
                             currentIndex: root.fadeMode
                             small: true
-                            onActivated: function(i) { root.fadeMode = i; App.setSetting("fadeMode", i); }
+                            onActivated: function(i) { root.fadeMode = i; Ui.setValue("fadeMode", i); }
                         }
                     }
                 }
@@ -260,7 +260,7 @@ Item {
                                 onClicked: {
                                     var v = root.outputDevice === 0 ? 1 : 0;
                                     root.outputDevice = v;
-                                    App.setSetting("outputDevice", v);
+                                    Ui.setValue("outputDevice", v);
                                 }
                             }
                         }
@@ -274,7 +274,7 @@ Item {
 
                         ToggleSwitch {
                             checked: root.exclusive
-                            onToggled: function(v) { root.exclusive = v; App.setSetting("exclusive", v); }
+                            onToggled: function(v) { root.exclusive = v; Ui.setValue("exclusive", v); }
                         }
                     }
                 }
@@ -282,14 +282,14 @@ Item {
 
             /* ── 格式插件声明的设置 ── */
             Repeater {
-                model: App.pluginSettingOwners()
+                model: Plugins.settingOwners()
 
                 delegate: Rectangle {
                     id: pluginCard
                     visible: root.currentTab === root.pluginTabBase + index
 
                     readonly property string pluginId: modelData
-                    property var items: App.pluginSettings(pluginId)
+                    property var items: Plugins.settings(pluginId)
 
                     function enumValues(options) {
                         if (!options || options.length === 0)
@@ -314,10 +314,10 @@ Item {
                     }
 
                     Connections {
-                        target: App
-                        function onPluginSettingsChanged(id) {
+                        target: Plugins
+                        function onSettingsChanged(id) {
                             if (id === pluginCard.pluginId)
-                                pluginCard.items = App.pluginSettings(pluginCard.pluginId);
+                                pluginCard.items = Plugins.settings(pluginCard.pluginId);
                         }
                     }
 
@@ -341,7 +341,7 @@ Item {
                             spacing: 9
 
                             IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "note"; size: 17; color: Constants.accent }
-                            Txt { anchors.verticalCenter: parent.verticalCenter; text: App.pluginDisplayName(pluginCard.pluginId); font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
+                            Txt { anchors.verticalCenter: parent.verticalCenter; text: Plugins.displayName(pluginCard.pluginId); font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
                         }
 
                         Repeater {
@@ -378,7 +378,7 @@ Item {
                                             selectByMouse: true
                                             clip: true
                                             text: spec.value
-                                            onEditingFinished: App.setPluginSetting(pluginCard.pluginId, spec.key, text)
+                                            onEditingFinished: Plugins.setSetting(pluginCard.pluginId, spec.key, text)
                                         }
                                     }
 
@@ -389,7 +389,7 @@ Item {
                                         options: pluginCard.enumLabels(spec.options)
                                         currentIndex: Math.max(0, pluginCard.enumValues(spec.options).indexOf(parseInt(spec.value, 10)))
                                         onActivated: function(i) {
-                                            App.setPluginSetting(pluginCard.pluginId, spec.key,
+                                            Plugins.setSetting(pluginCard.pluginId, spec.key,
                                                                  pluginCard.enumValues(spec.options)[i]);
                                         }
                                     }
@@ -398,7 +398,7 @@ Item {
                                     ToggleSwitch {
                                         visible: spec.type === 2
                                         checked: spec.value === "1"
-                                        onToggled: function(v) { App.setPluginSetting(pluginCard.pluginId, spec.key, v ? 1 : 0); }
+                                        onToggled: function(v) { Plugins.setSetting(pluginCard.pluginId, spec.key, v ? 1 : 0); }
                                     }
 
                                     /* PATH */
@@ -473,7 +473,7 @@ Item {
                             options: ["深色", "浅色", "跟随系统"]
                             currentIndex: Constants.themeMode
                             small: true
-                            onActivated: function(i) { Constants.switchTheme(i); App.setSetting("themeMode", i); }
+                            onActivated: function(i) { Constants.switchTheme(i); Ui.setValue("themeMode", i); }
                         }
                     }
 
@@ -487,7 +487,7 @@ Item {
                             options: ["紧凑", "标准", "宽松"]
                             currentIndex: root.density
                             small: true
-                            onActivated: function(i) { root.density = i; App.setSetting("density", i); }
+                            onActivated: function(i) { root.density = i; Ui.setValue("density", i); }
                         }
                     }
                 }
@@ -524,8 +524,8 @@ Item {
                         title: "导入时递归子目录"
 
                         ToggleSwitch {
-                            checked: App.recursiveScan
-                            onToggled: function(v) { App.recursiveScan = v; }
+                            checked: Ui.recursiveScan
+                            onToggled: function(v) { Ui.recursiveScan = v; }
                         }
                     }
 
@@ -537,7 +537,7 @@ Item {
 
                         ToggleSwitch {
                             checked: root.autoScan
-                            onToggled: function(v) { root.autoScan = v; App.setSetting("autoScan", v); }
+                            onToggled: function(v) { root.autoScan = v; Ui.setValue("autoScan", v); }
                         }
                     }
                 }
@@ -584,6 +584,6 @@ Item {
         property string settingKey: ""
         title: "选择文件"
         fileMode: FileDialog.OpenFile
-        onAccepted: App.setPluginSettingFromUrl(pluginId, settingKey, selectedFile)
+        onAccepted: Plugins.setSettingFromUrl(pluginId, settingKey, selectedFile)
     }
 }
