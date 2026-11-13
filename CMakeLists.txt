@@ -131,42 +131,54 @@ if(WIN32)
 endif()
 
 # ---------------------------------------------------------------- QML 模块
-set_source_files_properties(Constants.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Constants.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(appSwizuPlayer
     URI SwizuPlayer
     VERSION 1.0
     QML_FILES
-        Main.qml
-        Constants.qml
-        AlbumArt.qml
-        IconGlyph.qml
-        Txt.qml
-        SeekBar.qml
-        Segmented.qml
-        ToggleSwitch.qml
-        SettingRow.qml
-        MainPlayer.qml
-        SideBar.qml
-        PlayerBar.qml
-        QueuePanel.qml
-        PlaylistPickerDialog.qml
-        DraggableItem.qml
-        EditTrackDialog.qml
-        ActionMenu.qml
-        ConfirmDialog.qml
-        PromptDialog.qml
-        Toast.qml
-        NowPlayingPage.qml
-        TrackTable.qml
-        PlaylistsPage.qml
-        PlaylistDetailPage.qml
-        LibraryPage.qml
-        LibraryGroupGrid.qml
-        LoudnessDialog.qml
-        SettingsPage.qml
+        qml/Main.qml
+        qml/Constants.qml
+
+        # 跨功能复用的基础件
+        qml/common/Txt.qml
+        qml/common/IconGlyph.qml
+        qml/common/AlbumArt.qml
+        qml/common/Segmented.qml
+        qml/common/ConfirmDialog.qml
+
+        # 音乐库：曲目列表、分组、曲目编辑
+        qml/library/LibraryPage.qml
+        qml/library/LibraryGroupGrid.qml
+        qml/library/TrackTable.qml
+        qml/library/DraggableItem.qml
+        qml/library/EditTrackDialog.qml
+
+        # 歌单：列表、详情、选单、命名
+        qml/playlists/PlaylistsPage.qml
+        qml/playlists/PlaylistDetailPage.qml
+        qml/playlists/PlaylistPickerDialog.qml
+        qml/playlists/PromptDialog.qml
+
+        # 正在播放：播放页、播放队列
+        qml/playing/NowPlayingPage.qml
+        qml/playing/QueuePanel.qml
+
+        # 设置：设置页、音量均衡、设置项控件
+        qml/settings/SettingsPage.qml
+        qml/settings/LoudnessDialog.qml
+        qml/settings/SettingRow.qml
+        qml/settings/ToggleSwitch.qml
+
+        # 窗口骨架：主框架、侧栏、播放条、右键菜单、提示
+        qml/shell/MainPlayer.qml
+        qml/shell/SideBar.qml
+        qml/shell/PlayerBar.qml
+        qml/shell/SeekBar.qml
+        qml/shell/ActionMenu.qml
+        qml/shell/Toast.qml
     RESOURCES
-        IconData.js
+        qml/common/IconData.js
         covers/cover_placeholder.png
 )
 

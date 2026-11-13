@@ -348,7 +348,7 @@ Item {
                                         width: 38
                                         height: 38
                                         radius: Constants.radiusS + 2
-                                        source: model.coverPath || "covers/cover_placeholder.png"
+                                        source: model.coverPath || Constants.coverPlaceholder
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
 

@@ -10,12 +10,15 @@ PlaylistService::PlaylistService(LibraryDatabase *db, QObject *parent)
 
 QString PlaylistService::currentCover() const
 {
+    /* 没有封面就返回空，占位图归界面决定。
+       这里给相对路径的话，QML 会按 AlbumArt.qml 所在目录去解析，
+       文件挪了目录就会指到一个不存在的位置。 */
     if (m_currentId <= 0)
-        return QStringLiteral("covers/cover_placeholder.png");
+        return {};
 
     const PlaylistRecord p = m_db->playlist(m_currentId);
     if (p.coverHash.isEmpty())
-        return QStringLiteral("covers/cover_placeholder.png");
+        return {};
     return QStringLiteral("image://swizu-cover/") + p.coverHash;
 }
 

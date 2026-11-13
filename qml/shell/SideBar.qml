@@ -231,7 +231,7 @@ Rectangle {
                         width: 30
                         height: 30
                         radius: 8
-                        source: model.coverPath || "covers/cover_placeholder.png"
+                        source: model.coverPath || Constants.coverPlaceholder
                         anchors.verticalCenter: parent.verticalCenter
                     }
 

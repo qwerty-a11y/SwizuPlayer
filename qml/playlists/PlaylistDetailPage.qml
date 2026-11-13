@@ -172,7 +172,7 @@ Item {
                     width: 150
                     height: 150
                     radius: Constants.radiusL
-                    source: Playlists.currentCover
+                    source: Playlists.currentCover || Constants.coverPlaceholder
                 }
 
                 Column {

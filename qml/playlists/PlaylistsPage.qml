@@ -128,7 +128,7 @@ Item {
                                 AlbumArt {
                                     anchors.fill: parent
                                     radius: Constants.radiusM
-                                    source: model.coverPath || "covers/cover_placeholder.png"
+                                    source: model.coverPath || Constants.coverPlaceholder
                                 }
 
                                 Rectangle {

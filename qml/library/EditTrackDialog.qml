@@ -79,7 +79,7 @@ Item {
                     height: 88
                     radius: Constants.radiusM
                     source: root.coverSource.length > 0
-                            ? root.coverSource : "covers/cover_placeholder.png"
+                            ? root.coverSource : Constants.coverPlaceholder
                 }
 
                 Column {

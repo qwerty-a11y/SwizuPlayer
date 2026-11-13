@@ -63,6 +63,9 @@ QtObject {
 
     property string relativeFontDirectory: "fonts"
 
+    /*! 封面缺失时的占位图。QML 里的相对 URL 按该文件所在目录解析，
+        文件挪进子目录后原来的相对写法就断了，所以走绝对资源路径。 */
+    readonly property string coverPlaceholder: "qrc:/qt/qml/SwizuPlayer/covers/cover_placeholder.png"
 
     /* ── 色板 · 深色 / 浅色 ───────────────────── */
     readonly property color bgBase: dark ? "#0A0A0A" : "#F2F4FA"
@@ -87,8 +90,6 @@ QtObject {
 
     /* 封面/缩略图上的叠加层，两套主题都用深色以压得住彩色 */
     readonly property color badgeBg: dark ? "#66000000" : "#990B1A24"
-
-    /* 播放条模糊层的压盖不透明度 */
 
     /* ── 结构尺寸 ─────────────────────────────── */
     readonly property int sidebarWidth: 252

@@ -152,7 +152,7 @@ Item {
                         height: 34
                         radius: Constants.radiusS
                         anchors.verticalCenter: parent.verticalCenter
-                        source: model.coverPath
+                        source: model.coverPath || Constants.coverPlaceholder
                     }
 
                     Column {

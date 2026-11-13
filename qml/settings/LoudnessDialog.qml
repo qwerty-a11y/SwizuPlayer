@@ -293,7 +293,7 @@ Item {
                                 Layout.preferredWidth: 30
                                 Layout.preferredHeight: 30
                                 radius: Constants.radiusS
-                                source: modelData.coverPath || "covers/cover_placeholder.png"
+                                source: modelData.coverPath || Constants.coverPlaceholder
                             }
 
                             IconGlyph {

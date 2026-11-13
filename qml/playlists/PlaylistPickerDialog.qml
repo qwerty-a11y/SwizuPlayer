@@ -94,7 +94,7 @@ Item {
                             height: 40
                             radius: Constants.radiusS
                             anchors.verticalCenter: parent.verticalCenter
-                            source: model.coverPath || "covers/cover_placeholder.png"
+                            source: model.coverPath || Constants.coverPlaceholder
                         }
 
                         Column {

@@ -146,7 +146,7 @@ Item {
         sourceComponent: Component {
             NowPlayingPage {
                 coverSource: Player.coverPath && Player.coverPath.length > 0
-                             ? Player.coverPath : "covers/cover_placeholder.png"
+                             ? Player.coverPath : Constants.coverPlaceholder
                 onClosed: {
                     /* 先把 alive 挂住，再触发收起。
                        顺序反过来的话，opened 置假的那一瞬间 active 就变假，

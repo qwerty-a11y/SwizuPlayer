@@ -36,8 +36,9 @@ QVariant TrackListModel::data(const QModelIndex &index, int role) const
     case BitDepthRole:    return t.bitDepth;
     case ContentHashRole: return t.contentHash;
     case LikedRole:       return t.liked;
-    case CoverRole:       return t.contentHash.isEmpty() ? QStringLiteral("covers/cover_placeholder.png")
-                                                          : QStringLiteral("image://swizu-cover/") + t.contentHash;
+    case CoverRole:       return t.contentHash.isEmpty()
+                                ? QString()
+                                : QStringLiteral("image://swizu-cover/") + t.contentHash;
     default:              return {};
     }
 }
@@ -168,8 +169,9 @@ QVariant PlaylistListModel::data(const QModelIndex &index, int role) const
     case TrackCountRole:   return p.trackCount;
     case CoverTrackIdRole: return p.coverTrackId;
     case IsSystemRole:     return p.isSystem;
-    case CoverRole:        return p.coverHash.isEmpty() ? QStringLiteral("covers/cover_placeholder.png")
-                                                          : QStringLiteral("image://swizu-cover/") + p.coverHash;
+    case CoverRole:        return p.coverHash.isEmpty()
+                                ? QString()
+                                : QStringLiteral("image://swizu-cover/") + p.coverHash;
     default:               return {};
     }
 }

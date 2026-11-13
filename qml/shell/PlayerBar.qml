@@ -49,7 +49,7 @@ Rectangle {
                     height: 56
                     radius: Constants.radiusM
                     anchors.verticalCenter: parent.verticalCenter
-                    source: Player.coverPath && Player.coverPath.length > 0 ? Player.coverPath : "covers/cover_placeholder.png"
+                    source: Player.coverPath && Player.coverPath.length > 0 ? Player.coverPath : Constants.coverPlaceholder
 
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     MouseArea {
