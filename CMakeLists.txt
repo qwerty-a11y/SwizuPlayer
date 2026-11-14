@@ -233,7 +233,7 @@ qt_add_qml_module(appSwizuPlayer
         qml/playlists/PlaylistsPage.qml
         qml/playlists/PlaylistDetailPage.qml
         qml/playlists/PlaylistPickerDialog.qml
-        qml/playlists/PromptDialog.qml
+        qml/playlists/PlaylistEditorDialog.qml
 
         # 正在播放：播放页、播放队列
         qml/playing/NowPlayingPage.qml

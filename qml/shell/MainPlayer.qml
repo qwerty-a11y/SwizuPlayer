@@ -49,6 +49,7 @@ Item {
                 Playlists.open(id);
                 root.openPlaylistId = id;
             }
+            onCreateRequested: playlistEditor.openCreate()
         }
 
         Item {
@@ -68,6 +69,7 @@ Item {
                             Playlists.open(id);
                             root.openPlaylistId = id;
                         }
+                        onCreateRequested: playlistEditor.openCreate()
                     }
                 }
             }
@@ -83,6 +85,8 @@ Item {
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
                         onLoudnessRequested: loudnessDialog.open()
+                        onEditRequested: playlistEditor.openEdit(root.openPlaylistId,
+                                                                 Playlists.currentName)
                     }
                 }
             }
@@ -221,6 +225,18 @@ Item {
     /* 挑歌单：居中弹出，各页面通过 pickerRequested 唤起 */
     PlaylistPickerDialog {
         id: playlistPicker
+
+        /* 弹窗里点「新建歌单」：先收起自己，再开编辑框。
+           建完之后如果带着曲目，编辑器会自己把它们放进去。 */
+        onCreateRequested: function(trackIds) {
+            playlistPicker.close();
+            playlistEditor.openCreate(trackIds);
+        }
+    }
+
+    /* 歌单编辑：新建与编辑共用同一个框 */
+    PlaylistEditorDialog {
+        id: playlistEditor
     }
 
     /* 音量均衡：目标是全局的，所以对话框挂在最外层，各页唤起同一个 */

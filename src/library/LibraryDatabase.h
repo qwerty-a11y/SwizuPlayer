@@ -119,9 +119,25 @@ public:
     bool removeCover(const QString &contentHash);
 
     /* 歌单 */
-    qint64 createPlaylist(const QString &name, QString *error = nullptr);
+    /*! 建歌单。coverHash 非空时把封面图片先存进 cover_cache 再挂上去，
+        这样封面图和曲目封面走同一条取图链路。 */
+    qint64 createPlaylist(const QString &name, const QString &coverHash = {},
+                          const QByteArray &coverData = {}, const QString &coverMime = {},
+                          QString *error = nullptr);
+
+    /*! 改歌单的名字与封面。
+
+        coverAction 说明封面怎么处理：
+          Keep    —— 保持现状
+          Set     —— 换成给出的这张图
+          Default —— 清掉指定封面，退回用歌单首曲的封面
+
+        名字与封面一次改完：用户在一个对话框里点了确定，就不该只生效一半。 */
+    enum class CoverAction { Keep, Set, Default };
+    bool updatePlaylist(qint64 id, const QString &name, CoverAction coverAction,
+                        const QString &coverHash = {}, const QByteArray &coverData = {},
+                        const QString &coverMime = {});
     bool removePlaylist(qint64 id);
-    bool renamePlaylist(qint64 id, const QString &name);
 
     /*! 确保"我喜欢的音乐"存在，返回其 id */
     qint64 ensureLikedPlaylist();

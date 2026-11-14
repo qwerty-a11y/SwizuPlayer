@@ -2,6 +2,10 @@
 #include "LibraryService.h"
 #include "PlaybackService.h"
 
+#include <QCryptographicHash>
+#include <QFile>
+#include <QMimeDatabase>
+
 PlaylistService::PlaylistService(LibraryDatabase *db, QObject *parent)
     : QObject(parent)
     , m_db(db)
@@ -35,11 +39,33 @@ void PlaylistService::reload()
     emit currentChanged();
 }
 
-qint64 PlaylistService::create(const QString &name)
+qint64 PlaylistService::create(const QString &name, const QUrl &coverPath)
 {
+    const QString finalName = name.trimmed().isEmpty() ? QStringLiteral("新建歌单")
+                                                       : name.trimmed();
+
+    /* 封面留空是正常情况，不因为没有封面就拒绝建歌单 */
+    QString coverHash;
+    QByteArray coverData;
+    QString coverMime;
+
+    if (coverPath.isLocalFile()) {
+        QFile file(coverPath.toLocalFile());
+        if (file.open(QIODevice::ReadOnly)) {
+            coverData = file.readAll();
+            if (!coverData.isEmpty()) {
+                /* 与曲目封面同一套去重：内容相同的图片只存一份 */
+                coverHash = QString::fromLatin1(
+                    QCryptographicHash::hash(coverData, QCryptographicHash::Sha256).toHex());
+                coverMime = QMimeDatabase().mimeTypeForData(coverData).name();
+            }
+        }
+    }
+
     QString error;
-    const qint64 id = m_db->createPlaylist(
-        name.isEmpty() ? QStringLiteral("新建歌单") : name, &error);
+    const qint64 id = m_db->createPlaylist(finalName, coverHash, coverData, coverMime, &error);
+    if (id <= 0 && !error.isEmpty())
+        emit notice(QStringLiteral("新建歌单失败：%1").arg(error));
     reload();
     return id;
 }
@@ -54,9 +80,30 @@ void PlaylistService::open(qint64 playlistId)
     emit currentChanged();
 }
 
-void PlaylistService::rename(qint64 playlistId, const QString &name)
+void PlaylistService::update(qint64 playlistId, const QString &name,
+                            const QUrl &coverPath, bool resetCover)
 {
-    if (!m_db->renamePlaylist(playlistId, name))
+    LibraryDatabase::CoverAction action = LibraryDatabase::CoverAction::Keep;
+    QString coverHash;
+    QByteArray coverData;
+    QString coverMime;
+
+    if (coverPath.isLocalFile()) {
+        QFile file(coverPath.toLocalFile());
+        if (file.open(QIODevice::ReadOnly)) {
+            coverData = file.readAll();
+            if (!coverData.isEmpty()) {
+                coverHash = QString::fromLatin1(
+                    QCryptographicHash::hash(coverData, QCryptographicHash::Sha256).toHex());
+                coverMime = QMimeDatabase().mimeTypeForData(coverData).name();
+                action = LibraryDatabase::CoverAction::Set;
+            }
+        }
+    } else if (resetCover) {
+        action = LibraryDatabase::CoverAction::Default;
+    }
+
+    if (!m_db->updatePlaylist(playlistId, name, action, coverHash, coverData, coverMime))
         return;
     if (m_currentId == playlistId)
         m_currentName = name;

@@ -21,6 +21,8 @@ Item {
 
     /*! 请求打开全局均衡视图 */
     signal loudnessRequested()
+    /*! 编辑歌单：名字和封面都在全局那个对话框里改 */
+    signal editRequested()
 
     ColumnLayout {
         anchors.fill: parent
@@ -210,9 +212,8 @@ Item {
                                 onClicked: function(mouse) {
                                     var p = mapToItem(null, mouse.x, mouse.y);
                                     root.menuRequested([
-                                        { label: "重命名歌单", action: function() {
-                                            prompt.value = Playlists.currentName;
-                                            prompt.open();
+                                        { label: "编辑歌单", action: function() {
+                                            root.editRequested();
                                         } },
                                         { label: "删除歌单", danger: true, action: function() {
                                             confirm.title = "删除歌单";
@@ -464,13 +465,6 @@ Item {
                 root.menuRequested(items, posX, posY);
             }
         }
-    }
-
-    PromptDialog {
-        id: prompt
-        title: "重命名歌单"
-        confirmText: "保存"
-        onAccepted: function(text) { Playlists.rename(root.playlistId, text); }
     }
 
     ConfirmDialog {

@@ -119,10 +119,14 @@ bool LibraryDatabase::ensureSchema(QString *error)
         QStringLiteral(
             "CREATE INDEX IF NOT EXISTS idx_tracks_hash ON tracks(content_hash)"),
         QStringLiteral(
+            /* cover_hash 是用户指定的封面图片，存在 cover_cache 里；
+               cover_track_id 是「用某首曲目的封面」，两者都为空时
+               退回用歌单首曲的封面。 */
             "CREATE TABLE IF NOT EXISTS playlists ("
             " id INTEGER PRIMARY KEY AUTOINCREMENT,"
             " name TEXT NOT NULL,"
             " cover_track_id INTEGER REFERENCES tracks(id) ON DELETE SET NULL,"
+            " cover_hash TEXT DEFAULT '',"
             " is_system INTEGER DEFAULT 0,"
             " created_at INTEGER DEFAULT 0)"),
         QStringLiteral(
@@ -202,16 +206,25 @@ bool LibraryDatabase::ensureSchema(QString *error)
         }
 
         bool hasSystem = false;
+        bool hasCoverHash = false;
         QSqlQuery info3(m_db);
         if (info3.exec(QStringLiteral("PRAGMA table_info(playlists)"))) {
             while (info3.next()) {
-                if (info3.value(1).toString() == QLatin1String("is_system"))
+                const QString column = info3.value(1).toString();
+                if (column == QLatin1String("is_system"))
                     hasSystem = true;
+                else if (column == QLatin1String("cover_hash"))
+                    hasCoverHash = true;
             }
         }
         if (!hasSystem) {
             QSqlQuery alter3(m_db);
             alter3.exec(QStringLiteral("ALTER TABLE playlists ADD COLUMN is_system INTEGER DEFAULT 0"));
+        }
+        if (!hasCoverHash) {
+            QSqlQuery alterCover(m_db);
+            alterCover.exec(QStringLiteral(
+                "ALTER TABLE playlists ADD COLUMN cover_hash TEXT DEFAULT ''"));
         }
 
         bool hasExtra = false;
@@ -552,11 +565,20 @@ TrackRecord LibraryDatabase::track(qint64 id) const
     return {};
 }
 
-qint64 LibraryDatabase::createPlaylist(const QString &name, QString *error)
+qint64 LibraryDatabase::createPlaylist(const QString &name, const QString &coverHash,
+                                       const QByteArray &coverData, const QString &coverMime,
+                                       QString *error)
 {
+    /* 先落封面再建记录：反过来的话，歌单会有一小段时间指向还取不到的图。
+       存失败不当致命错误——封面是装饰，名字才是用户真正要的东西。 */
+    if (!coverHash.isEmpty() && !coverData.isEmpty())
+        saveCover(coverHash, coverData, coverMime);
+
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral("INSERT INTO playlists (name, created_at) VALUES (?, ?)"));
+    q.prepare(QStringLiteral(
+        "INSERT INTO playlists (name, cover_hash, created_at) VALUES (?, ?, ?)"));
     q.addBindValue(name);
+    q.addBindValue(coverHash);
     q.addBindValue(QDateTime::currentSecsSinceEpoch());
     if (!q.exec()) {
         setError(q.lastError().text());
@@ -583,7 +605,9 @@ qint64 LibraryDatabase::ensureLikedPlaylist()
     return -1;
 }
 
-bool LibraryDatabase::renamePlaylist(qint64 id, const QString &name)
+bool LibraryDatabase::updatePlaylist(qint64 id, const QString &name, CoverAction coverAction,
+                                     const QString &coverHash, const QByteArray &coverData,
+                                     const QString &coverMime)
 {
     if (name.trimmed().isEmpty())
         return false;
@@ -592,12 +616,32 @@ bool LibraryDatabase::renamePlaylist(qint64 id, const QString &name)
     check.prepare(QStringLiteral("SELECT is_system FROM playlists WHERE id = ?"));
     check.addBindValue(id);
     if (check.exec() && check.next() && check.value(0).toInt() != 0)
-        return false;   // 系统歌单不可重命名
+        return false;   // 系统歌单不可改名
+
+    /* 新封面先落盘。若后面 UPDATE 失败，多出来的那张图只是没被引用，
+       不影响任何已有数据——比反过来让歌单指向取不到的图要好。 */
+    if (coverAction == CoverAction::Set && !coverHash.isEmpty() && !coverData.isEmpty())
+        saveCover(coverHash, coverData, coverMime);
 
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral("UPDATE playlists SET name = ? WHERE id = ?"));
-    q.addBindValue(name.trimmed());
-    q.addBindValue(id);
+    switch (coverAction) {
+    case CoverAction::Set:
+        q.prepare(QStringLiteral("UPDATE playlists SET name = ?, cover_hash = ? WHERE id = ?"));
+        q.addBindValue(name.trimmed());
+        q.addBindValue(coverHash);
+        q.addBindValue(id);
+        break;
+    case CoverAction::Default:
+        q.prepare(QStringLiteral("UPDATE playlists SET name = ?, cover_hash = '' WHERE id = ?"));
+        q.addBindValue(name.trimmed());
+        q.addBindValue(id);
+        break;
+    case CoverAction::Keep:
+        q.prepare(QStringLiteral("UPDATE playlists SET name = ? WHERE id = ?"));
+        q.addBindValue(name.trimmed());
+        q.addBindValue(id);
+        break;
+    }
     const bool ok = q.exec();
     if (ok)
         emit playlistsChanged();
@@ -627,13 +671,15 @@ QVector<PlaylistRecord> LibraryDatabase::playlists() const
     QVector<PlaylistRecord> out;
     QSqlQuery q(m_db);
     if (q.exec(QStringLiteral(
+            /* 封面三级回退：用户指定的图片 → 指定的曲目 → 歌单首曲 */
             "SELECT p.id, p.name,"
             " COALESCE(p.cover_track_id, (SELECT pi.track_id FROM playlist_items pi"
             "   WHERE pi.playlist_id = p.id ORDER BY pi.position LIMIT 1), -1),"
             " (SELECT COUNT(*) FROM playlist_items pi WHERE pi.playlist_id = p.id),"
-            " COALESCE((SELECT t.content_hash FROM tracks t WHERE t.id = p.cover_track_id),"
+            " CASE WHEN p.cover_hash IS NOT NULL AND p.cover_hash <> '' THEN p.cover_hash"
+            " ELSE COALESCE((SELECT t.content_hash FROM tracks t WHERE t.id = p.cover_track_id),"
             "   (SELECT t2.content_hash FROM playlist_items pi2 JOIN tracks t2 ON t2.id = pi2.track_id"
-            "     WHERE pi2.playlist_id = p.id ORDER BY pi2.position LIMIT 1), ''),"
+            "     WHERE pi2.playlist_id = p.id ORDER BY pi2.position LIMIT 1), '') END,"
             " p.is_system, p.created_at"
             " FROM playlists p ORDER BY p.is_system DESC, p.id"))) {
         while (q.next()) {

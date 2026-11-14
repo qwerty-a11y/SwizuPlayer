@@ -10,6 +10,8 @@ Rectangle {
 
     signal navigate(int page)
     signal openPlaylist(int id)
+    /*! 新建歌单：名字和封面由全局的编辑对话框问 */
+    signal createRequested()
 
     color: Constants.sidebar
 
@@ -185,7 +187,7 @@ Rectangle {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: root.openPlaylist(-1)
+                    onClicked: root.createRequested()
                 }
             }
         }

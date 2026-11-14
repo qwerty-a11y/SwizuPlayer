@@ -12,6 +12,10 @@ Item {
     /*! 待加入的曲目 id */
     property var trackIds: []
 
+    /*! 请求新建歌单。带上待加入的曲目，建完就能直接放进去。
+        这个弹窗只管挑歌单，新建交给外层的编辑器。 */
+    signal createRequested(var trackIds)
+
     anchors.fill: parent
     visible: opened
     z: 420
@@ -166,13 +170,7 @@ Item {
                 HoverHandler { id: newHover; cursorShape: Qt.PointingHandCursor }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: {
-                        /* 与歌单页的新建一致：先建后改名，不在这里打断流程 */
-                        const id = Playlists.create("新建歌单");
-                        if (id > 0 && root.trackIds.length > 0)
-                            Playlists.addTracks(id, root.trackIds);
-                        root.close();
-                    }
+                    onClicked: root.createRequested(root.trackIds)
                 }
             }
         }

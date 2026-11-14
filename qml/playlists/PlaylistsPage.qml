@@ -11,6 +11,8 @@ Item {
     readonly property real cellWidth: Math.max(180, (contentWidth - 2 * Constants.gap) / 3)
 
     signal openPlaylist(int id)
+    /*! 新建歌单。名字和封面由全局的编辑对话框问，页面不自己造 */
+    signal createRequested()
 
     Flickable {
         anchors.fill: parent
@@ -77,7 +79,7 @@ Item {
                     HoverHandler { id: newHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: Playlists.create("新建歌单")
+                        onClicked: root.createRequested()
                     }
                 }
             }
@@ -129,24 +131,6 @@ Item {
                                     anchors.fill: parent
                                     radius: Constants.radiusM
                                     source: model.coverPath || Constants.coverPlaceholder
-                                }
-
-                                Rectangle {
-                                    anchors.left: parent.left
-                                    anchors.top: parent.top
-                                    anchors.margins: 10
-                                    width: countTxt.width + 16
-                                    height: 22
-                                    radius: 11
-                                    color: Constants.badgeBg
-
-                                    Txt {
-                                        id: countTxt
-                                        anchors.centerIn: parent
-                                        text: model.trackCount + " 首"
-                                        font.pixelSize: Constants.fsTiny
-                                        color: "#FFFFFF"
-                                    }
                                 }
                             }
 

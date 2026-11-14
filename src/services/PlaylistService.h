@@ -4,6 +4,7 @@
 #include "models/TrackModels.h"
 
 #include <QObject>
+#include <QUrl>
 #include <QVariantList>
 
 class LibraryService;
@@ -39,9 +40,16 @@ public:
     QString currentCover() const;
     qint64 likedId() const { return m_likedId; }
 
-    Q_INVOKABLE qint64 create(const QString &name);
+    /*! 建歌单。coverPath 为本地图片路径，空表示不指定封面。
+        图片内容与曲目封面走同一条缓存与取图链路。 */
+    Q_INVOKABLE qint64 create(const QString &name, const QUrl &coverPath = {});
     Q_INVOKABLE void open(qint64 playlistId);
-    Q_INVOKABLE void rename(qint64 playlistId, const QString &name);
+    /*! 改歌单的名字与封面，对应「编辑歌单」对话框。
+
+        coverPath 非空 → 换成这张图；resetCover 为真 → 清掉指定封面、
+        退回用首曲封面；都没有 → 保持现有封面不动。 */
+    Q_INVOKABLE void update(qint64 playlistId, const QString &name,
+                            const QUrl &coverPath = {}, bool resetCover = false);
     Q_INVOKABLE void remove(qint64 playlistId);
     Q_INVOKABLE void removeTrack(qint64 playlistId, qint64 trackId);
     Q_INVOKABLE int addTracks(qint64 playlistId, const QVariantList &trackIds);
