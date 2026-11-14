@@ -26,6 +26,11 @@ struct TrackAction {
     所有权写在类型里，销毁时机由容器决定，不需要谁记得手动 delete。 */
 struct PluginContext {
     QString pluginId;
+    /*! 插件请求刷新界面时转发到谁。注册表自己不是 QObject 的界面服务，
+        也不该知道界面长什么样，所以这里只存一个不透明的接收者，
+        由宿主在登记时填进来，注册表原样转交。 */
+    void *notifyTarget = nullptr;
+    void (*notifyFn)(void *) = nullptr;
 };
 
 /*! 一条设置项：声明 + 当前值 */
@@ -102,8 +107,13 @@ public:
         登记表里没有的项（数据目录、借解码能力等），只替换 ctx 与配置回调。
 
         插件无论在 init / runAction / settingChanged 哪个回调里拿到 host，
-        看到的都必须是同一张完整能力表——能力不该因为从哪个入口进来而变。 */
-    void setHostTemplate(const SwizuHost *host);
+        看到的都必须是同一张完整能力表——能力不该因为从哪个入口进来而变。
+
+        notifyTarget / notifyFn 是插件请求刷新界面时的去处。ctx 恒为
+        插件自己的上下文，不会因为换成宿主的服务指针而变——那样插件
+        拿同一个 ctx 去问配置就会读到别的东西。 */
+    void setHostTemplate(const SwizuHost *host, void *notifyTarget,
+                         void (*notifyFn)(void *));
 
 signals:
     void pluginsChanged();
@@ -119,6 +129,8 @@ private:
     PluginContext *contextFor(const QString &pluginId);
     /*! 按插件 id 组一份完整能力表：原型的能力 + 该插件专属的 ctx 与配置回调 */
     SwizuHost hostFor(const QString &pluginId) const;
+    /*! 插件请求刷新界面时的转发：从 ctx 取出宿主登记的接收者再调用 */
+    static void SWIZU_CALL notifyForPlugin(void *ctx);
     void dropDynamicEntries();
 
     QVector<FormatEntry> m_entries;
@@ -130,4 +142,8 @@ private:
     /*! 宿主提供的能力原型（数据目录、借解码能力等），不含 ctx 与配置回调 */
     SwizuHost m_hostTemplate{};
     bool m_hasHostTemplate = false;
+
+    /*! 插件请求刷新界面时转交给谁 */
+    void *m_notifyTarget = nullptr;
+    void (*m_notifyFn)(void *) = nullptr;
 };

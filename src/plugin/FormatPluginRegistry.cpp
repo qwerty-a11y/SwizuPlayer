@@ -549,7 +549,8 @@ int32_t SWIZU_CALL hostGetString(void *ctx, const char *key, char *buf, int32_t 
 
 } // namespace
 
-void FormatPluginRegistry::setHostTemplate(const SwizuHost *host)
+void FormatPluginRegistry::setHostTemplate(const SwizuHost *host, void *notifyTarget,
+                                           void (*notifyFn)(void *))
 {
     if (!host)
         return;
@@ -557,24 +558,32 @@ void FormatPluginRegistry::setHostTemplate(const SwizuHost *host)
     /* 只记原型。ctx 与配置回调属于具体插件，发放时再填。 */
     m_hostTemplate = *host;
     m_hostTemplate.ctx = nullptr;
+    m_hostTemplate.notifyChanged = nullptr;
     m_hostTemplate.getInt = nullptr;
     m_hostTemplate.getDouble = nullptr;
     m_hostTemplate.getBool = nullptr;
     m_hostTemplate.getString = nullptr;
     m_hasHostTemplate = true;
+
+    m_notifyTarget = notifyTarget;
+    m_notifyFn = notifyFn;
 }
 
 SwizuHost FormatPluginRegistry::hostFor(const QString &pluginId) const
 {
     SwizuHost host{};
 
-    if (m_hasHostTemplate) {
+    PluginContext *ctx = const_cast<FormatPluginRegistry *>(this)->contextFor(pluginId);
+
+    if (m_hasHostTemplate)
         host = m_hostTemplate;
-        host.ctx = const_cast<FormatPluginRegistry *>(this)->contextFor(pluginId);
-    } else {
-        /* 宿主还没给能力表（例如命令行模式下没建界面服务），
-           只交出配置回调，其余留空，插件按「没有这项能力」处理。 */
-        host.ctx = const_cast<FormatPluginRegistry *>(this)->contextFor(pluginId);
+
+    /* ctx 恒为该插件自己的上下文：配置回调、动作回调都靠它认人。 */
+    host.ctx = ctx;
+    if (m_notifyTarget && m_notifyFn) {
+        ctx->notifyTarget = m_notifyTarget;
+        ctx->notifyFn = m_notifyFn;
+        host.notifyChanged = notifyForPlugin;
     }
 
     host.getInt = hostGetInt;
@@ -582,6 +591,13 @@ SwizuHost FormatPluginRegistry::hostFor(const QString &pluginId) const
     host.getBool = hostGetBool;
     host.getString = hostGetString;
     return host;
+}
+
+void SWIZU_CALL FormatPluginRegistry::notifyForPlugin(void *ctx)
+{
+    auto *c = static_cast<PluginContext *>(ctx);
+    if (c && c->notifyTarget && c->notifyFn)
+        c->notifyFn(c->notifyTarget);
 }
 
 void FormatPluginRegistry::dropDynamicEntries()

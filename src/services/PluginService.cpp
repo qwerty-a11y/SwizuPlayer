@@ -43,14 +43,6 @@ void SWIZU_CALL psHostDataDir(void *, char *buf, int32_t bufLen)
     buf[n] = '\0';
 }
 
-void SWIZU_CALL psHostNotifyChanged(void *ctx)
-{
-    auto *self = static_cast<PluginService *>(ctx);
-    if (self)
-        QMetaObject::invokeMethod(self, [self] { self->formatStateChanged(); },
-                                  Qt::QueuedConnection);
-}
-
 void SWIZU_CALL psHostLog(void *, int32_t level, const char *message)
 {
     if (!message)
@@ -144,7 +136,6 @@ PluginService::PluginService(LibraryDatabase *db, QObject *parent)
 {
     m_host.ctx = this;
     m_host.dataDir = psHostDataDir;
-    m_host.notifyChanged = psHostNotifyChanged;
     m_host.log = psHostLog;
     m_host.openForeign = psHostOpenForeign;
     m_host.readForeignFrame = psHostReadForeignFrame;
@@ -153,8 +144,16 @@ PluginService::PluginService(LibraryDatabase *db, QObject *parent)
 
     /* 把这个服务的能力表交给注册表当原型。此后无论插件是在 init、
        动作回调还是设置回调里拿到 host，看到的都是同一张完整表——
-       能力不该因为插件从哪个入口进来而时有时无。 */
-    FormatPluginRegistry::instance().setHostTemplate(&m_host);
+       能力不该因为插件从哪个入口进来而时有时无。
+
+       刷新请求单独走一条路：注册表把 ctx 留给插件自己的上下文，
+       转发时用这里给出的接收者。两者不能混用一个指针。 */
+    FormatPluginRegistry::instance().setHostTemplate(
+        &m_host, this, [](void *self) {
+            auto *service = static_cast<PluginService *>(self);
+            QMetaObject::invokeMethod(service, [service] { service->formatStateChanged(); },
+                                      Qt::QueuedConnection);
+        });
 }
 
 PluginService::~PluginService() = default;
