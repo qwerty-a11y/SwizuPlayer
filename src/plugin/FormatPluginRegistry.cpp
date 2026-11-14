@@ -19,7 +19,6 @@
 namespace {
 
 /* 设置相关的宿主回调实现在文件末尾，这里先声明 */
-struct PluginContextImpl;
 int32_t SWIZU_CALL hostGetInt(void *ctx, const char *key, int32_t fallback);
 double SWIZU_CALL hostGetDouble(void *ctx, const char *key, double fallback);
 int SWIZU_CALL hostGetBool(void *ctx, const char *key, int fallback);
@@ -152,46 +151,6 @@ void FormatPluginRegistry::reportHeaderConflicts(const PluginManifest &manifest)
     }
 }
 
-void FormatPluginRegistry::registerBuiltin(const SwizuFormatPlugin *iface,
-                                           const PluginManifest &manifest)
-{
-    if (!coreComplete(iface)) {
-        m_problems << QStringLiteral("内置格式 %1: 接口不完整").arg(manifest.id);
-        return;
-    }
-    if (iface->apiVersion != SWIZU_PLUGIN_API_VERSION) {
-        m_problems << QStringLiteral("内置格式 %1: 接口版本 %2 与宿主 %3 不匹配")
-                          .arg(manifest.id)
-                          .arg(iface->apiVersion)
-                          .arg(SWIZU_PLUGIN_API_VERSION);
-        return;
-    }
-    for (const FormatEntry &e : m_entries) {
-        if (e.iface == iface)
-            return;
-    }
-
-    reportHeaderConflicts(manifest);
-
-    FormatEntry entry;
-    entry.iface = iface;
-    entry.manifest = manifest;
-    m_entries.append(entry);
-
-    /* 内置格式与动态插件拿到的是同一张能力表 */
-    if (iface->init) {
-        SwizuHost host{};
-        host.ctx = contextFor(manifest.id);
-        host.getInt = hostGetInt;
-        host.getDouble = hostGetDouble;
-        host.getBool = hostGetBool;
-        host.getString = hostGetString;
-        iface->init(&host);
-    }
-
-    emit pluginsChanged();
-}
-
 QString FormatPluginRegistry::resolveLibraryPath(const QString &dirPath,
                                                  const QString &mainLibrary) const
 {
@@ -260,12 +219,7 @@ bool FormatPluginRegistry::loadPlugin(const QString &dirPath, const PluginManife
     m_entries.append(entry);
 
     if (iface->init) {
-        SwizuHost host{};
-        host.ctx = contextFor(manifest.id);
-        host.getInt = hostGetInt;
-        host.getDouble = hostGetDouble;
-        host.getBool = hostGetBool;
-        host.getString = hostGetString;
+        SwizuHost host = hostFor(manifest.id);
         iface->init(&host);
     }
 
@@ -277,15 +231,16 @@ bool FormatPluginRegistry::loadPlugin(const QString &dirPath, const PluginManife
 
 void FormatPluginRegistry::scan(const QString &directory)
 {
-    /* 保留已登记的内置格式，只重建动态部分 */
-    m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(),
-                                   [](const FormatEntry &e) { return e.library != nullptr; }),
-                    m_entries.end());
+    /* 整表重建：现在没有内置格式这回事，所有条目都来自磁盘上的插件目录。
+       重扫之前先把旧的动态库卸掉，目录里删掉的插件不该继续留在路由表里。 */
+    dropDynamicEntries();
     m_problems.clear();
 
     QDir root(directory);
-    if (!root.exists())
+    if (!root.exists()) {
+        m_problems << QStringLiteral("插件目录不存在: %1").arg(directory);
         return;
+    }
 
     struct Candidate {
         QString dirPath;
@@ -540,12 +495,6 @@ QVector<TrackAction> FormatPluginRegistry::actionsOf(const SwizuFormatPlugin *if
 
 namespace {
 
-/*! 每个插件一份配置上下文：宿主的配置回调靠它知道「是哪个插件在问」。
-    所有权归注册表，插件只拿到指针。 */
-struct PluginContextImpl {
-    QString pluginId;
-};
-
 QString settingPath(const QString &pluginId, const char *key)
 {
     return QStringLiteral("plugin/%1/%2").arg(pluginId, QString::fromUtf8(key));
@@ -553,7 +502,7 @@ QString settingPath(const QString &pluginId, const char *key)
 
 int32_t SWIZU_CALL hostGetInt(void *ctx, const char *key, int32_t fallback)
 {
-    auto *c = reinterpret_cast<PluginContextImpl *>(ctx);
+    auto *c = reinterpret_cast<PluginContext *>(ctx);
     if (!c || !key)
         return fallback;
     QSettings s;
@@ -562,7 +511,7 @@ int32_t SWIZU_CALL hostGetInt(void *ctx, const char *key, int32_t fallback)
 
 double SWIZU_CALL hostGetDouble(void *ctx, const char *key, double fallback)
 {
-    auto *c = reinterpret_cast<PluginContextImpl *>(ctx);
+    auto *c = reinterpret_cast<PluginContext *>(ctx);
     if (!c || !key)
         return fallback;
     QSettings s;
@@ -571,7 +520,7 @@ double SWIZU_CALL hostGetDouble(void *ctx, const char *key, double fallback)
 
 int SWIZU_CALL hostGetBool(void *ctx, const char *key, int fallback)
 {
-    auto *c = reinterpret_cast<PluginContextImpl *>(ctx);
+    auto *c = reinterpret_cast<PluginContext *>(ctx);
     if (!c || !key)
         return fallback;
     QSettings s;
@@ -584,7 +533,7 @@ int32_t SWIZU_CALL hostGetString(void *ctx, const char *key, char *buf, int32_t 
     if (!buf || bufLen <= 0)
         return 0;
 
-    auto *c = reinterpret_cast<PluginContextImpl *>(ctx);
+    auto *c = reinterpret_cast<PluginContext *>(ctx);
     QString value = fallback ? QString::fromUtf8(fallback) : QString();
     if (c && key) {
         QSettings s;
@@ -600,18 +549,74 @@ int32_t SWIZU_CALL hostGetString(void *ctx, const char *key, char *buf, int32_t 
 
 } // namespace
 
-PluginContext *FormatPluginRegistry::contextFor(const QString &pluginId)
+void FormatPluginRegistry::setHostTemplate(const SwizuHost *host)
 {
-    for (PluginContext *raw : m_contexts) {
-        auto *c = reinterpret_cast<PluginContextImpl *>(raw);
-        if (c && c->pluginId == pluginId)
-            return raw;
+    if (!host)
+        return;
+
+    /* 只记原型。ctx 与配置回调属于具体插件，发放时再填。 */
+    m_hostTemplate = *host;
+    m_hostTemplate.ctx = nullptr;
+    m_hostTemplate.getInt = nullptr;
+    m_hostTemplate.getDouble = nullptr;
+    m_hostTemplate.getBool = nullptr;
+    m_hostTemplate.getString = nullptr;
+    m_hasHostTemplate = true;
+}
+
+SwizuHost FormatPluginRegistry::hostFor(const QString &pluginId) const
+{
+    SwizuHost host{};
+
+    if (m_hasHostTemplate) {
+        host = m_hostTemplate;
+        host.ctx = const_cast<FormatPluginRegistry *>(this)->contextFor(pluginId);
+    } else {
+        /* 宿主还没给能力表（例如命令行模式下没建界面服务），
+           只交出配置回调，其余留空，插件按「没有这项能力」处理。 */
+        host.ctx = const_cast<FormatPluginRegistry *>(this)->contextFor(pluginId);
     }
 
-    auto *created = new PluginContextImpl();
+    host.getInt = hostGetInt;
+    host.getDouble = hostGetDouble;
+    host.getBool = hostGetBool;
+    host.getString = hostGetString;
+    return host;
+}
+
+void FormatPluginRegistry::dropDynamicEntries()
+{
+    /* 先摘表，再卸库。顺序反过来，卸载期间若有回调进来会碰到已经失效的条目。
+
+       卸载有代价：插件里的静态对象随 dlclose 一起消失。所以只在重扫时做，
+       且必须确认宿主已不再持有任何插件的解码器实例——本函数只在启动阶段
+       被调用，此时还没有人 open 过。 */
+    for (FormatEntry &e : m_entries) {
+        if (!e.library)
+            continue;
+        e.iface = nullptr;
+        e.library->unload();
+        delete e.library;
+        e.library = nullptr;
+    }
+    m_entries.clear();
+
+    /* 上下文随条目一起作废，重扫后按新表重建 */
+    m_contexts.clear();
+}
+
+PluginContext *FormatPluginRegistry::contextFor(const QString &pluginId)
+{
+    for (const auto &c : m_contexts) {
+        if (c && c->pluginId == pluginId)
+            return reinterpret_cast<PluginContext *>(c.get());
+    }
+
+    auto created = std::make_unique<PluginContext>();
     created->pluginId = pluginId;
-    m_contexts.append(reinterpret_cast<PluginContext *>(created));
-    return reinterpret_cast<PluginContext *>(created);
+    PluginContext *raw = reinterpret_cast<PluginContext *>(created.get());
+    m_contexts.push_back(std::move(created));
+    return raw;
 }
 
 QStringList FormatPluginRegistry::settingOwners() const

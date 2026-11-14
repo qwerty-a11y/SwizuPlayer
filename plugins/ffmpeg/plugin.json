@@ -1,0 +1,11 @@
+{
+  "id": "ffmpeg",
+  "name": "通用格式",
+  "version": "1.0",
+  "mainLibrary": "swizu_format_ffmpeg",
+  "extensions": [],
+  "headers": [],
+  "anyHeader": false,
+  "depends": [],
+  "enabled": true
+}

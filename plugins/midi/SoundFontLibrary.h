@@ -1,12 +1,15 @@
 #pragma once
 
+#include <QHash>
+#include <QMutex>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
-#include "SwizuFormatPlugin.h"
+#include <atomic>
+#include <memory>
 
-class QMutex;
+#include "SwizuFormatPlugin.h"
 
 /* 只引类型声明，不把整棵合成器头文件拖进每个使用方 */
 #include <fluidsynth/types.h>
@@ -62,7 +65,7 @@ public:
     fluid_synth_t *acquire(QString *error = nullptr);
     void release(fluid_synth_t *synth);
 
-    QString lastError() const { return m_lastError; }
+    QString lastError() const;
 
     /*! 配置改变后丢弃已缓存的 settings，下次 acquire 时按新配置重建 */
     void invalidateSettings();
@@ -80,16 +83,40 @@ private:
 
     void clearPool();
 
-    /*! 合成器池会被加载线程与播放线程同时触碰，必须串行化 */
-    mutable class QMutex *m_lock = nullptr;
+    /*! 一代合成器配置。
 
-    /*! 宿主能力表，由插件 init 时注入 */
-    const SwizuHost *m_host = nullptr;
+        FluidSynth 的 fluid_synth_t 只存 settings 的裸指针，不持引用；
+        settings 比合成器先死，合成器下一次查参数就是 use-after-free。
 
-    fluid_settings_t *m_settings = nullptr;
-    QString m_settingsSignature;   // 生成 settings 时的配置指纹
+        所以每条 settings 连同由它造出来的实例打包成一代，靠引用计数定死
+        存活期：只要还有实例在外面被使用，这一代的 settings 就不会被销毁。
+        配置一改就换新一代，旧一代自然衰亡。 */
+    struct Generation {
+        Generation() = default;
+        ~Generation();
+        Generation(const Generation &) = delete;
+        Generation &operator=(const Generation &) = delete;
+
+        fluid_settings_t *settings = nullptr;
+        QString signature;                 //!< 建 settings 时的配置指纹
+        QVector<fluid_synth_t *> pool;     //!< 空闲实例，可带着已加载的音色库复用
+    };
+
+    /*! 合成器池会被缓存渲染线程与播放线程同时触碰，必须串行化。
+        用值成员而不是 new 出来的指针：它不需要为空，也就不必每处判空。 */
+    mutable QMutex m_lock;
+
+    /*! 宿主能力表，由插件 init 时注入、之后只读。
+        用原子量是因为音频线程每帧都要读它，不能为此拿锁。 */
+    std::atomic<const SwizuHost *> m_host{ nullptr };
+
+    /*! 下面这些全部在 m_lock 之下 */
+    std::shared_ptr<Generation> m_active;
+    /*! 借出去还没归还的实例 → 它所属的那一代。shared_ptr 负责续命。 */
+    QHash<fluid_synth_t *, std::shared_ptr<Generation>> m_borrowed;
+
     QString m_masterPath;
+    /*! activePath() 是 const 的，缓存要能就地写 */
     mutable QString m_resolved;
     QString m_lastError;
-    QVector<fluid_synth_t *> m_pool;   //!< 已加载音色库、可复用的实例
 };

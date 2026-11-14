@@ -22,7 +22,6 @@
 
 #include "audio/AudioProcessor.h"
 #include "audio/AudioTypes.h"
-#include "plugin/BuiltinFormatPlugins.h"
 #include "plugin/DecoderFactory.h"
 #include "plugin/FormatPluginRegistry.h"
 
@@ -49,8 +48,10 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("SwizuPlayer"));
     app.setOrganizationName(QStringLiteral("Swizu"));
 
-    FormatPluginRegistry::instance().registerBuiltin(swizuMidiFormatPlugin(), swizuMidiManifest());
-    FormatPluginRegistry::instance().registerBuiltin(swizuFfmpegFormatPlugin(), swizuFfmpegManifest());
+    /* 格式全部来自动态插件。探针必须从同一份 formatplugins/ 加载，
+       否则它测的不是播放器实际跑的那条链路。 */
+    FormatPluginRegistry::instance().scan(
+        QCoreApplication::applicationDirPath() + QStringLiteral("/formatplugins"));
 
     const QStringList args = app.arguments();
     if (args.size() < 2) {

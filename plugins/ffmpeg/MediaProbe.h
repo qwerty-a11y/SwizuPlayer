@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../audio/AudioTypes.h"
+#include "../AudioTypes.h"
 
 #include <QString>
 

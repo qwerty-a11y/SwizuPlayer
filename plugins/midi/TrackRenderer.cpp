@@ -1,18 +1,17 @@
 #include "TrackRenderer.h"
 
-#include "../../audio/AudioDecoder.h"
-#include "../../audio/AudioProcessor.h"
-#include "../DecoderFactory.h"
-
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QVector>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/error.h>
+#include <libavutil/opt.h>
+#include <libswresample/swresample.h>
 }
 
 namespace {
@@ -24,14 +23,32 @@ QString errText(int err)
     return QString::fromUtf8(buf);
 }
 
+/*! SwizuSampleFormat → FFmpeg 采样格式。插件与宿主之间只走 C ABI 的枚举，
+    不互相包含对方的头文件。 */
+AVSampleFormat toAv(SwizuSampleFormat f, bool planar)
+{
+    switch (f) {
+    case SWIZU_FMT_U8:  return planar ? AV_SAMPLE_FMT_U8P  : AV_SAMPLE_FMT_U8;
+    case SWIZU_FMT_S16: return planar ? AV_SAMPLE_FMT_S16P : AV_SAMPLE_FMT_S16;
+    case SWIZU_FMT_S32: return planar ? AV_SAMPLE_FMT_S32P : AV_SAMPLE_FMT_S32;
+    case SWIZU_FMT_F32: return planar ? AV_SAMPLE_FMT_FLTP : AV_SAMPLE_FMT_FLT;
+    case SWIZU_FMT_F64: return planar ? AV_SAMPLE_FMT_DBLP : AV_SAMPLE_FMT_DBL;
+    default:            return AV_SAMPLE_FMT_NONE;
+    }
+}
+
+int bytesOf(AVSampleFormat f)
+{
+    return av_get_bytes_per_sample(f);
+}
+
 /*! 挑一个刚好覆盖源精度的编码格式：源是 16 位就用 16 位，源有超过 16 位的
     部分才用 32 位容器。用比源更宽的容器只会白白放大文件，不会增加信息。
 
     FFmpeg 9 起编码器能力统一由 avcodec_get_supported_config() 查询，
-    不再挂在 AVCodec 结构体上。这里只接受交错（packed）格式，因为本工程的
-    PCM 供给单元输出的就是交错数据。 */
+    不再挂在 AVCodec 结构体上。这里只接受交错（packed）格式。 */
 bool pickEncodingFormat(const AVCodec *codec, int sourceBitDepth,
-                        AVSampleFormat *fmt, PcmFormat *pcm)
+                        AVSampleFormat *fmt, int *bytesPerSample)
 {
     const void *configs = nullptr;
     int count = 0;
@@ -51,17 +68,17 @@ bool pickEncodingFormat(const AVCodec *codec, int sourceBitDepth,
 
     if (hasS16 && sourceBitDepth <= 16) {
         *fmt = AV_SAMPLE_FMT_S16;
-        *pcm = PcmFormat::Int16;
+        *bytesPerSample = 2;
         return true;
     }
     if (hasS32) {
         *fmt = AV_SAMPLE_FMT_S32;
-        *pcm = PcmFormat::Int32;
+        *bytesPerSample = 4;
         return true;
     }
     if (hasS16) {
         *fmt = AV_SAMPLE_FMT_S16;
-        *pcm = PcmFormat::Int16;
+        *bytesPerSample = 2;
         return true;
     }
     return false;
@@ -83,13 +100,48 @@ bool rateSupported(const AVCodec *codec, int rate)
     return false;
 }
 
+/*! 接住宿主交出的解码句柄，析构时自动还回去。
+    句柄的生命周期归宿主，插件只管用完就还。 */
+class ForeignDecoder
+{
+public:
+    ForeignDecoder(const SwizuHost &host, void *handle)
+        : m_host(host)
+        , m_handle(handle)
+    {
+    }
+
+    ~ForeignDecoder()
+    {
+        if (m_handle && m_host.closeForeign)
+            m_host.closeForeign(m_host.ctx, m_handle);
+    }
+
+    ForeignDecoder(const ForeignDecoder &) = delete;
+    ForeignDecoder &operator=(const ForeignDecoder &) = delete;
+
+    bool read(SwizuFrame &out)
+    {
+        if (!m_handle || !m_host.readForeignFrame)
+            return false;
+        return m_host.readForeignFrame(m_host.ctx, m_handle, &out) == 1;
+    }
+
+    void *handle() const { return m_handle; }
+
+private:
+    const SwizuHost &m_host;
+    void *m_handle = nullptr;
+};
+
 } // namespace
 
-bool TrackRenderer::renderToFlac(const QString &sourcePath,
+bool TrackRenderer::renderToFlac(const SwizuHost &host,
+                                 const QString &sourcePath,
                                  const QString &destPath,
+                                 qint64 expectedDurationMs,
                                  const std::function<void(double)> &progress,
-                                 QString *error,
-                                 RenderedAudio *result)
+                                 QString *error)
 {
     auto fail = [error](const QString &msg) {
         if (error)
@@ -99,49 +151,69 @@ bool TrackRenderer::renderToFlac(const QString &sourcePath,
 
     if (destPath.isEmpty())
         return fail(QStringLiteral("未指定输出路径"));
+    if (!host.openForeign || !host.readForeignFrame || !host.closeForeign)
+        return fail(QStringLiteral("宿主没有提供解码能力"));
 
     QDir().mkpath(QFileInfo(destPath).absolutePath());
 
     /* 关闭缓存：本函数要读的是源文件本身，若读到上一次渲染的产物，
        写回同一路径就会把文件毁掉。 */
-    DecodeOptions options;
-    options.allowCache = false;
-    std::unique_ptr<AudioDecoder> decoder = DecoderFactory::create(sourcePath, options);
-    if (!decoder)
-        return fail(QStringLiteral("无法为该格式创建解码器"));
+    char openErr[512] = {0};
+    const QByteArray nativeSource = sourcePath.toUtf8();
+    void *raw = host.openForeign(host.ctx, nativeSource.constData(), SWIZU_OPEN_NO_CACHE,
+                                 openErr, int32_t(sizeof(openErr)));
+    if (!raw)
+        return fail(QString::fromUtf8(openErr[0] ? openErr : "无法打开源文件"));
 
-    QString openError;
-    if (!decoder->open(sourcePath, &openError))
-        return fail(openError.isEmpty() ? QStringLiteral("无法打开源文件") : openError);
+    ForeignDecoder decoder(host, raw);
 
     /* 以首帧为准：合成类格式的输出规格要到第一帧才真正确定 */
-    AudioFrame firstFrame;
-    if (!decoder->readFrame(firstFrame))
+    SwizuFrame first{};
+    if (!decoder.read(first))
         return fail(QStringLiteral("无法从源文件解码出音频帧"));
 
-    const int rate = firstFrame.sampleRate;
-    const int channels = firstFrame.channels;
+    const int rate = first.sampleRate;
+    const int channels = first.channels;
     if (rate <= 0 || channels <= 0)
         return fail(QStringLiteral("源文件没有可用的音频参数"));
 
-    const AVCodec *codec = avcodec_find_encoder(AV_CODEC_ID_FLAC);
-    if (!codec)
-        return fail(QStringLiteral("当前 FFmpeg 构建不含 FLAC 编码器"));
+    const AVChannelLayout *inLayoutPtr = nullptr;
+    AVChannelLayout inLayout;
+    av_channel_layout_default(&inLayout, channels);
+    inLayoutPtr = &inLayout;
 
-    if (!rateSupported(codec, rate))
+    const bool inPlanar = first.planeCount > 1;
+    const AVSampleFormat inFmt = toAv(SwizuSampleFormat(first.sampleFormat), inPlanar);
+    if (inFmt == AV_SAMPLE_FMT_NONE || bytesOf(inFmt) <= 0) {
+        av_channel_layout_uninit(&inLayout);
+        return fail(QStringLiteral("源文件采样格式无法识别"));
+    }
+
+    const int sourceDepth = bytesOf(inFmt) * 8;
+
+    const AVCodec *codec = avcodec_find_encoder(AV_CODEC_ID_FLAC);
+    if (!codec) {
+        av_channel_layout_uninit(&inLayout);
+        return fail(QStringLiteral("当前 FFmpeg 构建不含 FLAC 编码器"));
+    }
+
+    if (!rateSupported(codec, rate)) {
+        av_channel_layout_uninit(&inLayout);
         return fail(QStringLiteral("源采样率 %1 Hz 不被 FLAC 接受").arg(rate));
+    }
 
     AVSampleFormat encFormat = AV_SAMPLE_FMT_NONE;
-    PcmFormat pcmFormat = PcmFormat::Int16;
-    const int sourceDepth = decoder->sourceBitDepth() > 0
-                                ? decoder->sourceBitDepth()
-                                : (bytesPerSample(firstFrame.format) * 8);
-    if (!pickEncodingFormat(codec, sourceDepth, &encFormat, &pcmFormat))
+    int outSampleBytes = 0;
+    if (!pickEncodingFormat(codec, sourceDepth, &encFormat, &outSampleBytes)) {
+        av_channel_layout_uninit(&inLayout);
         return fail(QStringLiteral("FLAC 编码器没有可用的采样格式"));
+    }
 
     AVCodecContext *enc = avcodec_alloc_context3(codec);
-    if (!enc)
+    if (!enc) {
+        av_channel_layout_uninit(&inLayout);
         return fail(QStringLiteral("无法创建编码器上下文"));
+    }
 
     enc->sample_rate = rate;
     enc->sample_fmt = encFormat;
@@ -150,6 +222,7 @@ bool TrackRenderer::renderToFlac(const QString &sourcePath,
     int ret = avcodec_open2(enc, codec, nullptr);
     if (ret < 0) {
         avcodec_free_context(&enc);
+        av_channel_layout_uninit(&inLayout);
         return fail(QStringLiteral("FLAC 编码器初始化失败: %1").arg(errText(ret)));
     }
 
@@ -158,6 +231,7 @@ bool TrackRenderer::renderToFlac(const QString &sourcePath,
     ret = avformat_alloc_output_context2(&ofmt, nullptr, "flac", outPath.constData());
     if (ret < 0 || !ofmt) {
         avcodec_free_context(&enc);
+        av_channel_layout_uninit(&inLayout);
         return fail(QStringLiteral("无法创建输出容器: %1").arg(errText(ret)));
     }
 
@@ -165,6 +239,7 @@ bool TrackRenderer::renderToFlac(const QString &sourcePath,
     if (!stream) {
         avformat_free_context(ofmt);
         avcodec_free_context(&enc);
+        av_channel_layout_uninit(&inLayout);
         return fail(QStringLiteral("无法创建输出流"));
     }
     stream->time_base = AVRational{ 1, rate };
@@ -174,6 +249,7 @@ bool TrackRenderer::renderToFlac(const QString &sourcePath,
     if (ret < 0) {
         avformat_free_context(ofmt);
         avcodec_free_context(&enc);
+        av_channel_layout_uninit(&inLayout);
         return fail(QStringLiteral("无法写入目标文件: %1").arg(errText(ret)));
     }
 
@@ -182,29 +258,46 @@ bool TrackRenderer::renderToFlac(const QString &sourcePath,
         avio_closep(&ofmt->pb);
         avformat_free_context(ofmt);
         avcodec_free_context(&enc);
+        av_channel_layout_uninit(&inLayout);
         QFile::remove(destPath);
         return fail(QStringLiteral("写入容器头失败: %1").arg(errText(ret)));
     }
 
-    const int bytesPerFrame = channels * bytesPerPcmSample(pcmFormat);
+    /* 采样率与声道都不变，这里只做采样格式转换（S16 → S32 之类）。
+       用重采样器而不是手写转换，是因为平面/交错、位深换算的边界情况
+       它都已经处理干净。 */
+    SwrContext *swr = nullptr;
+    AVChannelLayout encLayout;
+    av_channel_layout_default(&encLayout, channels);
+    ret = swr_alloc_set_opts2(&swr, &encLayout, encFormat, rate,
+                              &inLayout, inFmt, rate, 0, nullptr);
+    av_channel_layout_uninit(&encLayout);
+    av_channel_layout_uninit(&inLayout);
+
+    if (ret < 0 || !swr || swr_init(swr) < 0) {
+        swr_free(&swr);
+        avio_closep(&ofmt->pb);
+        avformat_free_context(ofmt);
+        avcodec_free_context(&enc);
+        QFile::remove(destPath);
+        return fail(QStringLiteral("无法建立采样格式转换器"));
+    }
+
+    const int bytesPerFrame = channels * outSampleBytes;
     /* 编码器要求除最后一帧外每帧样本数必须正好等于 frame_size，
        所以不足一帧的尾部数据要跨块累积，不能就地送出。 */
     const int blockFrames = enc->frame_size > 0 ? enc->frame_size : 4096;
 
-    AudioProcessor processor;
-    bool processorReady = false;
-/*! 处理结果的复用缓冲。离线渲染不在回调线程上，这里省的是分配次数，
-    不是时序——但每帧一次分配在这种循环里同样没必要。 */
-QByteArray pcmScratch;
+    /* 进度分母。SwizuFrame 不带时长，而这条路走的是宿主解码、
+       拿不到源文件的时长，所以由调用方给出。为 0 时不报进度。 */
+    const qint64 expectedFrames = expectedDurationMs > 0 ? expectedDurationMs * rate / 1000 : 0;
+
+    QByteArray pcmScratch;
     bool ok = true;
     bool wrotePackets = false;
     QString failure;
     qint64 totalSamples = 0;
     QByteArray carry;
-
-    const qint64 expectedSamples = decoder->durationMs() > 0
-                                       ? decoder->durationMs() * rate / 1000
-                                       : 0;
 
     auto drainEncoder = [&]() {
         AVPacket *pkt = av_packet_alloc();
@@ -256,39 +349,42 @@ QByteArray pcmScratch;
         drainEncoder();
     };
 
-    AudioFrame frame = firstFrame;
+    SwizuFrame frame = first;
     while (ok) {
-        if (!processorReady) {
-            if (!processor.configure(frame, rate, channels, pcmFormat)) {
-                ok = false;
-                failure = QStringLiteral("无法建立重采样器");
-                break;
+        const int maxOut = static_cast<int>(av_rescale_rnd(
+            swr_get_delay(swr, rate) + frame.samples, rate, rate, AV_ROUND_UP));
+        if (maxOut > 0) {
+            pcmScratch.resize(qsizetype(maxOut) * bytesPerFrame);
+
+            const uint8_t *inData[SWIZU_MAX_PLANES] = {nullptr};
+            for (int i = 0; i < frame.planeCount && i < SWIZU_MAX_PLANES; ++i)
+                inData[i] = frame.planes[i];
+            uint8_t *outData[1] = {reinterpret_cast<uint8_t *>(pcmScratch.data())};
+
+            const int converted = swr_convert(swr, outData, maxOut, inData, frame.samples);
+            if (converted > 0) {
+                const qsizetype bytes = qsizetype(converted) * bytesPerFrame;
+                carry.append(pcmScratch.constData(), bytes);
+
+                const qsizetype blockBytes = qsizetype(blockFrames) * bytesPerFrame;
+                qsizetype offset = 0;
+                while (ok && carry.size() - offset >= blockBytes) {
+                    encodeBlock(carry.constData() + offset, blockFrames);
+                    offset += blockBytes;
+                }
+                if (offset > 0)
+                    carry.remove(0, offset);
+
+                if (progress && expectedFrames > 0)
+                    progress(qBound(0.0, double(totalSamples) / double(expectedFrames), 1.0));
             }
-            processorReady = true;
         }
 
-        /* 这里是离线渲染，不在回调线程上，用一块复用缓冲就够了 */
-        processor.process(frame, pcmScratch);
-        if (pcmScratch.isEmpty())
-            continue;
-
-        carry.append(pcmScratch);
-
-        const qsizetype blockBytes = qsizetype(blockFrames) * bytesPerFrame;
-        qsizetype offset = 0;
-        while (ok && carry.size() - offset >= blockBytes) {
-            encodeBlock(carry.constData() + offset, blockFrames);
-            offset += blockBytes;
-        }
-        if (offset > 0)
-            carry.remove(0, offset);
-
-        if (progress && expectedSamples > 0)
-            progress(qBound(0.0, double(totalSamples) / double(expectedSamples), 1.0));
-
-        if (!decoder->readFrame(frame))
+        if (!decoder.read(frame))
             break;
     }
+
+    swr_free(&swr);
 
     /* 尾部不足一帧的样本作为最后一帧送出，这是编码器唯一接受的短帧 */
     if (ok && !carry.isEmpty()) {
@@ -321,11 +417,5 @@ QByteArray pcmScratch;
     if (progress)
         progress(1.0);
 
-    if (result) {
-        result->sampleRate = rate;
-        result->channels = channels;
-        /* FLAC 用 32 位容器承载 24 位整数，报有效位深而不是容器宽度 */
-        result->bitDepth = encFormat == AV_SAMPLE_FMT_S32 ? 24 : 16;
-    }
     return true;
 }

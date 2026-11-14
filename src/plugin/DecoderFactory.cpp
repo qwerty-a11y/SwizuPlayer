@@ -1,31 +1,15 @@
 #include "DecoderFactory.h"
 #include "FormatPluginRegistry.h"
 #include "PluginDecoder.h"
-#include "BuiltinFormatPlugins.h"
 
 #include <QDebug>
 
-namespace {
-
-/*! 内置格式与外部插件登记在同一张表里，这里只保证它们被登记过一次 */
-void ensureBuiltinFormats()
-{
-    static const bool once = [] {
-        auto &registry = FormatPluginRegistry::instance();
-        registry.registerBuiltin(swizuMidiFormatPlugin(), swizuMidiManifest());
-        registry.registerBuiltin(swizuFfmpegFormatPlugin(), swizuFfmpegManifest());
-        return true;
-    }();
-    Q_UNUSED(once)
-}
-
-} // namespace
+/* 所有格式都是动态插件，注册表在启动时扫描 formatplugins/ 建表。
+   这里不再有「内置格式」这条特例：路由只有一条路。 */
 
 std::unique_ptr<AudioDecoder> DecoderFactory::create(const QString &filePath,
                                                      const DecodeOptions &options)
 {
-    ensureBuiltinFormats();
-
     /* 文件头只是候选依据：真正能不能解，得打开才知道。按优先级逐个试，
        第一个打开成功的胜出——文件标记不在开头的格式就是靠这一步兜住的。 */
     const QVector<const SwizuFormatPlugin *> candidates =
@@ -49,8 +33,6 @@ std::unique_ptr<AudioDecoder> DecoderFactory::create(const QString &filePath,
 
 bool DecoderFactory::readMetadata(const QString &filePath, AudioMetadata &out)
 {
-    ensureBuiltinFormats();
-
     const QVector<const SwizuFormatPlugin *> candidates =
         FormatPluginRegistry::instance().candidatesFor(filePath);
 

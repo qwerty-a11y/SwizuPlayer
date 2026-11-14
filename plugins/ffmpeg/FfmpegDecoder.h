@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../audio/AudioDecoder.h"
+#include "../AudioDecoder.h"
 
 /*! FFmpeg 后端实现 */
 class FfmpegDecoder : public AudioDecoder

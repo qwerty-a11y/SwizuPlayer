@@ -3,8 +3,7 @@
    它与外部 DLL 插件实现的是同一张 SwizuFormatPlugin 表，走完全相同的路由，
    宿主并不区分「内置」与「外来」。 */
 
-#include "../BuiltinFormatPlugins.h"
-#include "SwizuFormatPlugin.h"
+#include "../SwizuFormatPlugin.h"
 #include "FfmpegDecoder.h"
 #include "MediaProbe.h"
 
@@ -168,19 +167,8 @@ const SwizuFormatPlugin kFfmpegPlugin = {
 
 } // namespace
 
-/*! 内置格式的登记入口。与外部插件导出的 swizu_plugin_entry 语义相同，
-    只是由宿主在启动时直接调用。 */
-const SwizuFormatPlugin *swizuFfmpegFormatPlugin()
+/*! 插件入口。 */
+extern "C" SWIZU_EXPORT SwizuFormatPlugin *SWIZU_CALL swizu_plugin_entry(void)
 {
-    return &kFfmpegPlugin;
-}
-
-PluginManifest swizuFfmpegManifest()
-{
-    PluginManifest m;
-    m.id = QStringLiteral("ffmpeg");
-    m.name = QStringLiteral("通用格式");
-    m.mainLibrary = QStringLiteral("<builtin>");
-    /* 兜底格式认识的东西太多，不逐个声明文件头，靠 probe 与 isFallback 收尾 */
-    return m;
+    return const_cast<SwizuFormatPlugin *>(&kFfmpegPlugin);
 }

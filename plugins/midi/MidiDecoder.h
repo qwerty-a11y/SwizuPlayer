@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../audio/AudioDecoder.h"
+#include "../AudioDecoder.h"
 
 #include <QString>
 #include <memory>

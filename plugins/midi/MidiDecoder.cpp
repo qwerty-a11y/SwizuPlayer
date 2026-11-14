@@ -4,7 +4,7 @@
 #include <QFile>
 #include <QDebug>
 
-#include "../../../third_party/tinysoundfont/tml.h"
+#include "../../third_party/tinysoundfont/tml.h"
 #include <fluidsynth.h>
 
 namespace {

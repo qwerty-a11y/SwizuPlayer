@@ -10,8 +10,7 @@
    读缓存产物需要一个 FLAC 解码器，但那不是本插件该认识的东西：
    通过宿主的 openForeign 借用路由即可，本插件不加载任何外部库。 */
 
-#include "../BuiltinFormatPlugins.h"
-#include "SwizuFormatPlugin.h"
+#include "../SwizuFormatPlugin.h"
 #include "MidiDecoder.h"
 #include "SoundFontLibrary.h"
 #include "TrackRenderer.h"
@@ -21,9 +20,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QRunnable>
 #include <QString>
-#include <QThreadPool>
+#include <QThread>
 
 #include <cstring>
 
@@ -63,39 +61,29 @@ QString cachePathFor(const QString &sourcePath, const SwizuHost *host)
                               + QStringLiteral(".flac"));
 }
 
-/*! 离线渲染任务。合成与编码都在后台线程完成，完成后通知宿主刷新界面。 */
-class CacheRenderJob : public QRunnable
+/*! 离线渲染任务。
+
+    自己起一条线程，不借宿主的全局线程池：那是宿主的资源，插件的后台工作
+    不该去跟宿主抢。一次渲染一条线程，跑完就退。 */
+void renderCacheInBackground(SwizuHost host, QString source, QString dest, qint64 durationMs)
 {
-public:
-    CacheRenderJob(QString source, QString dest, SwizuHost host)
-        : m_source(std::move(source))
-        , m_dest(std::move(dest))
-        , m_host(host)
-    {
-        setAutoDelete(true);
-    }
-
-    void run() override
-    {
+    QThread *thread = QThread::create([host, source, dest, durationMs]() {
         QString error;
-        const bool ok = TrackRenderer::renderToFlac(m_source, m_dest, {}, &error);
+        const bool ok = TrackRenderer::renderToFlac(host, source, dest, durationMs, {}, &error);
         if (!ok)
-            QFile::remove(m_dest);
+            QFile::remove(dest);
 
-        if (m_host.log) {
+        if (host.log) {
             const QByteArray msg = ok ? QByteArrayLiteral("MIDI 缓存已生成")
                                       : QStringLiteral("MIDI 缓存生成失败: %1").arg(error).toUtf8();
-            m_host.log(m_host.ctx, ok ? 0 : 2, msg.constData());
+            host.log(host.ctx, ok ? 0 : 2, msg.constData());
         }
-        if (m_host.notifyChanged)
-            m_host.notifyChanged(m_host.ctx);
-    }
-
-private:
-    QString m_source;
-    QString m_dest;
-    SwizuHost m_host;
-};
+        if (host.notifyChanged)
+            host.notifyChanged(host.ctx);
+    });
+    QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
+}
 
 /* ---- 解码器句柄：要么自己合成，要么借用宿主打开的文件 ---- */
 
@@ -324,7 +312,14 @@ int SWIZU_CALL runActionImpl(const char *actionId, const char *pathUtf8, SwizuHo
     if (std::strcmp(actionId, kActionRender) == 0) {
         if (QFileInfo::exists(cache))
             return 1;
-        QThreadPool::globalInstance()->start(new CacheRenderJob(source, cache, *host));
+        /* 渲染用的是同一个文件，时长先问一次自己的 probe，
+           免得在渲染线程里再解析一遍只是为了算进度。 */
+        qint64 durationMs = 0;
+        SwizuMediaInfo info{};
+        if (probeImpl(pathUtf8, &info) == 1)
+            durationMs = info.durationMs;
+
+        renderCacheInBackground(*host, source, cache, durationMs);
         return 1;
     }
     if (std::strcmp(actionId, kActionDrop) == 0)
@@ -393,23 +388,8 @@ void SWIZU_CALL onSettingChangedImpl(const char *key, SwizuHost *host)
 
 } // namespace
 
-const SwizuFormatPlugin *swizuMidiFormatPlugin()
+/*! 插件入口。宿主只认这一个符号，其余一概不知道。 */
+extern "C" SWIZU_EXPORT SwizuFormatPlugin *SWIZU_CALL swizu_plugin_entry(void)
 {
-    return &kMidiPlugin;
-}
-
-PluginManifest swizuMidiManifest()
-{
-    PluginManifest m;
-    m.id = QStringLiteral("midi");
-    m.name = QStringLiteral("MIDI");
-    m.mainLibrary = QStringLiteral("<builtin>");
-    m.extensions = { QStringLiteral("mid"), QStringLiteral("midi"),
-                     QStringLiteral("rmi"), QStringLiteral("kar") };
-    /* 一个文件头对应一个格式 id。RIFF 只是粗筛，真正的判定仍由 probe 完成。 */
-    m.headers = {
-        HeaderSignature{ QStringLiteral("smf"), QByteArrayLiteral("MThd"), 0 },
-        HeaderSignature{ QStringLiteral("rmid"), QByteArrayLiteral("RIFF"), 0 },
-    };
-    return m;
+    return const_cast<SwizuFormatPlugin *>(&kMidiPlugin);
 }

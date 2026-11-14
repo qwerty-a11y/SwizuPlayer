@@ -150,6 +150,11 @@ PluginService::PluginService(LibraryDatabase *db, QObject *parent)
     m_host.readForeignFrame = psHostReadForeignFrame;
     m_host.seekForeign = psHostSeekForeign;
     m_host.closeForeign = psHostCloseForeign;
+
+    /* 把这个服务的能力表交给注册表当原型。此后无论插件是在 init、
+       动作回调还是设置回调里拿到 host，看到的都是同一张完整表——
+       能力不该因为插件从哪个入口进来而时有时无。 */
+    FormatPluginRegistry::instance().setHostTemplate(&m_host);
 }
 
 PluginService::~PluginService() = default;

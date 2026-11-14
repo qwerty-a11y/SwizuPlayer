@@ -1,0 +1,14 @@
+{
+  "id": "midi",
+  "name": "MIDI",
+  "version": "1.0",
+  "mainLibrary": "swizu_format_midi",
+  "extensions": ["mid", "midi", "rmi", "kar"],
+  "headers": [
+    { "format": "smf",  "magic": "4D546864", "offset": 0 },
+    { "format": "rmid", "magic": "52494646", "offset": 0 }
+  ],
+  "anyHeader": false,
+  "depends": ["ffmpeg"],
+  "enabled": true
+}

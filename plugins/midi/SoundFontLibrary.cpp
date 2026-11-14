@@ -78,45 +78,62 @@ SoundFontLibrary &SoundFontLibrary::instance()
 
 void SoundFontLibrary::setHost(const SwizuHost *host)
 {
-    m_host = host;
+    {
+        QMutexLocker lock(&m_lock);
+        m_host = host;
+    }
     /* 宿主换了，之前按旧配置建的实例全部作废 */
     invalidateSettings();
 }
 
 QString SoundFontLibrary::soundFontOverride() const
 {
-    if (!m_host || !m_host->getString)
+    const SwizuHost *host = m_host.load();
+    if (!host || !host->getString)
         return {};
     char buf[1024] = {0};
-    m_host->getString(m_host->ctx, "soundFont", buf, int32_t(sizeof(buf)), "");
+    host->getString(host->ctx, "soundFont", buf, int32_t(sizeof(buf)), "");
     return QString::fromUtf8(buf);
 }
 
 int SoundFontLibrary::outputSampleRate() const
 {
-    return qBound(8000, readSynthConfig(m_host).sampleRate, 192000);
+    return qBound(8000, readSynthConfig(m_host.load()).sampleRate, 192000);
 }
 
 int SoundFontLibrary::preRenderBufferMs() const
 {
-    if (!m_host || !m_host->getInt)
+    const SwizuHost *host = m_host.load();
+    if (!host || !host->getInt)
         return 200;
-    return qBound(50, m_host->getInt(m_host->ctx, "bufferMs", 200), 4000);
+    return qBound(50, host->getInt(host->ctx, "bufferMs", 200), 4000);
 }
 
 int SoundFontLibrary::tailSilenceMs() const
 {
-    if (!m_host || !m_host->getInt)
+    const SwizuHost *host = m_host.load();
+    if (!host || !host->getInt)
         return 1200;
-    return qBound(0, m_host->getInt(m_host->ctx, "tailSilenceMs", 1200), 10000);
+    return qBound(0, host->getInt(host->ctx, "tailSilenceMs", 1200), 10000);
 }
 
-SoundFontLibrary::~SoundFontLibrary()
+SoundFontLibrary::Generation::~Generation()
 {
-    clearPool();
-    dropSettings();
-    delete m_lock;
+    /* 先销毁合成器再销毁 settings。
+       顺序反过来，合成器析构期间一旦回头读参数就是 use-after-free。 */
+    for (fluid_synth_t *s : pool) {
+        if (s)
+            delete_fluid_synth(s);
+    }
+    pool.clear();
+
+    if (settings) {
+        delete_fluid_settings(settings);
+        settings = nullptr;
+    }
 }
+
+SoundFontLibrary::~SoundFontLibrary() = default;
 
 QStringList SoundFontLibrary::candidates() const
 {
@@ -159,6 +176,8 @@ QString SoundFontLibrary::resolve() const
 
 QString SoundFontLibrary::activePath() const
 {
+    QMutexLocker lock(&m_lock);
+
     if (!m_masterPath.isEmpty())
         return m_masterPath;
     if (m_resolved.isEmpty())
@@ -168,11 +187,14 @@ QString SoundFontLibrary::activePath() const
 
 void SoundFontLibrary::rescan()
 {
+    QMutexLocker lock(&m_lock);
     m_resolved.clear();
 }
 
 bool SoundFontLibrary::setActivePath(const QString &path)
 {
+    QMutexLocker lock(&m_lock);
+
     /* 持久化由宿主负责，插件只管自己的内存状态 */
     m_resolved.clear();
     m_masterPath = path;
@@ -185,46 +207,34 @@ bool SoundFontLibrary::isAvailable()
     return !activePath().isEmpty();
 }
 
-void SoundFontLibrary::dropSettings()
+QString SoundFontLibrary::lastError() const
 {
-    if (m_settings) {
-        delete_fluid_settings(m_settings);
-        m_settings = nullptr;
-    }
-    m_settingsSignature.clear();
-}
-
-void SoundFontLibrary::clearPool()
-{
-    for (fluid_synth_t *s : m_pool) {
-        if (s)
-            delete_fluid_synth(s);
-    }
-    m_pool.clear();
+    QMutexLocker lock(&m_lock);
+    return m_lastError;
 }
 
 void SoundFontLibrary::invalidateSettings()
 {
-    if (m_lock) {
-        QMutexLocker lock(m_lock);
-        clearPool();
-        dropSettings();
-        return;
-    }
-    /* 尚未创建锁，说明还没有任何实例，直接清即可 */
-    clearPool();
-    dropSettings();
+    QMutexLocker lock(&m_lock);
+
+    /* 只把当前这一代从「活跃」位置上摘掉。
+       仍被借用中的实例持有旧一代的引用，旧一代会在最后一个引用消失时
+       自行销毁——不会让正在发声的合成器忽然失去它的 settings。
+
+       摘掉的同时顺带丢掉池里的空闲实例：它们的配置已经过期了。 */
+    m_active.reset();
 }
 
 bool SoundFontLibrary::ensureSettings(QString *error)
 {
-    const SynthConfig mc = readSynthConfig(m_host);
+    /* 调用方已持锁。返回时 m_active 一定是可用的一代。 */
+    const SynthConfig mc = readSynthConfig(m_host.load());
     const QString wanted = signatureOf(mc);
 
-    if (m_settings && m_settingsSignature == wanted)
+    if (m_active && m_active->signature == wanted)
         return true;
 
-    dropSettings();
+    auto gen = std::make_shared<Generation>();
 
     fluid_settings_t *s = new_fluid_settings();
     if (!s) {
@@ -249,18 +259,21 @@ bool SoundFontLibrary::ensureSettings(QString *error)
     /* 每个实例只被一个线程驱动，去掉内部的互斥开销 */
     fluid_settings_setint(s, "synth.threadsafe-api", 0);
 
-    m_settings = s;
-    m_settingsSignature = wanted;
+    gen->settings = s;
+    gen->signature = wanted;
+    m_active = std::move(gen);
     return true;
 }
 
 fluid_synth_t *SoundFontLibrary::acquire(QString *error)
 {
-    if (!m_lock)
-        m_lock = new QMutex();
-    QMutexLocker lock(m_lock);
+    QMutexLocker lock(&m_lock);
 
-    const QString path = activePath();
+    /* activePath() 自己会拿锁，这里已经持锁，直接读成员 */
+    if (m_masterPath.isEmpty() && m_resolved.isEmpty())
+        m_resolved = resolve();
+    const QString path = m_masterPath.isEmpty() ? m_resolved : m_masterPath;
+
     if (path.isEmpty()) {
         m_lastError = QStringLiteral("未找到 SoundFont 音色库");
         if (error)
@@ -268,9 +281,12 @@ fluid_synth_t *SoundFontLibrary::acquire(QString *error)
         return nullptr;
     }
 
+    if (!ensureSettings(error))
+        return nullptr;
+
     /* 池里有就直接复用：音色库已经加载在里面了，不必再解析一遍 */
-    while (!m_pool.isEmpty()) {
-        fluid_synth_t *reused = m_pool.takeLast();
+    while (!m_active->pool.isEmpty()) {
+        fluid_synth_t *reused = m_active->pool.takeLast();
         if (!reused)
             continue;
 
@@ -278,14 +294,13 @@ fluid_synth_t *SoundFontLibrary::acquire(QString *error)
         fluid_synth_all_notes_off(reused, -1);
         fluid_synth_all_sounds_off(reused, -1);
         fluid_synth_system_reset(reused);
-        qInfo().noquote() << "[midi] 复用已加载的合成器实例，池剩余" << m_pool.size();
+        /* 记下它属于哪一代：归还之前这一代不会被销毁 */
+        m_borrowed.insert(reused, m_active);
+        qInfo().noquote() << "[midi] 复用已加载的合成器实例，池剩余" << m_active->pool.size();
         return reused;
     }
 
-    if (!ensureSettings(error))
-        return nullptr;
-
-    fluid_synth_t *synth = new_fluid_synth(m_settings);
+    fluid_synth_t *synth = new_fluid_synth(m_active->settings);
     if (!synth) {
         m_lastError = QStringLiteral("无法创建合成器实例");
         if (error)
@@ -308,6 +323,7 @@ fluid_synth_t *SoundFontLibrary::acquire(QString *error)
 
     m_masterPath = path;
     m_lastError.clear();
+    m_borrowed.insert(synth, m_active);
 
     qInfo().noquote() << "[midi] 新建合成器实例，解析音色库耗时" << timer.elapsed() << "ms";
     return synth;
@@ -318,11 +334,21 @@ void SoundFontLibrary::release(fluid_synth_t *synth)
     if (!synth)
         return;
 
-    QMutexLocker lock(m_lock);
+    QMutexLocker lock(&m_lock);
 
-    /* 归还而不是销毁：销毁意味着下次要重新解析几十 MB 的音色库 */
-    if (m_pool.size() < kMaxPooled)
-        m_pool.append(synth);
+    /* 借出时记下的那一代，归还时才能取回。
+       不认识的指针（不该出现）只能就地销毁，否则就是泄漏。 */
+    std::shared_ptr<Generation> home = m_borrowed.take(synth);
+    if (!home) {
+        qWarning() << "[midi] 归还了一个不认识的合成器实例，已直接销毁";
+        delete_fluid_synth(synth);
+        return;
+    }
+
+    /* 归还而不是销毁：销毁意味着下次要重新解析几十 MB 的音色库。
+       只回收到同一代里——跨代的实例配置不同，混用等于用错采样率。 */
+    if (home == m_active && home->pool.size() < kMaxPooled)
+        home->pool.append(synth);
     else
         delete_fluid_synth(synth);
 }

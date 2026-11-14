@@ -53,19 +53,8 @@ set(SWIZU_AUDIO_CORE
     src/plugin/PluginDecoder.h
     src/plugin/DecoderFactory.cpp
     src/plugin/DecoderFactory.h
-    src/plugin/BuiltinFormatPlugins.h
     src/plugin/PluginManifest.cpp
     src/plugin/PluginManifest.h
-    src/plugin/ffmpeg/MediaProbe.cpp
-    src/plugin/ffmpeg/MediaProbe.h
-    src/plugin/ffmpeg/FfmpegDecoder.cpp
-    src/plugin/ffmpeg/FfmpegFormatPlugin.cpp
-    src/plugin/midi/MidiDecoder.cpp
-    src/plugin/midi/MidiLoaderImpl.cpp
-    src/plugin/midi/MidiFormatPlugin.cpp
-    src/plugin/midi/SoundFontLibrary.cpp
-    src/plugin/midi/TrackRenderer.cpp
-    src/plugin/midi/TrackRenderer.h
     src/core/EngineConfig.cpp
     src/core/EngineConfig.h
 )
@@ -122,8 +111,94 @@ target_link_libraries(appSwizuPlayer PRIVATE
     "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
 )
 
+# ---------------------------------------------------------------- 格式插件
+# 每个插件是独立动态库，放在 formatplugins/<id>/ 下由宿主运行时加载。
+# 它们不链接宿主任何代码，只认识 plugins/SwizuFormatPlugin.h 那张 C ABI 表。
+#
+# 这样做的直接后果：插件的堆、全局变量、静态对象、线程都是它自己的。
+# 插件内部出了问题不会牵连宿主，插件用了什么库宿主也不必知道。
+
+set(SWIZU_PLUGIN_OUTPUT_DIR "${CMAKE_BINARY_DIR}/formatplugins")
+
+function(swizu_add_format_plugin target_name plugin_id)
+    cmake_parse_arguments(ARG "" "" "SOURCES;LIBS;INCLUDES;LINK_DIRS" ${ARGN})
+
+    add_library(${target_name} SHARED ${ARG_SOURCES})
+
+    target_include_directories(${target_name} PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/plugins"
+        ${ARG_INCLUDES})
+
+    target_link_libraries(${target_name} PRIVATE Qt6::Core ${ARG_LIBS})
+
+    if(ARG_LINK_DIRS)
+        target_link_directories(${target_name} PRIVATE ${ARG_LINK_DIRS})
+    endif()
+
+    target_compile_definitions(${target_name} PRIVATE SWIZU_PLUGIN_BUILD)
+
+    if(WIN32)
+        target_link_libraries(${target_name} PRIVATE ole32 uuid)
+    endif()
+
+    # 产物落在 <构建目录>/formatplugins/<id>/，与清单和私有依赖同目录
+    set_target_properties(${target_name} PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "swizu_format_${plugin_id}"
+        LIBRARY_OUTPUT_DIRECTORY "${SWIZU_PLUGIN_OUTPUT_DIR}/${plugin_id}"
+        RUNTIME_OUTPUT_DIRECTORY "${SWIZU_PLUGIN_OUTPUT_DIR}/${plugin_id}")
+
+    # 清单随产物一起部署，宿主靠它建立路由表，不必加载任何库
+    add_custom_command(TARGET ${target_name} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${CMAKE_CURRENT_SOURCE_DIR}/plugins/${plugin_id}/plugin.json"
+                "$<TARGET_FILE_DIR:${target_name}>/plugin.json"
+        COMMENT "部署插件清单 ${plugin_id}"
+        VERBATIM)
+endfunction()
+
+# ---- ffmpeg：通用容器与编码。排路由链最后，靠 probe 收尾 ----
+swizu_add_format_plugin(swizuFormatFfmpeg ffmpeg
+    SOURCES
+        plugins/ffmpeg/FfmpegFormatPlugin.cpp
+        plugins/ffmpeg/FfmpegDecoder.cpp
+        plugins/ffmpeg/FfmpegDecoder.h
+        plugins/ffmpeg/MediaProbe.cpp
+        plugins/ffmpeg/MediaProbe.h
+        plugins/AudioDecoder.h
+        plugins/AudioTypes.h
+        plugins/SwizuFormatPlugin.h
+    LIBS avformat avcodec avutil swresample
+    INCLUDES "${FFMPEG_ROOT}/include"
+    LINK_DIRS "${FFMPEG_ROOT}/lib")
+
+# ---- midi：靠 SoundFont 合成，并借宿主的解码能力读自己的缓存产物 ----
+swizu_add_format_plugin(swizuFormatMidi midi
+    SOURCES
+        plugins/midi/MidiFormatPlugin.cpp
+        plugins/midi/MidiDecoder.cpp
+        plugins/midi/MidiDecoder.h
+        plugins/midi/MidiLoaderImpl.cpp
+        plugins/midi/SoundFontLibrary.cpp
+        plugins/midi/SoundFontLibrary.h
+        plugins/midi/TrackRenderer.cpp
+        plugins/midi/TrackRenderer.h
+        plugins/AudioDecoder.h
+        plugins/AudioTypes.h
+        plugins/SwizuFormatPlugin.h
+    LIBS avformat avcodec avutil swresample
+    INCLUDES
+        "${FFMPEG_ROOT}/include"
+        "${FLUIDSYNTH_ROOT}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tinysoundfont"
+    LINK_DIRS "${FFMPEG_ROOT}/lib")
+
+# FluidSynth 按 DLL 导出表直接链接
+target_link_libraries(swizuFormatMidi PRIVATE
+    "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll")
+
 # 单头文件第三方库按 C 语义书写，实现单元不参与本工程的告警口径
-set_source_files_properties(src/plugin/midi/MidiLoaderImpl.cpp
+set_source_files_properties(plugins/midi/MidiLoaderImpl.cpp
     PROPERTIES COMPILE_OPTIONS "-w")
 
 if(WIN32)

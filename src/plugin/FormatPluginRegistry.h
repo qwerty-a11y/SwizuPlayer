@@ -8,6 +8,9 @@
 #include <QStringList>
 #include <QVector>
 
+#include <memory>
+#include <vector>
+
 /*! 一条上下文操作，从插件的 SwizuActionInfo 转换而来 */
 struct TrackAction {
     QString id;
@@ -16,7 +19,14 @@ struct TrackAction {
     bool danger = false;
 };
 
-struct PluginContext;
+/*! 插件的配置上下文。插件只看得到不透明指针，宿主靠它知道
+    「是哪个插件在问」——宿主提供给插件的那张能力表里的 ctx 就是它。
+
+    定义放在头文件里，是因为注册表按值持有一组 unique_ptr：
+    所有权写在类型里，销毁时机由容器决定，不需要谁记得手动 delete。 */
+struct PluginContext {
+    QString pluginId;
+};
 
 /*! 一条设置项：声明 + 当前值 */
 struct PluginSetting {
@@ -52,7 +62,6 @@ public:
     static FormatPluginRegistry &instance();
 
     /*! 登记内置格式。它与动态插件走同一套清单与路由，只是不经动态加载。 */
-    void registerBuiltin(const SwizuFormatPlugin *iface, const PluginManifest &manifest);
 
     /*! 扫描插件根目录。只下一层：每个子目录是一个插件。 */
     void scan(const QString &directory);
@@ -89,6 +98,13 @@ public:
     /*! 写入一项设置并通知插件重建内部状态 */
     void setSetting(const QString &pluginId, const QString &key, const QVariant &value);
 
+    /*! 宿主能力表的原型。注册表在调用插件的 init 时，用它的副本补上
+        登记表里没有的项（数据目录、借解码能力等），只替换 ctx 与配置回调。
+
+        插件无论在 init / runAction / settingChanged 哪个回调里拿到 host，
+        看到的都必须是同一张完整能力表——能力不该因为从哪个入口进来而变。 */
+    void setHostTemplate(const SwizuHost *host);
+
 signals:
     void pluginsChanged();
 
@@ -101,10 +117,17 @@ private:
     void reportHeaderConflicts(const PluginManifest &manifest);
 
     PluginContext *contextFor(const QString &pluginId);
+    /*! 按插件 id 组一份完整能力表：原型的能力 + 该插件专属的 ctx 与配置回调 */
+    SwizuHost hostFor(const QString &pluginId) const;
     void dropDynamicEntries();
 
     QVector<FormatEntry> m_entries;
-    QVector<PluginContext *> m_contexts;
+    /*! 每个插件一份配置上下文，所有权在这里。
+        用 std::vector 而不是 QVector：后者要求元素可拷贝，unique_ptr 不行。 */
+    std::vector<std::unique_ptr<PluginContext>> m_contexts;
     QStringList m_problems;
-    bool m_builtinsSeeded = false;
+
+    /*! 宿主提供的能力原型（数据目录、借解码能力等），不含 ctx 与配置回调 */
+    SwizuHost m_hostTemplate{};
+    bool m_hasHostTemplate = false;
 };

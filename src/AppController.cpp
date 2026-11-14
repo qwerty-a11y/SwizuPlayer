@@ -1,6 +1,5 @@
 #include "AppController.h"
 
-#include "plugin/BuiltinFormatPlugins.h"
 #include "plugin/FormatPluginRegistry.h"
 
 #include <QCoreApplication>
@@ -83,12 +82,9 @@ void AppController::initialize()
     if (!m_db.open(dbPath, &error))
         qWarning() << "[db] 打开失败:" << error;
 
-    /* 内置格式与外部插件登记在同一张表里，此后路由完全一致 */
-    FormatPluginRegistry::instance().registerBuiltin(swizuMidiFormatPlugin(), swizuMidiManifest());
-    FormatPluginRegistry::instance().registerBuiltin(swizuFfmpegFormatPlugin(), swizuFfmpegManifest());
-
     /* 扫描格式插件目录（可执行文件同级 formatplugins/）。
-       依赖在清单里声明，注册表按依赖排出加载顺序；有问题会在这里被告知。 */
+       依赖在清单里声明，注册表按依赖排出加载顺序；有问题会在这里被告知。
+       没有任何内置格式——没扫到插件就等于没有任何格式可用。 */
     const QString pluginDir = QCoreApplication::applicationDirPath() + QStringLiteral("/formatplugins");
     FormatPluginRegistry::instance().scan(pluginDir);
     for (const QString &problem : FormatPluginRegistry::instance().problems())
