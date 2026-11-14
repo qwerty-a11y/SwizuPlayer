@@ -187,6 +187,21 @@ Item {
                     queuePanel.opened = false;
                     queueExitTimer.restart();
                 }
+                /* 队列整批收藏：面板只管发出请求，挑歌单是外层的活 */
+                onCollectRequested: {
+                    queuePanel.fading = true;
+                    queuePanel.opened = false;
+                    queueExitTimer.restart();
+                    if (Playback.queueCount > 0)
+                        playlistPicker.open(Playback.queueTrackIds());
+                }
+                /* 均衡是全局设置，和从其它页打开的完全是同一个对话框 */
+                onLoudnessRequested: {
+                    queuePanel.fading = true;
+                    queuePanel.opened = false;
+                    queueExitTimer.restart();
+                    loudnessDialog.open();
+                }
             }
         }
     }

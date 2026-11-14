@@ -63,6 +63,12 @@ public:
     /*! 插到当前曲目之后立即播放 */
     Q_INVOKABLE void enqueueNext(qint64 trackId);
 
+    /*! 队列里全部曲目的 id，按当前顺序。
+
+        界面要「把整个队列收藏起来」时用它，不必在 QML 里逐行问模型——
+        那既慢又容易和队列变动错位。 */
+    Q_INVOKABLE QVariantList queueTrackIds() const;
+
     /*! 曲目在库中被删除后，把它们从队列里摘掉并纠正索引 */
     void dropTracks(const QSet<qint64> &deletedIds);
 

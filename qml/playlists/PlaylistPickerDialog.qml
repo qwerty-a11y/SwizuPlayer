@@ -75,7 +75,6 @@ Item {
                 spacing: 2
                 model: Playlists.all
                 boundsBehavior: Flickable.StopAtBounds
-                visible: Playlists.all.count > 0
 
                 delegate: Rectangle {
                     width: list.width
@@ -127,11 +126,54 @@ Item {
                 }
             }
 
-            Txt {
-                text: "还没有歌单"
-                visible: Playlists.all.count === 0
-                font.pixelSize: Constants.fsSmall
-                color: Constants.inkFaint
+            /* 新建歌单：建完直接把待加入的曲目放进去。
+               没有这一项时，第一次用的人必须先退出去建歌单再回来。 */
+            Rectangle {
+                width: parent.width
+                height: 44
+                radius: Constants.radiusS
+                color: newHover.hovered ? Constants.surfaceHover : "transparent"
+
+                Row {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    spacing: 10
+
+                    Rectangle {
+                        width: 40
+                        height: 40
+                        radius: Constants.radiusS
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: newHover.hovered ? Constants.accentSoft : Constants.surfaceHigh
+
+                        IconGlyph {
+                            anchors.centerIn: parent
+                            name: "add"
+                            size: 16
+                            color: newHover.hovered ? Constants.accent : Constants.inkMuted
+                        }
+                    }
+
+                    Txt {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "新建歌单"
+                        font.pixelSize: Constants.fsSmall
+                        color: newHover.hovered ? Constants.accent : Constants.ink
+                    }
+                }
+
+                HoverHandler { id: newHover; cursorShape: Qt.PointingHandCursor }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        /* 与歌单页的新建一致：先建后改名，不在这里打断流程 */
+                        const id = Playlists.create("新建歌单");
+                        if (id > 0 && root.trackIds.length > 0)
+                            Playlists.addTracks(id, root.trackIds);
+                        root.close();
+                    }
+                }
             }
         }
     }

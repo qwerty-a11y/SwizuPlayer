@@ -10,6 +10,11 @@ Item {
     /*! 已经收起。外层据此把整个面板销毁 */
     signal closed()
 
+    /*! 把整个队列收藏到歌单。面板自己不管歌单，交给外层唤起选择框 */
+    signal collectRequested()
+    /*! 打开音量均衡页。均衡是全局的，这里只是入口 */
+    signal loudnessRequested()
+
     readonly property int rowHeight: 52
 
     anchors.fill: parent
@@ -32,8 +37,8 @@ Item {
     Rectangle {
         id: panel
 
-        width: 340
-        height: root.opened ? Math.min(420, header.height + list.contentHeight + 24) : 0
+        width: 460
+        height: root.opened ? Math.min(680, header.height + list.contentHeight + 24) : 0
         opacity: root.opened ? 1 : 0
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -71,32 +76,104 @@ Item {
                 color: Constants.inkMuted
             }
 
-            /* 一键清空。队列空的时候不必出现 */
-            Rectangle {
-                id: clearBtn
-
+            /* 队列级操作。队列空的时候不必出现 */
+            Row {
                 anchors.right: parent.right
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-
-                width: clearLabel.implicitWidth + 16
-                height: 24
-                radius: Constants.radiusS
-                color: clearHover.hovered ? Constants.surfaceHover : "transparent"
+                spacing: 4
                 visible: Playback.queueCount > 0
 
-                Txt {
-                    id: clearLabel
-                    anchors.centerIn: parent
-                    text: "清空"
-                    font.pixelSize: Constants.fsTiny
-                    color: clearHover.hovered ? Constants.danger : Constants.inkMuted
+                /* 整个队列收藏到歌单 */
+                Rectangle {
+                    id: collectBtn
+
+                    width: collectRow.width + 16
+                    height: 24
+                    radius: Constants.radiusS
+                    color: collectHover.hovered ? Constants.surfaceHover : "transparent"
+
+                    Row {
+                        id: collectRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        IconGlyph {
+                            name: "heart"
+                            size: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: collectHover.hovered ? Constants.accent : Constants.inkMuted
+                        }
+                        Txt {
+                            text: "收藏"
+                            font.pixelSize: Constants.fsTiny
+                            color: collectHover.hovered ? Constants.accent : Constants.inkMuted
+                        }
+                    }
+
+                    HoverHandler { id: collectHover; cursorShape: Qt.PointingHandCursor }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.collectRequested()
+                    }
                 }
 
-                HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: Playback.clearQueue()
+                /* 音量均衡。它是全局设置，这里只是入口 */
+                Rectangle {
+                    id: loudnessBtn
+
+                    width: loudnessRow.width + 16
+                    height: 24
+                    radius: Constants.radiusS
+                    color: loudnessHover.hovered ? Constants.surfaceHover : "transparent"
+
+                    Row {
+                        id: loudnessRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        IconGlyph {
+                            name: "equalizer"
+                            size: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: loudnessHover.hovered ? Constants.accent : Constants.inkMuted
+                        }
+                        Txt {
+                            text: "均衡"
+                            font.pixelSize: Constants.fsTiny
+                            color: loudnessHover.hovered ? Constants.accent : Constants.inkMuted
+                        }
+                    }
+
+                    HoverHandler { id: loudnessHover; cursorShape: Qt.PointingHandCursor }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.loudnessRequested()
+                    }
+                }
+
+                /* 一键清空 */
+                Rectangle {
+                    id: clearBtn
+
+                    width: clearLabel.implicitWidth + 16
+                    height: 24
+                    radius: Constants.radiusS
+                    color: clearHover.hovered ? Constants.surfaceHover : "transparent"
+
+                    Txt {
+                        id: clearLabel
+                        anchors.centerIn: parent
+                        text: "清空"
+                        font.pixelSize: Constants.fsTiny
+                        color: clearHover.hovered ? Constants.danger : Constants.inkMuted
+                    }
+
+                    HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: Playback.clearQueue()
+                    }
                 }
             }
 

@@ -424,6 +424,15 @@ void PlaybackService::clearQueue()
     saveSession(false);
 }
 
+QVariantList PlaybackService::queueTrackIds() const
+{
+    QVariantList out;
+    out.reserve(m_queueModel.count());
+    for (const TrackRecord &t : m_queueModel.tracks())
+        out.append(t.id);
+    return out;
+}
+
 void PlaybackService::enqueueNext(qint64 trackId)
 {
     const TrackRecord t = m_db->track(trackId);
