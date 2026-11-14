@@ -4,6 +4,8 @@
 
 #include <QDebug>
 
+#include <stdexcept>
+
 /* 所有格式都是动态插件，注册表在启动时扫描 formatplugins/ 建表。
    这里不再有「内置格式」这条特例：路由只有一条路。 */
 
@@ -29,6 +31,47 @@ std::unique_ptr<AudioDecoder> DecoderFactory::create(const QString &filePath,
     }
 
     return nullptr;
+}
+
+std::optional<DecoderFactory::PreparedSource> DecoderFactory::prepareFromAny(
+    const QStringList &paths, QString *error, const DecodeOptions &options)
+{
+    QString lastError;
+
+    for (const QString &path : paths) {
+        if (path.isEmpty())
+            continue;
+
+        /* 一个位置失败不是错误，只是这条路暂时不通。用异常表达「这一次没成」，
+           就地接住，换下一条继续——try 块里是这个位置的完整尝试，
+           catch 之后就当它没发生过。
+        */
+        try {
+            /* 每条路径都重新走一遍路由：同一首曲子的两份副本未必是同一个容器，
+               换个位置的 FLAC 也可能换成了 MP3。 */
+            auto decoder = create(path, options);
+            if (!decoder)
+                throw std::runtime_error("没有插件能处理这个文件");
+
+            AudioFrame first;
+            if (!decoder->readFrame(first))
+                throw std::runtime_error("无法从文件中解码出音频帧");
+
+            PreparedSource out;
+            out.decoder = std::move(decoder);
+            out.first = first;
+            out.path = path;
+            return out;
+        } catch (const std::exception &e) {
+            lastError = QString::fromUtf8(e.what());
+            qInfo().noquote() << "[format] 这个位置用不了，换下一个:" << path << lastError;
+            continue;
+        }
+    }
+
+    if (error)
+        *error = lastError.isEmpty() ? QStringLiteral("没有可用的文件位置") : lastError;
+    return std::nullopt;
 }
 
 bool DecoderFactory::readMetadata(const QString &filePath, AudioMetadata &out)

@@ -70,6 +70,9 @@ Item {
                             root.openPlaylistId = id;
                         }
                         onCreateRequested: playlistEditor.openCreate()
+                        onImportFolderRequestedWith: function(folder) {
+                            playlistEditor.openImportFolder(folder);
+                        }
                     }
                 }
             }

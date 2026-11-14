@@ -3,7 +3,9 @@
 #include "PlaybackService.h"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QMimeDatabase>
 
 PlaylistService::PlaylistService(LibraryDatabase *db, QObject *parent)
@@ -67,6 +69,27 @@ qint64 PlaylistService::create(const QString &name, const QUrl &coverPath)
     if (id <= 0 && !error.isEmpty())
         emit notice(QStringLiteral("新建歌单失败：%1").arg(error));
     reload();
+    return id;
+}
+
+qint64 PlaylistService::createFromFolder(const QString &name, const QUrl &folder)
+{
+    if (!m_library || !folder.isLocalFile())
+        return -1;
+
+    const QVariantList trackIds = m_library->importFolderTracks(folder);
+    if (trackIds.isEmpty())
+        return -1;
+
+    const QString finalName = name.trimmed().isEmpty()
+                                  ? QFileInfo(folder.toLocalFile()).fileName()
+                                  : name.trimmed();
+
+    const qint64 id = create(finalName, {});
+    if (id <= 0)
+        return -1;
+
+    addTracks(id, trackIds);
     return id;
 }
 

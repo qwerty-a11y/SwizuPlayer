@@ -118,6 +118,28 @@ public:
     bool setLiked(qint64 id, bool liked);
     bool removeCover(const QString &contentHash);
 
+    /* ---- 多路径 ----
+
+       同一首音乐的多个存放路径，按 priority 升序就是尝试顺序。
+       tracks.path 是当前首选路径的缓存（priority 最小那条的副本），
+       读取路径的地方不必都改成列表查询。 */
+
+    /*! 给一首曲目增加一条存放路径，排在末尾。
+
+        这个文件已经在库里（内容哈希相同）或这条路径已被登记过都返回 false。 */
+    bool addTrackPath(qint64 trackId, const QString &path);
+
+    /*! 该曲目的全部路径，按 priority 升序 */
+    QStringList trackPaths(qint64 trackId) const;
+
+    /*! 按一次加载的结果重排路径，一次写库。
+
+        okPath 是这次打开成功的那个，提到最前并成为 tracks.path；
+        failed 是这一轮确认打不开的，整段挪到末尾；其余保持相对顺序。
+        okPath 为空表示一个都没成功，首选维持原样。 */
+    bool reorderTrackPaths(qint64 trackId, const QString &okPath,
+                           const QStringList &failed);
+
     /* 歌单 */
     /*! 建歌单。coverHash 非空时把封面图片先存进 cover_cache 再挂上去，
         这样封面图和曲目封面走同一条取图链路。 */

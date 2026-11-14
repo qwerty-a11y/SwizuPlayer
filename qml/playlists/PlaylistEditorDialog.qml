@@ -19,6 +19,10 @@ Item {
     /*! 新建后要放进这张歌单的曲目。从「加入歌单」弹窗转过来时带着 */
     property var pendingTrackIds: []
 
+    /*! 非空时这个歌单由该文件夹导入建成：曲目从目录里扫，
+        不必先导库再一张张挑。 */
+    property url importFolder: ""
+
     readonly property bool editing: playlistId > 0
 
     signal finished()
@@ -31,7 +35,19 @@ Item {
         playlistId = -1;
         coverPath = "";
         pendingTrackIds = trackIds || [];
+        importFolder = "";
         nameInput.text = "";
+        opened = true;
+        nameInput.forceActiveFocus();
+    }
+
+    /*! 从一个目录建歌单。名字先按目录名预填，用户可以直接改。 */
+    function openImportFolder(folder) {
+        playlistId = -1;
+        coverPath = "";
+        pendingTrackIds = [];
+        importFolder = folder;
+        nameInput.text = folder.toString().split("/").pop();
         opened = true;
         nameInput.forceActiveFocus();
     }
@@ -77,9 +93,24 @@ Item {
             spacing: 14
 
             Txt {
-                text: root.editing ? "编辑歌单" : "新建歌单"
+                text: root.editing ? "编辑歌单"
+                                   : (root.importFolder.toString().length > 0
+                                      ? "从文件夹导入歌单" : "新建歌单")
                 font.pixelSize: Constants.fsH3
                 font.weight: Font.DemiBold
+            }
+
+            Txt {
+                text: root.importFolder.toString().length > 0
+                      ? "这个文件夹里的曲目会先加入音乐库，再放进这张歌单。"
+                        + "库里已有的不会重复入库，只会补一条新的文件位置。"
+                      : ""
+                visible: text.length > 0
+                width: parent.width
+                wrapMode: Text.WordWrap
+                font.pixelSize: Constants.fsTiny
+                color: Constants.inkFaint
+                lineHeight: 1.3
             }
 
             Row {
@@ -244,6 +275,8 @@ Item {
 
                         if (root.editing) {
                             Playlists.update(root.playlistId, name, root.coverPath, false);
+                        } else if (root.importFolder.toString().length > 0) {
+                            Playlists.createFromFolder(name, root.importFolder);
                         } else {
                             const id = Playlists.create(name, root.coverPath);
                             if (id > 0 && root.pendingTrackIds.length > 0)

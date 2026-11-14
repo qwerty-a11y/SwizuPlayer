@@ -54,6 +54,12 @@ public:
     Q_INVOKABLE void removeTrack(qint64 playlistId, qint64 trackId);
     Q_INVOKABLE int addTracks(qint64 playlistId, const QVariantList &trackIds);
 
+    /*! 从一个文件夹新建歌单：导入整个目录进音乐库，再把它们装进新歌单。
+
+        名字为空时用目录名。返回新歌单 id，失败返回 -1。
+        已经在库里的曲目不会重复入库——它只是多一条路径，同时被加进这张歌单。 */
+    Q_INVOKABLE qint64 createFromFolder(const QString &name, const QUrl &folder);
+
     /*! 把歌单里第 from 首挪到第 to 首。松手时调一次。 */
     Q_INVOKABLE void moveTrack(int from, int to);
 

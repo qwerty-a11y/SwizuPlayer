@@ -242,6 +242,10 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
     if (existing > 0) {
         if (wasDuplicate)
             *wasDuplicate = true;
+
+        /* 同一首出现在另一个位置：不是「跳过」，而是多了一条备用路径。
+           以后某个位置失效，还有别处可读。 */
+        m_db->addTrackPath(existing, QFileInfo(path).absoluteFilePath());
         return existing;
     }
 
@@ -323,6 +327,59 @@ int LibraryService::importFolder(const QUrl &folder)
         urls << QUrl::fromLocalFile(it.next());
 
     return importFiles(urls);
+}
+
+QVariantList LibraryService::importFolderTracks(const QUrl &folder)
+{
+    QVariantList out;
+    if (!folder.isLocalFile())
+        return out;
+
+    /* 与 importFolder 同一条扫描口径：不按扩展名筛，交给探测器认 */
+    QList<QUrl> urls;
+    const QDirIterator::IteratorFlags flags = EngineConfig::instance().import.recursiveScan
+                                              ? QDirIterator::Subdirectories
+                                              : QDirIterator::NoIteratorFlags;
+    QDirIterator it(folder.toLocalFile(), QDir::Files, flags);
+    while (it.hasNext())
+        urls << QUrl::fromLocalFile(it.next());
+
+    int added = 0;
+    int duplicates = 0;
+    int failed = 0;
+
+    for (const QUrl &url : urls) {
+        if (!url.isLocalFile())
+            continue;
+        const QString path = url.toLocalFile();
+        if (!QFileInfo(path).isFile())
+            continue;
+
+        bool dup = false;
+        bool recognized = false;
+        const qint64 id = importOneFile(path, &dup, &recognized);
+        if (!recognized)
+            continue;              // 不是音频，跳过不算失败
+        if (id <= 0) {
+            ++failed;
+            continue;
+        }
+
+        if (dup)
+            ++duplicates;
+        else
+            ++added;
+
+        /* 重复的也要收进来：它已经在这首歌的歌单里，路径顺带补上了 */
+        const QVariant v(id);
+        if (!out.contains(v))
+            out.append(v);
+    }
+
+    m_importSummary = QStringLiteral("新增 %1 首，已存在 %2 首，失败 %3 个")
+                          .arg(added).arg(duplicates).arg(failed);
+    reload();
+    return out;
 }
 
 QVariantMap LibraryService::trackMeta(qint64 trackId) const

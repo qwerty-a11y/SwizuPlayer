@@ -118,6 +118,20 @@ bool LibraryDatabase::ensureSchema(QString *error)
             " peak_db REAL, lufs REAL, envelope BLOB, loudness_ver INTEGER DEFAULT 0)"),
         QStringLiteral(
             "CREATE INDEX IF NOT EXISTS idx_tracks_hash ON tracks(content_hash)"),
+        /* 同一首音乐的多个存放路径，按 priority 从小到大尝试。
+
+           tracks.path 保留，作为「当前首选路径」的缓存：priority 最小那条
+           的副本。这样绝大部分取路径的代码不必改成列表查询。
+
+           path 唯一：同一个文件只属于一首曲目。 */
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS track_paths ("
+            " track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,"
+            " path TEXT NOT NULL,"
+            " priority INTEGER NOT NULL DEFAULT 0,"
+            " PRIMARY KEY (track_id, path))"),
+        QStringLiteral(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_track_paths_path ON track_paths(path)"),
         QStringLiteral(
             /* cover_hash 是用户指定的封面图片，存在 cover_cache 里；
                cover_track_id 是「用某首曲目的封面」，两者都为空时
@@ -226,6 +240,13 @@ bool LibraryDatabase::ensureSchema(QString *error)
             alterCover.exec(QStringLiteral(
                 "ALTER TABLE playlists ADD COLUMN cover_hash TEXT DEFAULT ''"));
         }
+
+        /* 早先的库没有路径表：把每首曲目的 tracks.path 补成它的第一条路径。
+           INSERT OR IGNORE 让这一步可以反复跑。 */
+        QSqlQuery seedPaths(m_db);
+        seedPaths.exec(QStringLiteral(
+            "INSERT OR IGNORE INTO track_paths (track_id, path, priority)"
+            " SELECT id, path, 0 FROM tracks WHERE path IS NOT NULL AND path <> ''"));
 
         bool hasExtra = false;
         QSqlQuery info4(m_db);
@@ -1041,6 +1062,111 @@ bool LibraryDatabase::setLiked(qint64 id, bool liked)
     if (ok)
         emit libraryChanged();
     return ok;
+}
+
+/* ---------------------------------------------------------------- 多路径 */
+
+bool LibraryDatabase::addTrackPath(qint64 trackId, const QString &path)
+{
+    if (trackId <= 0 || path.isEmpty())
+        return false;
+
+    /* 这条路径已经被任何曲目占着就不动：一个文件只属于一首曲目 */
+    QSqlQuery exists(m_db);
+    exists.prepare(QStringLiteral("SELECT 1 FROM track_paths WHERE path = ?"));
+    exists.addBindValue(path);
+    if (exists.exec() && exists.next())
+        return false;
+
+    QSqlQuery maxQ(m_db);
+    maxQ.prepare(QStringLiteral(
+        "SELECT COALESCE(MAX(priority), -1) + 1 FROM track_paths WHERE track_id = ?"));
+    maxQ.addBindValue(trackId);
+    const int priority = (maxQ.exec() && maxQ.next()) ? maxQ.value(0).toInt() : 0;
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "INSERT OR IGNORE INTO track_paths (track_id, path, priority) VALUES (?,?,?)"));
+    q.addBindValue(trackId);
+    q.addBindValue(path);
+    q.addBindValue(priority);
+    if (!q.exec())
+        return false;
+
+    /* 原先一首曲目只有一条路径（迁移补进来的 priority 0）。新加的排在它后面，
+       首选不变，所以 tracks.path 也不必动。 */
+    emit libraryChanged();
+    return true;
+}
+
+QStringList LibraryDatabase::trackPaths(qint64 trackId) const
+{
+    QStringList out;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "SELECT path FROM track_paths WHERE track_id = ? ORDER BY priority, rowid"));
+    q.addBindValue(trackId);
+    if (q.exec()) {
+        while (q.next())
+            out << q.value(0).toString();
+    }
+    return out;
+}
+
+bool LibraryDatabase::reorderTrackPaths(qint64 trackId, const QString &okPath,
+                                       const QStringList &failed)
+{
+    if (trackId <= 0)
+        return false;
+
+    QStringList paths = trackPaths(trackId);
+    if (paths.isEmpty())
+        return false;
+
+    /* 三段重排，一次写库：
+         1. 这次打开成功的那个，提到最前
+         2. 其余的按原相对顺序跟着
+         3. 这次确认打不开的，整段挪到末尾
+       分两次写会留下「首选已换、失效的还没挪走」的中间态。 */
+    QStringList head;
+    QStringList alive;
+    QStringList dead;
+
+    for (const QString &p : paths) {
+        if (p == okPath)
+            head << p;
+        else if (failed.contains(p))
+            dead << p;
+        else
+            alive << p;
+    }
+
+    const QStringList ordered = head + alive + dead;
+    if (ordered == paths)
+        return true;   // 已经是这个顺序，不必写库
+
+    m_db.transaction();
+    QSqlQuery upd(m_db);
+    upd.prepare(QStringLiteral(
+        "UPDATE track_paths SET priority = ? WHERE track_id = ? AND path = ?"));
+    for (int i = 0; i < ordered.size(); ++i) {
+        upd.addBindValue(i);
+        upd.addBindValue(trackId);
+        upd.addBindValue(ordered.at(i));
+        upd.exec();
+    }
+
+    /* tracks.path 始终等于首选路径，让所有读路径的地方看到同一个答案。
+       一个都没打开成功时 okPath 为空，首选不动——没有更好的选择。 */
+    if (!okPath.isEmpty()) {
+        QSqlQuery sync(m_db);
+        sync.prepare(QStringLiteral("UPDATE tracks SET path = ? WHERE id = ?"));
+        sync.addBindValue(okPath);
+        sync.addBindValue(trackId);
+        sync.exec();
+    }
+
+    return m_db.commit();
 }
 
 /* ---------------------------------------------------------------- 歌词 */

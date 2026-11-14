@@ -61,6 +61,12 @@ public:
     Q_INVOKABLE int importFiles(const QList<QUrl> &urls);
     Q_INVOKABLE int importFolder(const QUrl &folder);
 
+    /*! 导入一个文件夹，返回本轮涉及的曲目 id（新入库的与已存在的都在内）。
+
+        和 importFolder 的差别只在返回值：那边只回新增数量，够界面上报一句；
+        这边要把 id 交出去，让调用方把它们装进新建的歌单。 */
+    Q_INVOKABLE QVariantList importFolderTracks(const QUrl &folder);
+
     Q_INVOKABLE QVariantMap trackMeta(qint64 trackId) const;
     Q_INVOKABLE bool updateTrackMeta(qint64 trackId, const QString &title,
                                      const QString &artist, const QString &album);

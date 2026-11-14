@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import SwizuPlayer
 
@@ -13,6 +14,8 @@ Item {
     signal openPlaylist(int id)
     /*! 新建歌单。名字和封面由全局的编辑对话框问，页面不自己造 */
     signal createRequested()
+    /*! 从文件夹导入：先选目录，再走同一个编辑框确认歌单名与封面 */
+    signal importFolderRequestedWith(url folder)
 
     Flickable {
         anchors.fill: parent
@@ -50,13 +53,50 @@ Item {
                     }
                 }
 
-                Rectangle {
-                    width: 130
-                    height: 38
-                    radius: Constants.radiusM
+                Row {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    color: newHover.hovered ? Constants.accentHover : Constants.accent
+                    spacing: 10
+
+                    /* 从文件夹导入：选一个目录，里面的曲目进库并成为一张新歌单 */
+                    Rectangle {
+                        width: 148
+                        height: 38
+                        radius: Constants.radiusM
+                        color: importHover.hovered ? Constants.surfaceHigh : Constants.transparentOf(Constants.surfaceHigh)
+                        border.width: 1
+                        border.color: Constants.line
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            IconGlyph {
+                                name: "folder"
+                                size: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Constants.ink
+                            }
+                            Txt {
+                                text: "从文件夹导入"
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Constants.ink
+                            }
+                        }
+
+                        HoverHandler { id: importHover; cursorShape: Qt.PointingHandCursor }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: folderDialog.open()
+                        }
+                    }
+
+                    Rectangle {
+                        width: 130
+                        height: 38
+                        radius: Constants.radiusM
+                        color: newHover.hovered ? Constants.accentHover : Constants.accent
 
                     Row {
                         anchors.centerIn: parent
@@ -76,12 +116,19 @@ Item {
                         }
                     }
 
-                    HoverHandler { id: newHover; cursorShape: Qt.PointingHandCursor }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.createRequested()
+                        HoverHandler { id: newHover; cursorShape: Qt.PointingHandCursor }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: root.createRequested()
+                        }
                     }
                 }
+            }
+
+            FolderDialog {
+                id: folderDialog
+                title: "选择要导入的文件夹"
+                onAccepted: root.importFolderRequestedWith(selectedFolder)
             }
 
             Item {

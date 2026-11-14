@@ -8,13 +8,18 @@
 #include <QTimer>
 #include <QVector>
 
+
+
 class LibraryDatabase;
 
 /*! 播放队列与走带。
 
     拥有"接下来放什么"这件事的全部状态：队列内容、当前索引、循环模式。
     不认识界面，也不认识歌单页——换队列由调用方把曲目列表和来源歌单 id
-    一起交进来。切曲后通过 trackChanged 通知外部去更新歌词与增益。 */
+    一起交进来。切曲后通过 trackChanged 通知外部去更新歌词与增益。
+
+    曲目可能存在于多个位置。挑选「这次从哪个文件读」也在这里：
+    它不是一次独立查询，而是播放准备的一部分，跟打开、预载是同一件事。 */
 class PlaybackService : public QObject
 {
     Q_OBJECT
@@ -75,6 +80,10 @@ public:
     /*! 曲目换了内容哈希：队列存的是快照，封面地址要跟着更新 */
     void patchHashes(const QHash<qint64, QString> &rehashed);
 
+    /*! 曲目换了首选路径：队列快照里的 path 要跟着更新，
+        否则「当前播放」那一行按路径比对会高亮不上 */
+    void patchPaths(const QHash<qint64, QString> &repathed);
+
     /*! includePosition=false 时不写进度（切歌时的快照），
         非正常退出后恢复会从曲目开头起播 */
     void saveSession(bool includePosition);
@@ -83,6 +92,8 @@ public:
 
 signals:
     void queueChanged();
+    /*! 需要告诉用户的一句话。目前只有「这首的所有路径都不可用」会用到 */
+    void notice(const QString &text);
     void repeatModeChanged();
     /*! 当前曲目换了（索引变化或队列内容变化），带上新曲目 id */
     void trackChanged(qint64 trackId);
@@ -95,6 +106,12 @@ private:
 
     LibraryDatabase *m_db = nullptr;
     AudioPlayer *m_player = nullptr;
+
+    /*! 这首曲目记着的全部存放位置，按优先级升序。
+
+        库里没有路径记录时退回 tracks.path——早先的曲目只有一条路径，
+        迁移会补上，但这里留一手不至于因为缺记录就播不了。 */
+    QStringList pathCandidates(qint64 trackId) const;
 
     TrackListModel m_queueModel;
     QVector<TrackRecord> m_queueSource;   // 用于随机播放的原始顺序
