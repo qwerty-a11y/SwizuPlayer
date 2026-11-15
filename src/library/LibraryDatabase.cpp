@@ -185,18 +185,22 @@ bool LibraryDatabase::ensureSchema(QString *error)
             "CREATE INDEX IF NOT EXISTS idx_tracks_hash ON tracks(content_hash)"),
         /* 同一首音乐的多个存放路径，按 priority 从小到大尝试。
 
+           键是内容哈希：内容才是这首音乐的身份。曲目 id 是库自己给的编号，
+           删了再导入就变了；哈希不变，路径记录因此不随重导入失效。
+
            tracks.path 保留，作为「当前首选路径」的缓存：priority 最小那条
            的副本。这样绝大部分取路径的代码不必改成列表查询。
 
-           path 唯一：同一个文件只属于一首曲目。 */
+           path 唯一：同一个文件只属于一首音乐。 */
         QStringLiteral(
             "CREATE TABLE IF NOT EXISTS track_paths ("
-            " track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,"
+            " content_hash TEXT NOT NULL,"
             " path TEXT NOT NULL,"
             " priority INTEGER NOT NULL DEFAULT 0,"
-            " PRIMARY KEY (track_id, path))"),
+            " PRIMARY KEY (content_hash, path))"),
         QStringLiteral(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_track_paths_path ON track_paths(path)"),
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_track_paths_path"
+            " ON track_paths(path)"),
         QStringLiteral(
             /* cover_hash 是用户指定的封面图片，存在 cover_cache 里；
                cover_track_id 是「用某首曲目的封面」，两者都为空时
@@ -256,129 +260,6 @@ bool LibraryDatabase::ensureSchema(QString *error)
         }
     }
 
-    /* 旧库迁移：建表之后再补 cover_path 列（针对本列引入之前创建的数据库） */
-    {
-        bool hasCover = false;
-        QSqlQuery info(db());
-        if (info.exec(QStringLiteral("PRAGMA table_info(tracks)"))) {
-            while (info.next()) {
-                if (info.value(1).toString() == QLatin1String("cover_path"))
-                    hasCover = true;
-            }
-        }
-        if (!hasCover) {
-            QSqlQuery alter(db());
-            alter.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN cover_path TEXT DEFAULT ''"));
-        }
-
-        bool hasLiked = false;
-        QSqlQuery info2(db());
-        if (info2.exec(QStringLiteral("PRAGMA table_info(tracks)"))) {
-            while (info2.next()) {
-                if (info2.value(1).toString() == QLatin1String("liked"))
-                    hasLiked = true;
-            }
-        }
-        if (!hasLiked) {
-            QSqlQuery alter2(db());
-            alter2.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN liked INTEGER DEFAULT 0"));
-        }
-
-        bool hasSystem = false;
-        bool hasCoverHash = false;
-        QSqlQuery info3(db());
-        if (info3.exec(QStringLiteral("PRAGMA table_info(playlists)"))) {
-            while (info3.next()) {
-                const QString column = info3.value(1).toString();
-                if (column == QLatin1String("is_system"))
-                    hasSystem = true;
-                else if (column == QLatin1String("cover_hash"))
-                    hasCoverHash = true;
-            }
-        }
-        if (!hasSystem) {
-            QSqlQuery alter3(db());
-            alter3.exec(QStringLiteral("ALTER TABLE playlists ADD COLUMN is_system INTEGER DEFAULT 0"));
-        }
-        if (!hasCoverHash) {
-            QSqlQuery alterCover(db());
-            alterCover.exec(QStringLiteral(
-                "ALTER TABLE playlists ADD COLUMN cover_hash TEXT DEFAULT ''"));
-        }
-
-        /* 早先的库没有路径表：把每首曲目的 tracks.path 补成它的第一条路径。
-           INSERT OR IGNORE 让这一步可以反复跑。 */
-        QSqlQuery seedPaths(db());
-        seedPaths.exec(QStringLiteral(
-            "INSERT OR IGNORE INTO track_paths (track_id, path, priority)"
-            " SELECT id, path, 0 FROM tracks WHERE path IS NOT NULL AND path <> ''"));
-
-        bool hasExtra = false;
-        QSqlQuery info4(db());
-        if (info4.exec(QStringLiteral("PRAGMA table_info(tracks)"))) {
-            while (info4.next()) {
-                if (info4.value(1).toString() == QLatin1String("extra"))
-                    hasExtra = true;
-            }
-        }
-        if (!hasExtra) {
-            QSqlQuery alter4(db());
-            alter4.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN extra TEXT DEFAULT ''"));
-        }
-
-        /* 电平测量结果。NULL 表示"还没测过"，与"测得 0 dBFS"是两回事 */
-        auto ensureTrackColumn = [this](const char *name, const char *definition) {
-            QSqlQuery info(db());
-            if (!info.exec(QStringLiteral("PRAGMA table_info(tracks)")))
-                return;
-            while (info.next()) {
-                if (info.value(1).toString() == QLatin1String(name))
-                    return;
-            }
-            QSqlQuery alter(db());
-            alter.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN %1 %2")
-                           .arg(QLatin1String(name), QLatin1String(definition)));
-        };
-        ensureTrackColumn("peak_db", "REAL");
-        ensureTrackColumn("lufs", "REAL");
-        ensureTrackColumn("envelope", "BLOB");
-        ensureTrackColumn("loudness_ver", "INTEGER DEFAULT 0");
-
-        /* 电平表的结构要跟测量口径严格对上：新口径的列补上，旧口径的列删掉。
-           留着不用的列，看库的人会以为还有几条数据在生效。 */
-        auto hasLoudnessColumn = [this](const QString &name) {
-            QSqlQuery info(db());
-            if (!info.exec(QStringLiteral("PRAGMA table_info(track_loudness)")))
-                return false;
-            while (info.next()) {
-                if (info.value(1).toString() == name)
-                    return true;
-            }
-            return false;
-        };
-
-        auto addLoudnessColumn = [this, &hasLoudnessColumn](const QString &name,
-                                                            const QString &definition) {
-            if (hasLoudnessColumn(name))
-                return;
-            QSqlQuery alter(db());
-            alter.exec(QStringLiteral("ALTER TABLE track_loudness ADD COLUMN %1 %2")
-                           .arg(name, definition));
-        };
-
-        addLoudnessColumn(QStringLiteral("sparsity_db"), QStringLiteral("REAL"));
-        addLoudnessColumn(QStringLiteral("lufs_sparsity"), QStringLiteral("REAL"));
-
-        /* 上一版口径的三列：峰均比与高分位。删不掉也不影响运行
-           （SQLite 3.35 之前不支持删列），但能删就该删干净。 */
-        for (const char *legacy : {"crest_db", "lufs_crest", "lufs_p95"}) {
-            const QString name = QLatin1String(legacy);
-            if (!hasLoudnessColumn(name))
-                continue;
-            QSqlQuery drop(db());
-            drop.exec(QStringLiteral("ALTER TABLE track_loudness DROP COLUMN %1").arg(name));
-        }
-    }
     return true;
 }
 
@@ -647,26 +528,17 @@ TrackRecord LibraryDatabase::trackByPath(const QString &path) const
     return {};
 }
 
-TrackRecord LibraryDatabase::trackByAnyPath(const QString &path) const
+TrackRecord LibraryDatabase::trackByHash(const QString &contentHash) const
 {
-    if (path.isEmpty())
+    if (contentHash.isEmpty())
         return {};
 
-    /* 先按首选路径找：绝大多数情况一条就能命中 */
-    TrackRecord found = trackByPath(path);
-    if (found.id > 0)
-        return found;
-
-    /* 没中就在路径表里找。一首曲目的任一位置都算它自己。 */
     QSqlQuery q(db());
-    q.prepare(QStringLiteral(
-        "SELECT %1 FROM tracks WHERE id ="
-        " (SELECT track_id FROM track_paths WHERE path = ? LIMIT 1)")
+    q.prepare(QStringLiteral("SELECT %1 FROM tracks WHERE content_hash = ?")
                   .arg(QString::fromLatin1(kTrackColumns)));
-    q.addBindValue(path);
+    q.addBindValue(contentHash);
     if (q.exec() && q.next())
         return readTrackRow(q);
-
     return {};
 }
 
@@ -1211,63 +1083,84 @@ bool LibraryDatabase::setLiked(qint64 id, bool liked)
 
 /* ---------------------------------------------------------------- 多路径 */
 
-bool LibraryDatabase::addTrackPath(qint64 trackId, const QString &path)
+bool LibraryDatabase::addTrackPath(const QString &contentHash, const QString &path)
 {
-    if (trackId <= 0 || path.isEmpty())
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
+    if (contentHash.isEmpty() || path.isEmpty())
         return false;
 
-    /* 这条路径已经被任何曲目占着就不动：一个文件只属于一首曲目 */
+    /* 同一条路径可能已经被别的身份占着。内容哈希相同就说明是同一首，
+       不同则说明库里存了互相矛盾的记录，两种都不该再插一遍。 */
     QSqlQuery exists(db());
-    exists.prepare(QStringLiteral("SELECT 1 FROM track_paths WHERE path = ?"));
+    exists.prepare(QStringLiteral(
+        "SELECT content_hash FROM track_paths WHERE path = ? LIMIT 1"));
     exists.addBindValue(path);
     if (exists.exec() && exists.next())
         return false;
 
     QSqlQuery maxQ(db());
     maxQ.prepare(QStringLiteral(
-        "SELECT COALESCE(MAX(priority), -1) + 1 FROM track_paths WHERE track_id = ?"));
-    maxQ.addBindValue(trackId);
+        "SELECT COALESCE(MAX(priority), -1) + 1 FROM track_paths WHERE content_hash = ?"));
+    maxQ.addBindValue(contentHash);
     const int priority = (maxQ.exec() && maxQ.next()) ? maxQ.value(0).toInt() : 0;
 
     QSqlQuery q(db());
     q.prepare(QStringLiteral(
-        "INSERT OR IGNORE INTO track_paths (track_id, path, priority) VALUES (?,?,?)"));
-    q.addBindValue(trackId);
+        "INSERT OR IGNORE INTO track_paths (content_hash, path, priority) VALUES (?,?,?)"));
+    q.addBindValue(contentHash);
     q.addBindValue(path);
     q.addBindValue(priority);
     if (!q.exec())
         return false;
 
-    /* 原先一首曲目只有一条路径（迁移补进来的 priority 0）。新加的排在它后面，
-       首选不变，所以 tracks.path 也不必动。 */
     emit libraryChanged();
     return true;
 }
 
-QStringList LibraryDatabase::trackPaths(qint64 trackId) const
+QStringList LibraryDatabase::trackPaths(const QString &contentHash) const
 {
     QStringList out;
+    if (contentHash.isEmpty())
+        return out;
+
     QSqlQuery q(db());
     q.prepare(QStringLiteral(
-        "SELECT path FROM track_paths WHERE track_id = ? ORDER BY priority, rowid"));
-    q.addBindValue(trackId);
+        "SELECT path FROM track_paths WHERE content_hash = ? ORDER BY priority, rowid"));
+    q.addBindValue(contentHash);
     if (q.exec()) {
         while (q.next())
             out << q.value(0).toString();
     }
+
+    /* 表里没有就退回 tracks.path。这条记录迟早会被补上（导入时约定要写），
+       但在那之前不能让这首播不了。 */
+    if (out.isEmpty()) {
+        QSqlQuery legacy(db());
+        legacy.prepare(QStringLiteral(
+            "SELECT path FROM tracks WHERE content_hash = ? AND path <> '' LIMIT 1"));
+        legacy.addBindValue(contentHash);
+        if (legacy.exec() && legacy.next()) {
+            const QString fallback = legacy.value(0).toString();
+            if (!fallback.isEmpty())
+                out << fallback;
+        }
+    }
+
     return out;
 }
 
-bool LibraryDatabase::reorderTrackPaths(qint64 trackId, const QString &okPath,
-                                       const QStringList &failed)
+bool LibraryDatabase::reorderTrackPaths(const QString &contentHash, const QString &okPath,
+                                        const QStringList &failed)
 {
     /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
     WriteLock writeLock(this);
 
-    if (trackId <= 0)
+    if (contentHash.isEmpty())
         return false;
 
-    QStringList paths = trackPaths(trackId);
+    QStringList paths = trackPaths(contentHash);
     if (paths.isEmpty())
         return false;
 
@@ -1296,10 +1189,10 @@ bool LibraryDatabase::reorderTrackPaths(qint64 trackId, const QString &okPath,
     db().transaction();
     QSqlQuery upd(db());
     upd.prepare(QStringLiteral(
-        "UPDATE track_paths SET priority = ? WHERE track_id = ? AND path = ?"));
+        "UPDATE track_paths SET priority = ? WHERE content_hash = ? AND path = ?"));
     for (int i = 0; i < ordered.size(); ++i) {
         upd.addBindValue(i);
-        upd.addBindValue(trackId);
+        upd.addBindValue(contentHash);
         upd.addBindValue(ordered.at(i));
         upd.exec();
     }
@@ -1308,9 +1201,9 @@ bool LibraryDatabase::reorderTrackPaths(qint64 trackId, const QString &okPath,
        一个都没打开成功时 okPath 为空，首选不动——没有更好的选择。 */
     if (!okPath.isEmpty()) {
         QSqlQuery sync(db());
-        sync.prepare(QStringLiteral("UPDATE tracks SET path = ? WHERE id = ?"));
+        sync.prepare(QStringLiteral("UPDATE tracks SET path = ? WHERE content_hash = ?"));
         sync.addBindValue(okPath);
-        sync.addBindValue(trackId);
+        sync.addBindValue(contentHash);
         sync.exec();
     }
 

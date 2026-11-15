@@ -108,12 +108,8 @@ public:
     qint64 trackIdByHash(const QString &contentHash, qint64 durationMs) const;
     TrackRecord trackByPath(const QString &path) const;
 
-    /*! 按任意一条已知路径找曲目。
-
-        会话存档里存的是路径快照。曲目的首选路径可能已经换到别处
-        （原来那个失效了），这时只按 tracks.path 找就会漏掉——
-        所以还要在路径表里查一遍，那是这首曲目去过的所有位置。 */
-    TrackRecord trackByAnyPath(const QString &path) const;
+    /*! 按内容哈希找曲目。内容才是这首音乐的身份，id 是库自己的编号。 */
+    TrackRecord trackByHash(const QString &contentHash) const;
     qint64 insertTrack(const TrackRecord &rec, QString *error = nullptr);
     bool updateTrackMetadata(qint64 id, const TrackRecord &rec);
     /*! 用重新探测到的结果整行覆盖（含 content_hash 与时长） */
@@ -131,22 +127,25 @@ public:
 
        同一首音乐的多个存放路径，按 priority 升序就是尝试顺序。
        tracks.path 是当前首选路径的缓存（priority 最小那条的副本），
-       读取路径的地方不必都改成列表查询。 */
+       读取路径的地方不必都改成列表查询。
+
+       键是内容哈希而不是曲目 id：内容才是这首音乐的身份。
+       id 是库自己给的编号，重导入一次就变；哈希不变。 */
 
     /*! 给一首曲目增加一条存放路径，排在末尾。
 
         这个文件已经在库里（内容哈希相同）或这条路径已被登记过都返回 false。 */
-    bool addTrackPath(qint64 trackId, const QString &path);
+    bool addTrackPath(const QString &contentHash, const QString &path);
 
     /*! 该曲目的全部路径，按 priority 升序 */
-    QStringList trackPaths(qint64 trackId) const;
+    QStringList trackPaths(const QString &contentHash) const;
 
     /*! 按一次加载的结果重排路径，一次写库。
 
         okPath 是这次打开成功的那个，提到最前并成为 tracks.path；
         failed 是这一轮确认打不开的，整段挪到末尾；其余保持相对顺序。
         okPath 为空表示一个都没成功，首选维持原样。 */
-    bool reorderTrackPaths(qint64 trackId, const QString &okPath,
+    bool reorderTrackPaths(const QString &contentHash, const QString &okPath,
                            const QStringList &failed);
 
     /* 歌单 */

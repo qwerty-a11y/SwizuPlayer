@@ -63,9 +63,12 @@ QtObject {
 
     property string relativeFontDirectory: "fonts"
 
-    /*! 封面缺失时的占位图。QML 里的相对 URL 按该文件所在目录解析，
-        文件挪进子目录后原来的相对写法就断了，所以走绝对资源路径。 */
-    readonly property string coverPlaceholder: "qrc:/qt/qml/SwizuPlayer/covers/cover_placeholder.png"
+    /*! 封面缺失时的占位图。
+
+        走取图器而不是直接引 qrc 原图：占位图要按控件实际尺寸等比缩放，
+        直接引原图会被 QML 硬拉进目标矩形——方形图落到宽扁的歌单卡片上
+        就被横向撑开了。取图器那边对空哈希就是「给占位图并缩放到请求尺寸」。 */
+    readonly property string coverPlaceholder: "image://swizu-cover/"
 
     /* ── 色板 · 深色 / 浅色 ───────────────────── */
     readonly property color bgBase: dark ? "#0A0A0A" : "#F2F4FA"

@@ -63,12 +63,12 @@ void PlaybackService::prepareNextTrack()
         return;
     }
 
-    const qint64 nextId = m_queueModel.trackAt(next).id;
+    const TrackRecord nextTrack = m_queueModel.trackAt(next);
     const quint64 token = ++m_nextToken;
 
     /* 预载和真正播放走同一条路：多位置回退、写回顺序都在 prepareTrack 里。
        预载失败不影响当前播放，所以这里不提示用户。 */
-    prepareTrack(nextId, [this, token](auto prepared, QString error) {
+    prepareTrack(nextTrack, [this, token](auto prepared, QString error) {
         if (token != m_nextToken)
             return;
 
@@ -109,7 +109,7 @@ bool PlaybackService::playCurrent()
     emit queueChanged();
 
     /* 解码在后台、可能很慢；路径回退、写回顺序都在 prepareTrack 里 */
-    prepareTrack(t.id, [this, token, displayName](auto prepared, QString error) {
+    prepareTrack(t, [this, token, displayName](auto prepared, QString error) {
         if (token != m_loadToken)
             return;   // 已被更新的播放请求取代
 
@@ -137,28 +137,30 @@ bool PlaybackService::playCurrent()
     return true;
 }
 
-QStringList PlaybackService::pathCandidates(qint64 trackId) const
+QStringList PlaybackService::pathCandidates(const TrackRecord &rec) const
 {
-    QStringList paths = m_db->trackPaths(trackId);
-    if (paths.isEmpty()) {
-        const TrackRecord rec = m_db->track(trackId);
-        if (!rec.path.isEmpty())
-            paths << rec.path;
-    }
+    /* 内容哈希才是这首音乐的身份：曲目 id 是库自己的编号，
+       删了再导入就换一个，路径记录不该跟着失效。 */
+    QStringList paths = m_db->trackPaths(rec.contentHash);
+    if (paths.isEmpty() && !rec.path.isEmpty())
+        paths << rec.path;
     return paths;
 }
 
 void PlaybackService::prepareTrack(
-    qint64 trackId,
+    const TrackRecord &track,
     std::function<void(std::optional<DecoderFactory::PreparedSource>, QString)> done)
 {
-    const QStringList candidates = pathCandidates(trackId);
+    const QString contentHash = track.contentHash;
+    const QStringList candidates = pathCandidates(track);
     if (candidates.isEmpty()) {
         done(std::nullopt, QStringLiteral("没有记录任何文件位置"));
         return;
     }
 
-    QtConcurrent::run([this, trackId, candidates, done = std::move(done)]() mutable {
+    const qint64 trackId = track.id;
+    QtConcurrent::run([this, contentHash, trackId, candidates,
+                       done = std::move(done)]() mutable {
         QString error;
         auto prepared = DecoderFactory::prepareFromAny(candidates, &error);
 
@@ -169,12 +171,12 @@ void PlaybackService::prepareTrack(
             if (prepared->path != candidates.first()) {
                 QStringList missed = candidates;
                 missed.removeAll(prepared->path);
-                m_db->reorderTrackPaths(trackId, prepared->path, missed);
+                m_db->reorderTrackPaths(contentHash, prepared->path, missed);
             }
         } else {
             /* 一个都打不开：顺序仍写回去，下次还从头试，
                但库里的顺序已经说明哪些位置不再可用。 */
-            m_db->reorderTrackPaths(trackId, {}, candidates);
+            m_db->reorderTrackPaths(contentHash, {}, candidates);
         }
 
         /* 队列快照属于界面状态，回主线程改 */
@@ -453,7 +455,7 @@ void PlaybackService::removeFromQueue(int row)
         /* 下一首顶到当前位置；若删的是末尾，则回退到新的末尾 */
         m_index = qBound(0, row, int(q.size()) - 1);
 
-        prepareTrack(q.at(m_index).id, [this, wasPlaying](auto prepared, QString error) {
+        prepareTrack(q.at(m_index), [this, wasPlaying](auto prepared, QString error) {
             if (!prepared) {
                 qWarning() << "[queue] 删除当前曲目后加载失败:" << error;
                 return;
@@ -556,13 +558,15 @@ void PlaybackService::saveSession(bool includePosition)
     QSettings s;
     s.beginGroup(QStringLiteral("session"));
 
-    QStringList paths;
+    /* 存内容哈希而不是路径：哈希是这首音乐的身份，路径只是它当前
+       恰好落在哪。换过位置之后，按哈希仍然找得到同一首。 */
+    QStringList hashes;
     const auto tracks = m_queueModel.tracks();
-    paths.reserve(tracks.size());
+    hashes.reserve(tracks.size());
     for (const TrackRecord &t : tracks)
-        paths << t.path;
+        hashes << t.contentHash;
 
-    s.setValue(QStringLiteral("queue"), paths);
+    s.setValue(QStringLiteral("queue"), hashes);
     s.setValue(QStringLiteral("queueIndex"), m_index);
     s.setValue(QStringLiteral("volume"), double(m_player->volume()));
     s.setValue(QStringLiteral("repeatMode"), int(m_repeatMode));
@@ -587,26 +591,24 @@ void PlaybackService::restoreSession()
 
     m_player->setVolume(qreal(s.value(QStringLiteral("volume"), 1.0).toDouble()));
 
-    const QStringList paths = s.value(QStringLiteral("queue")).toStringList();
+    const QStringList hashes = s.value(QStringLiteral("queue")).toStringList();
     const int savedIndex = s.value(QStringLiteral("queueIndex"), -1).toInt();
     const qint64 savedPos = s.value(QStringLiteral("positionMs"), 0).toLongLong();
     s.endGroup();
 
-    qInfo().noquote() << "[session] 恢复队列" << paths.size() << "项，索引" << savedIndex;
+    qInfo().noquote() << "[session] 恢复队列" << hashes.size() << "项，索引" << savedIndex;
 
-    if (paths.isEmpty()) {
+    if (hashes.isEmpty()) {
         m_restoring = false;
         return;
     }
 
-    /* 重建队列：曲目可能已被删除或被移动，按路径逐个校验 */
+    /* 重建队列：曲目可能已被删除，逐个按内容哈希校验 */
     QVector<TrackRecord> queue;
-    queue.reserve(paths.size());
+    queue.reserve(hashes.size());
     int newIndex = 0;
-    for (int i = 0; i < paths.size(); ++i) {
-        /* 会话里存的是路径快照，曲目的首选路径可能已经换到别的位置，
-           所以按「任一条已知路径」找，而不是只认 tracks.path */
-        const TrackRecord t = m_db->trackByAnyPath(paths.at(i));
+    for (int i = 0; i < hashes.size(); ++i) {
+        const TrackRecord t = m_db->trackByHash(hashes.at(i));
         if (t.id <= 0)
             continue;
         if (i <= savedIndex)
@@ -644,7 +646,7 @@ void PlaybackService::restoreSession()
     emit trackChanged(current.id);
 
     /* 与正常播放同一条路：多位置回退、写回顺序都由 prepareTrack 负责 */
-    prepareTrack(current.id, [this, token, savedPos](auto prepared, QString error) {
+    prepareTrack(current, [this, token, savedPos](auto prepared, QString error) {
         if (token != m_loadToken)
             return;
 

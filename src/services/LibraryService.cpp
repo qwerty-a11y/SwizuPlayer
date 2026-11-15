@@ -244,8 +244,8 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
             *wasDuplicate = true;
 
         /* 同一首出现在另一个位置：不是「跳过」，而是多了一条备用路径。
-           以后某个位置失效，还有别处可读。 */
-        m_db->addTrackPath(existing, QFileInfo(path).absoluteFilePath());
+           以后某个位置失效，还有别处可读。按内容哈希记，与曲目 id 无关。 */
+        m_db->addTrackPath(hash, QFileInfo(path).absoluteFilePath());
         return existing;
     }
 

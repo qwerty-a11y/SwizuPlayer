@@ -115,7 +115,7 @@ private:
 
         库里没有路径记录时退回 tracks.path——早先的曲目只有一条路径，
         迁移会补上，但这里留一手不至于因为缺记录就播不了。 */
-    QStringList pathCandidates(qint64 trackId) const;
+    QStringList pathCandidates(const TrackRecord &rec) const;
 
     /*! 准备一首曲目的可播源。
 
@@ -130,7 +130,7 @@ private:
         调用方拿到的只有「一个可播的源」或「空」。
 
         回调在主线程执行。prepared 为空时 error 是最后一次失败的原因。 */
-    void prepareTrack(qint64 trackId,
+    void prepareTrack(const TrackRecord &track,
                       std::function<void(std::optional<DecoderFactory::PreparedSource> prepared,
                                          QString error)> done);
 
