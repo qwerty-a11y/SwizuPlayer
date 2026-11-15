@@ -266,7 +266,7 @@ Item {
                             HoverHandler { id: playAllHover; cursorShape: Qt.PointingHandCursor }
                             MouseArea {
                                 anchors.fill: parent
-                                onClicked: Playlists.playTrack(0)
+                                onClicked: Playlists.playAll()
                             }
                         }
                     }

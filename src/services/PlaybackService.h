@@ -58,8 +58,21 @@ public:
     /*! 当前播放模式对应的图标名 */
     QString repeatIcon() const;
 
-    /*! 用一批曲目接管队列并从 row 起播 */
-    bool start(const QVector<TrackRecord> &tracks, int row);
+    /*! 起播位置。
+
+        随机模式下这两种语义不一样，所以要分开说清楚：
+          FromRow  —— 用户点了某一首，这首必须先播，其余打乱
+          Anywhere —— 用户说「播放全部」，随机下一首即可，不必从头 */
+    enum class StartAt {
+        FromRow,
+        Anywhere,
+    };
+
+    /*! 用一批曲目接管队列并起播。
+
+        随机模式下整批立刻打乱；第一首播哪个由 at 决定。 */
+    bool start(const QVector<TrackRecord> &tracks, int row,
+               StartAt at = StartAt::FromRow);
 
     Q_INVOKABLE void playQueueAt(int row);
     Q_INVOKABLE void playNext();
@@ -110,6 +123,14 @@ private:
 
     LibraryDatabase *m_db = nullptr;
     AudioPlayer *m_player = nullptr;
+
+    /*! 打乱一批曲目，并让 keepFirst 指定的那首留在队首。
+
+        随机播放的两处（进入随机模式、整批替换队列）都要这一下，
+        所以提出来只写一份：任何一处忘了打乱，用户看到的就是
+        「随机没生效」。 */
+    static QVector<TrackRecord> shuffledWithFirst(const QVector<TrackRecord> &tracks,
+                                                  int keepFirst);
 
     /*! 这首曲目记着的全部存放位置，按优先级升序。
 

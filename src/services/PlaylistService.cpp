@@ -206,11 +206,20 @@ void PlaylistService::moveTrack(int from, int to)
     m_tracks.moveTrack(from, to);
 }
 
+bool PlaylistService::playAll()
+{
+    if (!m_playback)
+        return false;
+    return m_playback->start(m_tracks.tracks(), 0,
+                             PlaybackService::StartAt::Anywhere);
+}
+
 bool PlaylistService::playTrack(int row)
 {
     if (!m_playback)
         return false;
-    return m_playback->start(m_tracks.tracks(), row);
+    return m_playback->start(m_tracks.tracks(), row,
+                             PlaybackService::StartAt::FromRow);
 }
 
 void PlaylistService::toggleLike(qint64 trackId)

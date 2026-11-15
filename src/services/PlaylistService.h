@@ -64,7 +64,14 @@ public:
     Q_INVOKABLE void moveTrack(int from, int to);
 
     /*! 以当前歌单为队列起播第 row 首。均衡的增益挂在这个歌单上 */
+    /*! 从某一行起播：用户点的是哪首，就先播哪首 */
     Q_INVOKABLE bool playTrack(int row);
+
+    /*! 播放整张歌单，不指定从哪首开始。
+
+        随机模式下这一句就是「随便挑一首开始」，而不是每次都从第一首——
+        用户说的是「播放全部」，没有说「从第一首播」。 */
+    Q_INVOKABLE bool playAll();
 
     Q_INVOKABLE void toggleLike(qint64 trackId);
     Q_INVOKABLE bool isLiked(qint64 trackId) const;

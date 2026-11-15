@@ -33,14 +33,55 @@ qint64 PlaybackService::currentTrackId() const
     return m_queueModel.trackAt(m_index).id;
 }
 
-bool PlaybackService::start(const QVector<TrackRecord> &tracks, int row)
+QVector<TrackRecord> PlaybackService::shuffledWithFirst(const QVector<TrackRecord> &tracks,
+                                                         int keepFirst)
+{
+    if (tracks.size() < 2)
+        return tracks;
+
+    QVector<TrackRecord> q = tracks;
+    std::shuffle(q.begin(), q.end(), *QRandomGenerator::global());
+
+    /* keepFirst 为负表示「不必特别保留哪一首」：整批随机，队首是谁就播谁。
+       这就是「播放全部」在随机模式下的样子。 */
+    if (keepFirst < 0)
+        return q;
+
+    /* 用户点的那首要先播，所以把它挪到队首。
+       不这么做的话，随机之后排在第一的可能不是刚点的这一首。 */
+    const int row = qBound(0, keepFirst, int(tracks.size()) - 1);
+    const qint64 wanted = tracks.at(row).id;
+    if (wanted > 0) {
+        for (int i = 0; i < q.size(); ++i) {
+            if (q[i].id == wanted) {
+                q.move(i, 0);
+                break;
+            }
+        }
+    }
+    return q;
+}
+
+bool PlaybackService::start(const QVector<TrackRecord> &tracks, int row, StartAt at)
 {
     if (tracks.isEmpty())
         return false;
 
     m_queueSource = tracks;
-    m_queueModel.setTracks(tracks);
-    m_index = qBound(0, row, int(tracks.size()) - 1);
+
+    /* 随机模式下整批换队列要立刻打乱，否则放进来的还是播放列表的原始顺序，
+       要等这一轮放完才轮到随机——听起来就像随机根本没生效。 */
+    if (m_repeatMode == Shuffle) {
+        /* 「播放全部」不指定要保哪首，整批随机、队首开播；
+           「点了某一首」则把它留在队首。 */
+        const int keep = (at == StartAt::FromRow) ? row : -1;
+        m_queueModel.setTracks(shuffledWithFirst(tracks, keep));
+        m_index = 0;
+    } else {
+        m_queueModel.setTracks(tracks);
+        m_index = qBound(0, row, int(tracks.size()) - 1);
+    }
+
     emit queueChanged();
     return playCurrent();
 }
@@ -266,20 +307,7 @@ void PlaybackService::setRepeatMode(RepeatMode mode)
     /* 进入随机：把实际队列打乱，当前曲目留在首位。
        之后所有编辑（含"下一首播放"）都作用于这份顺序，才会真正生效。 */
     if (enteringShuffle && m_queueModel.count() > 1) {
-        QVector<TrackRecord> q = m_queueModel.tracks();
-        const TrackRecord current = m_queueModel.trackAt(m_index);
-
-        std::shuffle(q.begin(), q.end(), *QRandomGenerator::global());
-
-        if (current.id > 0) {
-            for (int i = 0; i < q.size(); ++i) {
-                if (q[i].id == current.id) {
-                    q.move(i, 0);
-                    break;
-                }
-            }
-        }
-
+        QVector<TrackRecord> q = shuffledWithFirst(m_queueModel.tracks(), m_index);
         m_queueSource = q;
         m_queueModel.setTracks(q);
         m_index = 0;

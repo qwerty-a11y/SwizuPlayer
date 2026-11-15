@@ -606,5 +606,6 @@ bool LibraryService::playTrack(int row)
 {
     if (!m_playback)
         return false;
-    return m_playback->start(m_model.tracks(), row);
+    return m_playback->start(m_model.tracks(), row,
+                             PlaybackService::StartAt::FromRow);
 }

@@ -82,6 +82,7 @@ public:
     void reload();
 
     /*! 以当前列表为队列起播第 row 首。库不属于任何歌单，均衡不生效 */
+    /*! 从某一行起播 */
     Q_INVOKABLE bool playTrack(int row);
 
 signals:
