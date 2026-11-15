@@ -2,11 +2,15 @@
 
 #include "audio/AudioPlayer.h"
 #include "models/TrackModels.h"
+#include "plugin/DecoderFactory.h"
 
 #include <QObject>
 #include <QSet>
 #include <QTimer>
 #include <QVector>
+
+#include <functional>
+#include <optional>
 
 
 
@@ -112,6 +116,23 @@ private:
         库里没有路径记录时退回 tracks.path——早先的曲目只有一条路径，
         迁移会补上，但这里留一手不至于因为缺记录就播不了。 */
     QStringList pathCandidates(qint64 trackId) const;
+
+    /*! 准备一首曲目的可播源。
+
+        取库里记的全部位置，逐个交给解码器工厂，第一个解得开的胜出。
+        结果写回库：能用的置顶，这次打不开的整段挪到末尾，下次直接从
+        可用的那个开始。
+
+        尝试在后台线程做——解码可能很慢（MIDI 首次要解析音色库），
+        不能占着界面。完成后回主线程回调。
+
+        一首歌有几个位置、哪个坏了、试了几次，全在这个函数里面，
+        调用方拿到的只有「一个可播的源」或「空」。
+
+        回调在主线程执行。prepared 为空时 error 是最后一次失败的原因。 */
+    void prepareTrack(qint64 trackId,
+                      std::function<void(std::optional<DecoderFactory::PreparedSource> prepared,
+                                         QString error)> done);
 
     TrackListModel m_queueModel;
     QVector<TrackRecord> m_queueSource;   // 用于随机播放的原始顺序

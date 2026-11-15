@@ -1,4 +1,6 @@
 #include "LibraryDatabase.h"
+
+#include <QThread>
 #include "audio/LoudnessAnalyzer.h"
 
 #include <QSqlQuery>
@@ -66,7 +68,7 @@ bool LibraryDatabase::open(const QString &filePath, QString *error)
         return false;
     }
 
-    QSqlQuery pragma(m_db);
+    QSqlQuery pragma(db());
     pragma.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
     pragma.exec(QStringLiteral("PRAGMA journal_mode = WAL"));
 
@@ -77,6 +79,20 @@ bool LibraryDatabase::open(const QString &filePath, QString *error)
 
 void LibraryDatabase::close()
 {
+    /* 其余线程的连接先撤，再收主线程那条 */
+    {
+        QMutexLocker lock(&m_threadDbLock);
+        for (auto it = m_threadDb.begin(); it != m_threadDb.end(); ++it) {
+            const QString name = it.value().connectionName();
+            if (it.value().isOpen())
+                it.value().close();
+            it.value() = QSqlDatabase();
+            if (!name.isEmpty())
+                QSqlDatabase::removeDatabase(name);
+        }
+        m_threadDb.clear();
+    }
+
     if (m_db.isOpen())
         m_db.close();
     m_db = QSqlDatabase();
@@ -84,6 +100,55 @@ void LibraryDatabase::close()
         QSqlDatabase::removeDatabase(m_connection);
         m_connection.clear();
     }
+}
+
+QSqlDatabase LibraryDatabase::db() const
+{
+    /* 主线程直接用 open() 建的那条 */
+    if (QThread::currentThread() == thread())
+        return m_db;
+
+    const Qt::HANDLE key = QThread::currentThreadId();
+
+    QMutexLocker lock(&m_threadDbLock);
+    const auto it = m_threadDb.constFind(key);
+    if (it != m_threadDb.constEnd() && it.value().isOpen())
+        return it.value();
+
+    /* 首次在这个线程上访问：开一条自己的连接，连到同一个文件。
+       路径模板取自主线程那条，不必再传进来。 */
+    const QString name = QStringLiteral("swizu_library_%1").arg(quintptr(key));
+    QSqlDatabase conn = QSqlDatabase::contains(name)
+                            ? QSqlDatabase::database(name)
+                            : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+    conn.setDatabaseName(m_path);
+    if (!conn.open()) {
+        qWarning() << "[db] 线程连接打不开:" << conn.lastError().text();
+        return conn;
+    }
+
+    /* 与主线程一致的会话设置。busy_timeout 是写排队的兜底：
+       锁之外的意外撞车不至于立刻失败。 */
+    QSqlQuery pragma(conn);
+    pragma.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+    pragma.exec(QStringLiteral("PRAGMA journal_mode = WAL"));
+    pragma.exec(QStringLiteral("PRAGMA busy_timeout = 5000"));
+
+    m_threadDb.insert(key, conn);
+    return conn;
+}
+
+LibraryDatabase::WriteLock::WriteLock(const LibraryDatabase *db)
+    : m_owner(db)
+{
+    if (m_owner)
+        m_owner->m_writeLock.lock();
+}
+
+LibraryDatabase::WriteLock::~WriteLock()
+{
+    if (m_owner)
+        m_owner->m_writeLock.unlock();
 }
 
 bool LibraryDatabase::ensureSchema(QString *error)
@@ -98,7 +163,7 @@ bool LibraryDatabase::ensureSchema(QString *error)
         " envelope BLOB, version INTEGER NOT NULL DEFAULT 0,"
         " updated_at INTEGER NOT NULL DEFAULT 0)");
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     const QStringList stmts = {
         QStringLiteral(
             "CREATE TABLE IF NOT EXISTS tracks ("
@@ -194,7 +259,7 @@ bool LibraryDatabase::ensureSchema(QString *error)
     /* 旧库迁移：建表之后再补 cover_path 列（针对本列引入之前创建的数据库） */
     {
         bool hasCover = false;
-        QSqlQuery info(m_db);
+        QSqlQuery info(db());
         if (info.exec(QStringLiteral("PRAGMA table_info(tracks)"))) {
             while (info.next()) {
                 if (info.value(1).toString() == QLatin1String("cover_path"))
@@ -202,12 +267,12 @@ bool LibraryDatabase::ensureSchema(QString *error)
             }
         }
         if (!hasCover) {
-            QSqlQuery alter(m_db);
+            QSqlQuery alter(db());
             alter.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN cover_path TEXT DEFAULT ''"));
         }
 
         bool hasLiked = false;
-        QSqlQuery info2(m_db);
+        QSqlQuery info2(db());
         if (info2.exec(QStringLiteral("PRAGMA table_info(tracks)"))) {
             while (info2.next()) {
                 if (info2.value(1).toString() == QLatin1String("liked"))
@@ -215,13 +280,13 @@ bool LibraryDatabase::ensureSchema(QString *error)
             }
         }
         if (!hasLiked) {
-            QSqlQuery alter2(m_db);
+            QSqlQuery alter2(db());
             alter2.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN liked INTEGER DEFAULT 0"));
         }
 
         bool hasSystem = false;
         bool hasCoverHash = false;
-        QSqlQuery info3(m_db);
+        QSqlQuery info3(db());
         if (info3.exec(QStringLiteral("PRAGMA table_info(playlists)"))) {
             while (info3.next()) {
                 const QString column = info3.value(1).toString();
@@ -232,24 +297,24 @@ bool LibraryDatabase::ensureSchema(QString *error)
             }
         }
         if (!hasSystem) {
-            QSqlQuery alter3(m_db);
+            QSqlQuery alter3(db());
             alter3.exec(QStringLiteral("ALTER TABLE playlists ADD COLUMN is_system INTEGER DEFAULT 0"));
         }
         if (!hasCoverHash) {
-            QSqlQuery alterCover(m_db);
+            QSqlQuery alterCover(db());
             alterCover.exec(QStringLiteral(
                 "ALTER TABLE playlists ADD COLUMN cover_hash TEXT DEFAULT ''"));
         }
 
         /* 早先的库没有路径表：把每首曲目的 tracks.path 补成它的第一条路径。
            INSERT OR IGNORE 让这一步可以反复跑。 */
-        QSqlQuery seedPaths(m_db);
+        QSqlQuery seedPaths(db());
         seedPaths.exec(QStringLiteral(
             "INSERT OR IGNORE INTO track_paths (track_id, path, priority)"
             " SELECT id, path, 0 FROM tracks WHERE path IS NOT NULL AND path <> ''"));
 
         bool hasExtra = false;
-        QSqlQuery info4(m_db);
+        QSqlQuery info4(db());
         if (info4.exec(QStringLiteral("PRAGMA table_info(tracks)"))) {
             while (info4.next()) {
                 if (info4.value(1).toString() == QLatin1String("extra"))
@@ -257,20 +322,20 @@ bool LibraryDatabase::ensureSchema(QString *error)
             }
         }
         if (!hasExtra) {
-            QSqlQuery alter4(m_db);
+            QSqlQuery alter4(db());
             alter4.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN extra TEXT DEFAULT ''"));
         }
 
         /* 电平测量结果。NULL 表示"还没测过"，与"测得 0 dBFS"是两回事 */
         auto ensureTrackColumn = [this](const char *name, const char *definition) {
-            QSqlQuery info(m_db);
+            QSqlQuery info(db());
             if (!info.exec(QStringLiteral("PRAGMA table_info(tracks)")))
                 return;
             while (info.next()) {
                 if (info.value(1).toString() == QLatin1String(name))
                     return;
             }
-            QSqlQuery alter(m_db);
+            QSqlQuery alter(db());
             alter.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN %1 %2")
                            .arg(QLatin1String(name), QLatin1String(definition)));
         };
@@ -282,7 +347,7 @@ bool LibraryDatabase::ensureSchema(QString *error)
         /* 电平表的结构要跟测量口径严格对上：新口径的列补上，旧口径的列删掉。
            留着不用的列，看库的人会以为还有几条数据在生效。 */
         auto hasLoudnessColumn = [this](const QString &name) {
-            QSqlQuery info(m_db);
+            QSqlQuery info(db());
             if (!info.exec(QStringLiteral("PRAGMA table_info(track_loudness)")))
                 return false;
             while (info.next()) {
@@ -296,7 +361,7 @@ bool LibraryDatabase::ensureSchema(QString *error)
                                                             const QString &definition) {
             if (hasLoudnessColumn(name))
                 return;
-            QSqlQuery alter(m_db);
+            QSqlQuery alter(db());
             alter.exec(QStringLiteral("ALTER TABLE track_loudness ADD COLUMN %1 %2")
                            .arg(name, definition));
         };
@@ -310,7 +375,7 @@ bool LibraryDatabase::ensureSchema(QString *error)
             const QString name = QLatin1String(legacy);
             if (!hasLoudnessColumn(name))
                 continue;
-            QSqlQuery drop(m_db);
+            QSqlQuery drop(db());
             drop.exec(QStringLiteral("ALTER TABLE track_loudness DROP COLUMN %1").arg(name));
         }
     }
@@ -321,7 +386,7 @@ qint64 LibraryDatabase::trackIdByHash(const QString &contentHash, qint64 duratio
 {
     if (contentHash.isEmpty())
         return -1;
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("SELECT id FROM tracks WHERE content_hash = ? AND duration_ms = ?"));
     q.addBindValue(contentHash);
     q.addBindValue(durationMs);
@@ -332,9 +397,12 @@ qint64 LibraryDatabase::trackIdByHash(const QString &contentHash, qint64 duratio
 
 bool LibraryDatabase::refreshTrack(qint64 id, const TrackRecord &rec)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     /* content_hash 上有 UNIQUE 约束：如果新哈希撞上了另一首，这条 UPDATE
        会直接失败，不会把库写坏。调用方据此判断冲突。 */
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "UPDATE tracks SET content_hash=?, container=?, codec=?, title=?, artist=?, album=?,"
         " duration_ms=?, sample_rate=?, channels=?, bit_depth=?, file_size=?, extra=?"
@@ -368,7 +436,7 @@ LoudnessRecord LibraryDatabase::trackLoudness(qint64 trackId) const
     if (trackId <= 0)
         return out;
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "SELECT peak_db, sparsity_db, lufs_bs1770, lufs_sparsity, envelope, version"
         " FROM track_loudness WHERE track_id = ?"));
@@ -391,7 +459,7 @@ QHash<qint64, LoudnessRecord> LibraryDatabase::trackLoudnessOfPlaylist(qint64 pl
     if (playlistId <= 0)
         return out;
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "SELECT l.track_id, l.peak_db, l.sparsity_db, l.lufs_bs1770,"
         " l.lufs_sparsity, l.envelope, l.version"
@@ -416,10 +484,13 @@ QHash<qint64, LoudnessRecord> LibraryDatabase::trackLoudnessOfPlaylist(qint64 pl
 
 bool LibraryDatabase::saveTrackLoudness(qint64 trackId, const LoudnessRecord &rec)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     if (trackId <= 0 || !rec.valid)
         return false;
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "INSERT INTO track_loudness (track_id, peak_db, sparsity_db, lufs_bs1770,"
         " lufs_sparsity, envelope, version, updated_at)"
@@ -446,9 +517,12 @@ bool LibraryDatabase::saveTrackLoudness(qint64 trackId, const LoudnessRecord &re
 
 bool LibraryDatabase::dropTrackLoudness(qint64 trackId)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     if (trackId <= 0)
         return false;
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("DELETE FROM track_loudness WHERE track_id = ?"));
     q.addBindValue(trackId);
     return q.exec();
@@ -456,13 +530,16 @@ bool LibraryDatabase::dropTrackLoudness(qint64 trackId)
 
 bool LibraryDatabase::renameCover(const QString &oldHash, const QString &newHash)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     if (oldHash.isEmpty() || newHash.isEmpty() || oldHash == newHash)
         return false;
     /* 新哈希下已经有封面就不动，避免主键冲突 */
     if (hasCover(newHash))
         return false;
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("UPDATE cover_cache SET content_hash = ? WHERE content_hash = ?"));
     q.addBindValue(newHash);
     q.addBindValue(oldHash);
@@ -471,7 +548,10 @@ bool LibraryDatabase::renameCover(const QString &oldHash, const QString &newHash
 
 qint64 LibraryDatabase::insertTrack(const TrackRecord &rec, QString *error)
 {
-    QSqlQuery q(m_db);
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "INSERT INTO tracks (path, content_hash, container, codec, title, artist, album,"
         " duration_ms, sample_rate, channels, bit_depth, file_size, added_at, cover_path, extra)"
@@ -506,7 +586,10 @@ qint64 LibraryDatabase::insertTrack(const TrackRecord &rec, QString *error)
 
 bool LibraryDatabase::updateTrackMetadata(qint64 id, const TrackRecord &rec)
 {
-    QSqlQuery q(m_db);
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "UPDATE tracks SET title=?, artist=?, album=?, duration_ms=?,"
         " sample_rate=?, channels=?, bit_depth=?, extra=? WHERE id=?"));
@@ -556,7 +639,7 @@ static const char *kTrackColumns =
 
 TrackRecord LibraryDatabase::trackByPath(const QString &path) const
 {
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("SELECT %1 FROM tracks WHERE path = ?").arg(QString::fromLatin1(kTrackColumns)));
     q.addBindValue(path);
     if (q.exec() && q.next())
@@ -564,10 +647,33 @@ TrackRecord LibraryDatabase::trackByPath(const QString &path) const
     return {};
 }
 
+TrackRecord LibraryDatabase::trackByAnyPath(const QString &path) const
+{
+    if (path.isEmpty())
+        return {};
+
+    /* 先按首选路径找：绝大多数情况一条就能命中 */
+    TrackRecord found = trackByPath(path);
+    if (found.id > 0)
+        return found;
+
+    /* 没中就在路径表里找。一首曲目的任一位置都算它自己。 */
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral(
+        "SELECT %1 FROM tracks WHERE id ="
+        " (SELECT track_id FROM track_paths WHERE path = ? LIMIT 1)")
+                  .arg(QString::fromLatin1(kTrackColumns)));
+    q.addBindValue(path);
+    if (q.exec() && q.next())
+        return readTrackRow(q);
+
+    return {};
+}
+
 QVector<TrackRecord> LibraryDatabase::allTracks() const
 {
     QVector<TrackRecord> out;
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     if (q.exec(QStringLiteral("SELECT %1 FROM tracks ORDER BY artist, album, title")
                    .arg(QString::fromLatin1(kTrackColumns)))) {
         while (q.next())
@@ -578,7 +684,7 @@ QVector<TrackRecord> LibraryDatabase::allTracks() const
 
 TrackRecord LibraryDatabase::track(qint64 id) const
 {
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("SELECT %1 FROM tracks WHERE id = ?").arg(QString::fromLatin1(kTrackColumns)));
     q.addBindValue(id);
     if (q.exec() && q.next())
@@ -590,12 +696,15 @@ qint64 LibraryDatabase::createPlaylist(const QString &name, const QString &cover
                                        const QByteArray &coverData, const QString &coverMime,
                                        QString *error)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     /* 先落封面再建记录：反过来的话，歌单会有一小段时间指向还取不到的图。
        存失败不当致命错误——封面是装饰，名字才是用户真正要的东西。 */
     if (!coverHash.isEmpty() && !coverData.isEmpty())
         saveCover(coverHash, coverData, coverMime);
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "INSERT INTO playlists (name, cover_hash, created_at) VALUES (?, ?, ?)"));
     q.addBindValue(name);
@@ -613,11 +722,14 @@ qint64 LibraryDatabase::createPlaylist(const QString &name, const QString &cover
 
 qint64 LibraryDatabase::ensureLikedPlaylist()
 {
-    QSqlQuery find(m_db);
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
+    QSqlQuery find(db());
     if (find.exec(QStringLiteral("SELECT id FROM playlists WHERE is_system = 1 LIMIT 1")) && find.next())
         return find.value(0).toLongLong();
 
-    QSqlQuery create(m_db);
+    QSqlQuery create(db());
     create.prepare(QStringLiteral("INSERT INTO playlists (name, is_system, created_at) VALUES (?, 1, ?)"));
     create.addBindValue(QStringLiteral("我喜欢的音乐"));
     create.addBindValue(QDateTime::currentSecsSinceEpoch());
@@ -630,10 +742,13 @@ bool LibraryDatabase::updatePlaylist(qint64 id, const QString &name, CoverAction
                                      const QString &coverHash, const QByteArray &coverData,
                                      const QString &coverMime)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     if (name.trimmed().isEmpty())
         return false;
 
-    QSqlQuery check(m_db);
+    QSqlQuery check(db());
     check.prepare(QStringLiteral("SELECT is_system FROM playlists WHERE id = ?"));
     check.addBindValue(id);
     if (check.exec() && check.next() && check.value(0).toInt() != 0)
@@ -644,7 +759,7 @@ bool LibraryDatabase::updatePlaylist(qint64 id, const QString &name, CoverAction
     if (coverAction == CoverAction::Set && !coverHash.isEmpty() && !coverData.isEmpty())
         saveCover(coverHash, coverData, coverMime);
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     switch (coverAction) {
     case CoverAction::Set:
         q.prepare(QStringLiteral("UPDATE playlists SET name = ?, cover_hash = ? WHERE id = ?"));
@@ -671,14 +786,17 @@ bool LibraryDatabase::updatePlaylist(qint64 id, const QString &name, CoverAction
 
 bool LibraryDatabase::removePlaylist(qint64 id)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     /* 系统歌单受保护 */
-    QSqlQuery check(m_db);
+    QSqlQuery check(db());
     check.prepare(QStringLiteral("SELECT is_system FROM playlists WHERE id = ?"));
     check.addBindValue(id);
     if (check.exec() && check.next() && check.value(0).toInt() != 0)
         return false;
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("DELETE FROM playlists WHERE id = ?"));
     q.addBindValue(id);
     const bool ok = q.exec();
@@ -690,7 +808,7 @@ bool LibraryDatabase::removePlaylist(qint64 id)
 QVector<PlaylistRecord> LibraryDatabase::playlists() const
 {
     QVector<PlaylistRecord> out;
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     if (q.exec(QStringLiteral(
             /* 封面三级回退：用户指定的图片 → 指定的曲目 → 歌单首曲 */
             "SELECT p.id, p.name,"
@@ -730,11 +848,14 @@ PlaylistRecord LibraryDatabase::playlist(qint64 id) const
 
 bool LibraryDatabase::reorderPlaylistItems(qint64 playlistId, const QVector<qint64> &orderedIds)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     if (playlistId <= 0 || orderedIds.isEmpty())
         return false;
 
-    m_db.transaction();
-    QSqlQuery upd(m_db);
+    db().transaction();
+    QSqlQuery upd(db());
     upd.prepare(QStringLiteral(
         "UPDATE playlist_items SET position = ? WHERE playlist_id = ? AND track_id = ?"));
     for (int i = 0; i < orderedIds.size(); ++i) {
@@ -743,16 +864,16 @@ bool LibraryDatabase::reorderPlaylistItems(qint64 playlistId, const QVector<qint
         upd.addBindValue(orderedIds.at(i));
         if (!upd.exec()) {
             setError(upd.lastError().text());
-            m_db.rollback();
+            db().rollback();
             return false;
         }
     }
-    return m_db.commit();
+    return db().commit();
 }
 
 bool LibraryDatabase::addTrackToPlaylist(qint64 playlistId, qint64 trackId)
 {
-    QSqlQuery pos(m_db);
+    QSqlQuery pos(db());
     pos.prepare(QStringLiteral(
         "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_items WHERE playlist_id = ?"));
     pos.addBindValue(playlistId);
@@ -760,7 +881,7 @@ bool LibraryDatabase::addTrackToPlaylist(qint64 playlistId, qint64 trackId)
     if (pos.exec() && pos.next())
         position = pos.value(0).toInt();
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "INSERT OR IGNORE INTO playlist_items (playlist_id, track_id, position) VALUES (?,?,?)"));
     q.addBindValue(playlistId);
@@ -774,7 +895,7 @@ bool LibraryDatabase::addTrackToPlaylist(qint64 playlistId, qint64 trackId)
 
 bool LibraryDatabase::isTrackInPlaylist(qint64 playlistId, qint64 trackId) const
 {
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("SELECT 1 FROM playlist_items WHERE playlist_id = ? AND track_id = ? LIMIT 1"));
     q.addBindValue(playlistId);
     q.addBindValue(trackId);
@@ -783,7 +904,10 @@ bool LibraryDatabase::isTrackInPlaylist(qint64 playlistId, qint64 trackId) const
 
 bool LibraryDatabase::removeTrackFromPlaylist(qint64 playlistId, qint64 trackId)
 {
-    QSqlQuery q(m_db);
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("DELETE FROM playlist_items WHERE playlist_id = ? AND track_id = ?"));
     q.addBindValue(playlistId);
     q.addBindValue(trackId);
@@ -796,7 +920,7 @@ bool LibraryDatabase::removeTrackFromPlaylist(qint64 playlistId, qint64 trackId)
 QVector<TrackRecord> LibraryDatabase::playlistTracks(qint64 playlistId) const
 {
     QVector<TrackRecord> out;
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "SELECT t.id, t.path, t.content_hash, t.container, t.codec, t.title, t.artist, t.album,"
         " t.duration_ms, t.sample_rate, t.channels, t.bit_depth, t.file_size, t.added_at, t.cover_path, t.liked,"
@@ -813,10 +937,13 @@ QVector<TrackRecord> LibraryDatabase::playlistTracks(qint64 playlistId) const
 
 bool LibraryDatabase::saveCover(const QString &contentHash, const QByteArray &full, const QString &mime)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     if (contentHash.isEmpty() || full.isEmpty())
         return false;
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "INSERT INTO cover_cache (content_hash, thumb, full, mime, updated_at)"
         " VALUES (?,?,?,?,?)"
@@ -833,7 +960,7 @@ bool LibraryDatabase::saveCover(const QString &contentHash, const QByteArray &fu
 
 QByteArray LibraryDatabase::coverFull(const QString &contentHash) const
 {
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("SELECT full FROM cover_cache WHERE content_hash = ?"));
     q.addBindValue(contentHash);
     if (q.exec() && q.next())
@@ -843,7 +970,7 @@ QByteArray LibraryDatabase::coverFull(const QString &contentHash) const
 
 bool LibraryDatabase::hasCover(const QString &contentHash) const
 {
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("SELECT 1 FROM cover_cache WHERE content_hash = ? LIMIT 1"));
     q.addBindValue(contentHash);
     return q.exec() && q.next();
@@ -851,7 +978,10 @@ bool LibraryDatabase::hasCover(const QString &contentHash) const
 
 bool LibraryDatabase::removeTrack(qint64 id)
 {
-    QSqlQuery q(m_db);
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("DELETE FROM tracks WHERE id = ?"));
     q.addBindValue(id);
     const bool ok = q.exec();
@@ -866,7 +996,7 @@ LoudnessSettings LibraryDatabase::loudnessSettings() const
 {
     LoudnessSettings out;
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     if (q.exec(QStringLiteral("SELECT mode, fixed_target_db, global_upper_db,"
                               " global_delta_db, computed_at FROM loudness_config WHERE id = 1"))
         && q.next()) {
@@ -882,7 +1012,10 @@ LoudnessSettings LibraryDatabase::loudnessSettings() const
 
 bool LibraryDatabase::saveLoudnessSettings(const LoudnessSettings &cfg)
 {
-    QSqlQuery q(m_db);
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "INSERT INTO loudness_config (id, mode, fixed_target_db, global_upper_db,"
         " global_delta_db, computed_at, updated_at) VALUES (1,?,?,?,?,?,?)"
@@ -912,7 +1045,7 @@ QHash<qint64, LoudnessRecord> LibraryDatabase::allTrackLoudness() const
 {
     QHash<qint64, LoudnessRecord> out;
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     if (!q.exec(QStringLiteral(
             "SELECT track_id, peak_db, sparsity_db, lufs_bs1770, lufs_sparsity,"
             " envelope, version FROM track_loudness")))
@@ -936,7 +1069,7 @@ double LibraryDatabase::upperLoudnessBound(bool *ok) const
 {
     /* 上限定义：把每首都拉到同一响度时，最尖那首刚好不碰 -1 dBFS 的那个目标。
        等价于 min over 曲目( -1.0 - (peak - lufs) )。 */
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "SELECT MIN(-1.0 - (peak_db - lufs_sparsity)) FROM track_loudness"
         " WHERE version = ? AND peak_db IS NOT NULL AND lufs_sparsity IS NOT NULL"));
@@ -955,7 +1088,7 @@ double LibraryDatabase::upperLoudnessBound(bool *ok) const
 QHash<qint64, double> LibraryDatabase::gainOffsets() const
 {
     QHash<qint64, double> out;
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     if (q.exec(QStringLiteral("SELECT track_id, delta_db FROM track_gain_offset"))) {
         while (q.next()) {
             const double d = q.value(1).toDouble();
@@ -970,7 +1103,7 @@ double LibraryDatabase::gainOffset(qint64 trackId) const
 {
     if (trackId <= 0)
         return 0.0;
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("SELECT delta_db FROM track_gain_offset WHERE track_id = ?"));
     q.addBindValue(trackId);
     if (q.exec() && q.next())
@@ -980,18 +1113,21 @@ double LibraryDatabase::gainOffset(qint64 trackId) const
 
 bool LibraryDatabase::setGainOffset(qint64 trackId, double deltaDb)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     if (trackId <= 0)
         return false;
 
     /* 归零就删行：库里只留真正调过的，筛选与统计才不会掺水 */
     if (qAbs(deltaDb) < 0.001) {
-        QSqlQuery del(m_db);
+        QSqlQuery del(db());
         del.prepare(QStringLiteral("DELETE FROM track_gain_offset WHERE track_id = ?"));
         del.addBindValue(trackId);
         return del.exec();
     }
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "INSERT INTO track_gain_offset (track_id, delta_db, updated_at) VALUES (?,?,?)"
         " ON CONFLICT(track_id) DO UPDATE SET delta_db=excluded.delta_db,"
@@ -1007,9 +1143,12 @@ bool LibraryDatabase::setGainOffset(qint64 trackId, double deltaDb)
 
 bool LibraryDatabase::clearGainOffsets(const QVector<qint64> &trackIds)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     /* 空参数视为全部清空 */
     if (trackIds.isEmpty()) {
-        QSqlQuery all(m_db);
+        QSqlQuery all(db());
         if (!all.exec(QStringLiteral("DELETE FROM track_gain_offset"))) {
             setError(all.lastError().text());
             return false;
@@ -1017,24 +1156,24 @@ bool LibraryDatabase::clearGainOffsets(const QVector<qint64> &trackIds)
         return true;
     }
 
-    m_db.transaction();
-    QSqlQuery q(m_db);
+    db().transaction();
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("DELETE FROM track_gain_offset WHERE track_id = ?"));
     for (qint64 id : trackIds) {
         q.addBindValue(id);
         if (!q.exec()) {
             setError(q.lastError().text());
-            m_db.rollback();
+            db().rollback();
             return false;
         }
     }
-    return m_db.commit();
+    return db().commit();
 }
 
 QVector<qint64> LibraryDatabase::tracksWithGainOffset() const
 {
     QVector<qint64> out;
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     if (q.exec(QStringLiteral("SELECT track_id FROM track_gain_offset"))) {
         while (q.next())
             out.append(q.value(0).toLongLong());
@@ -1044,9 +1183,12 @@ QVector<qint64> LibraryDatabase::tracksWithGainOffset() const
 
 bool LibraryDatabase::removeCover(const QString &contentHash)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     if (contentHash.isEmpty())
         return false;
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("DELETE FROM cover_cache WHERE content_hash = ?"));
     q.addBindValue(contentHash);
     return q.exec();
@@ -1054,7 +1196,10 @@ bool LibraryDatabase::removeCover(const QString &contentHash)
 
 bool LibraryDatabase::setLiked(qint64 id, bool liked)
 {
-    QSqlQuery q(m_db);
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("UPDATE tracks SET liked = ? WHERE id = ?"));
     q.addBindValue(liked ? 1 : 0);
     q.addBindValue(id);
@@ -1072,19 +1217,19 @@ bool LibraryDatabase::addTrackPath(qint64 trackId, const QString &path)
         return false;
 
     /* 这条路径已经被任何曲目占着就不动：一个文件只属于一首曲目 */
-    QSqlQuery exists(m_db);
+    QSqlQuery exists(db());
     exists.prepare(QStringLiteral("SELECT 1 FROM track_paths WHERE path = ?"));
     exists.addBindValue(path);
     if (exists.exec() && exists.next())
         return false;
 
-    QSqlQuery maxQ(m_db);
+    QSqlQuery maxQ(db());
     maxQ.prepare(QStringLiteral(
         "SELECT COALESCE(MAX(priority), -1) + 1 FROM track_paths WHERE track_id = ?"));
     maxQ.addBindValue(trackId);
     const int priority = (maxQ.exec() && maxQ.next()) ? maxQ.value(0).toInt() : 0;
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "INSERT OR IGNORE INTO track_paths (track_id, path, priority) VALUES (?,?,?)"));
     q.addBindValue(trackId);
@@ -1102,7 +1247,7 @@ bool LibraryDatabase::addTrackPath(qint64 trackId, const QString &path)
 QStringList LibraryDatabase::trackPaths(qint64 trackId) const
 {
     QStringList out;
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "SELECT path FROM track_paths WHERE track_id = ? ORDER BY priority, rowid"));
     q.addBindValue(trackId);
@@ -1116,6 +1261,9 @@ QStringList LibraryDatabase::trackPaths(qint64 trackId) const
 bool LibraryDatabase::reorderTrackPaths(qint64 trackId, const QString &okPath,
                                        const QStringList &failed)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     if (trackId <= 0)
         return false;
 
@@ -1145,8 +1293,8 @@ bool LibraryDatabase::reorderTrackPaths(qint64 trackId, const QString &okPath,
     if (ordered == paths)
         return true;   // 已经是这个顺序，不必写库
 
-    m_db.transaction();
-    QSqlQuery upd(m_db);
+    db().transaction();
+    QSqlQuery upd(db());
     upd.prepare(QStringLiteral(
         "UPDATE track_paths SET priority = ? WHERE track_id = ? AND path = ?"));
     for (int i = 0; i < ordered.size(); ++i) {
@@ -1159,24 +1307,27 @@ bool LibraryDatabase::reorderTrackPaths(qint64 trackId, const QString &okPath,
     /* tracks.path 始终等于首选路径，让所有读路径的地方看到同一个答案。
        一个都没打开成功时 okPath 为空，首选不动——没有更好的选择。 */
     if (!okPath.isEmpty()) {
-        QSqlQuery sync(m_db);
+        QSqlQuery sync(db());
         sync.prepare(QStringLiteral("UPDATE tracks SET path = ? WHERE id = ?"));
         sync.addBindValue(okPath);
         sync.addBindValue(trackId);
         sync.exec();
     }
 
-    return m_db.commit();
+    return db().commit();
 }
 
 /* ---------------------------------------------------------------- 歌词 */
 
 bool LibraryDatabase::saveLyrics(qint64 trackId, const QString &format, const QString &content)
 {
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
     if (trackId <= 0 || content.isEmpty())
         return false;
 
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral(
         "INSERT INTO lyrics (track_id, format, content, updated_at) VALUES (?,?,?,?)"
         " ON CONFLICT(track_id) DO UPDATE SET"
@@ -1195,7 +1346,7 @@ bool LibraryDatabase::saveLyrics(qint64 trackId, const QString &format, const QS
 
 bool LibraryDatabase::lyricsOf(qint64 trackId, QString *format, QString *content) const
 {
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("SELECT format, content FROM lyrics WHERE track_id = ?"));
     q.addBindValue(trackId);
     if (!q.exec() || !q.next())
@@ -1210,7 +1361,7 @@ bool LibraryDatabase::lyricsOf(qint64 trackId, QString *format, QString *content
 
 bool LibraryDatabase::hasLyrics(qint64 trackId) const
 {
-    QSqlQuery q(m_db);
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("SELECT 1 FROM lyrics WHERE track_id = ?"));
     q.addBindValue(trackId);
     return q.exec() && q.next();
@@ -1218,7 +1369,10 @@ bool LibraryDatabase::hasLyrics(qint64 trackId) const
 
 bool LibraryDatabase::removeLyrics(qint64 trackId)
 {
-    QSqlQuery q(m_db);
+    /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
+    WriteLock writeLock(this);
+
+    QSqlQuery q(db());
     q.prepare(QStringLiteral("DELETE FROM lyrics WHERE track_id = ?"));
     q.addBindValue(trackId);
     return q.exec();

@@ -58,33 +58,26 @@ void PlaybackService::prepareNextTrack()
         return;
 
     const int next = m_index + 1;
-    const QString path = (next >= 0 && next < m_queueModel.count())
-                             ? m_queueModel.trackAt(next).path
-                             : QString();
-
-    if (path.isEmpty()) {
+    if (next < 0 || next >= m_queueModel.count()) {
         m_player->prepareNext(QString());
         return;
     }
 
+    const qint64 nextId = m_queueModel.trackAt(next).id;
     const quint64 token = ++m_nextToken;
 
-    /* 预载同样要解析音色库，不能占着界面线程 */
-    QtConcurrent::run([this, path, token] {
-        auto decoder = DecoderFactory::create(path);
-        QString error;
-        AudioFrame first;
-        if (!decoder || !decoder->open(path, &error) || !decoder->readFrame(first))
+    /* 预载和真正播放走同一条路：多位置回退、写回顺序都在 prepareTrack 里。
+       预载失败不影响当前播放，所以这里不提示用户。 */
+    prepareTrack(nextId, [this, token](auto prepared, QString error) {
+        if (token != m_nextToken)
             return;
 
-        QMetaObject::invokeMethod(
-            this,
-            [this, path, token, decoder = std::move(decoder), first]() mutable {
-                if (token != m_nextToken)
-                    return;
-                m_player->adoptNextPrepared(path, std::move(decoder), first);
-            },
-            Qt::QueuedConnection);
+        if (!prepared) {
+            qInfo().noquote() << "[play] 下一首预载失败:" << error;
+            return;
+        }
+        m_player->adoptNextPrepared(prepared->path, std::move(prepared->decoder),
+                                    prepared->first);
     });
 }
 
@@ -101,13 +94,6 @@ bool PlaybackService::playCurrent()
     const QString displayName = t.title.isEmpty() ? QFileInfo(t.path).completeBaseName()
                                                   : t.title;
 
-    /* 这首音乐可能记着好几个存放位置。挑哪个能读，是播放准备的一部分，
-       交给解码器工厂去做——它本来就是「按类型创建解码器」的唯一入口，
-       多条路径只是让它在失败时换一个再问一次。
-
-       候选顺序先从库里取好：数据库只能在主线程碰。 */
-    const QStringList candidates = pathCandidates(t.id);
-
     /* 先停掉当前输出，避免加载期间还在播上一首 */
     m_player->pause();
 
@@ -122,55 +108,30 @@ bool PlaybackService::playCurrent()
     emit trackChanged(t.id);
     emit queueChanged();
 
-    /* 打开文件、解析音色库这些重活都在后台做，界面线程只负责接管结果 */
-    QtConcurrent::run([this, trackId = t.id, candidates, token] {
-        QString error;
-        auto prepared = DecoderFactory::prepareFromAny(candidates, &error);
+    /* 解码在后台、可能很慢；路径回退、写回顺序都在 prepareTrack 里 */
+    prepareTrack(t.id, [this, token, displayName](auto prepared, QString error) {
+        if (token != m_loadToken)
+            return;   // 已被更新的播放请求取代
 
-        QMetaObject::invokeMethod(
-            this,
-            [this, trackId, candidates, token, prepared = std::move(prepared),
-             error]() mutable {
-                if (token != m_loadToken)
-                    return;   // 已被更新的播放请求取代
+        if (!prepared) {
+            qWarning().noquote() << "[play] 所有位置都打不开:" << displayName << error;
+            emit notice(QStringLiteral("文件缺失：%1").arg(displayName));
+            return;
+        }
 
-                if (!prepared) {
-                    /* 一个都打不开：把试过的挪到末尾，下次仍从头试 */
-                    m_db->reorderTrackPaths(trackId, {}, candidates);
+        QString adoptError;
+        if (!m_player->adoptPrepared(prepared->path, std::move(prepared->decoder),
+                                     prepared->first, &adoptError)) {
+            qWarning() << "[play] 接管失败:" << adoptError;
+            return;
+        }
 
-                    const TrackRecord rec = m_db->track(trackId);
-                    const QString name = rec.title.isEmpty()
-                                             ? QFileInfo(rec.path).completeBaseName()
-                                             : rec.title;
-                    qWarning().noquote() << "[play] 所有位置都打不开:" << name << error;
-                    emit notice(QStringLiteral("文件缺失：%1").arg(name));
-                    return;
-                }
+        m_player->play();
+        prepareNextTrack();
+        emit queueChanged();
 
-                /* 换过位置就把它提为首选，并把队列快照同步——
-                   那一行的高亮比的是路径。 */
-                if (prepared->path != candidates.first()) {
-                    QStringList missed = candidates;
-                    missed.removeAll(prepared->path);
-                    if (m_db->reorderTrackPaths(trackId, prepared->path, missed))
-                        patchPaths({ { trackId, prepared->path } });
-                }
-
-                QString adoptError;
-                if (!m_player->adoptPrepared(prepared->path, std::move(prepared->decoder),
-                                             prepared->first, &adoptError)) {
-                    qWarning() << "[play] 接管失败:" << adoptError;
-                    return;
-                }
-
-                m_player->play();
-                prepareNextTrack();
-                emit queueChanged();
-
-                /* 每次切歌落一次快照，异常退出也不会丢队列与播放位置 */
-                saveSession(false);
-            },
-            Qt::QueuedConnection);
+        /* 每次切歌落一次快照，异常退出也不会丢队列与播放位置 */
+        saveSession(false);
     });
 
     return true;
@@ -185,6 +146,52 @@ QStringList PlaybackService::pathCandidates(qint64 trackId) const
             paths << rec.path;
     }
     return paths;
+}
+
+void PlaybackService::prepareTrack(
+    qint64 trackId,
+    std::function<void(std::optional<DecoderFactory::PreparedSource>, QString)> done)
+{
+    const QStringList candidates = pathCandidates(trackId);
+    if (candidates.isEmpty()) {
+        done(std::nullopt, QStringLiteral("没有记录任何文件位置"));
+        return;
+    }
+
+    QtConcurrent::run([this, trackId, candidates, done = std::move(done)]() mutable {
+        QString error;
+        auto prepared = DecoderFactory::prepareFromAny(candidates, &error);
+
+        /* 顺序直接在这里写回去。数据库自己负责跨线程安全，
+           不必为了写一行数据再切回主线程。 */
+        if (prepared) {
+            /* 换过位置才需要写库。首选本来就是可用的时候什么都不做。 */
+            if (prepared->path != candidates.first()) {
+                QStringList missed = candidates;
+                missed.removeAll(prepared->path);
+                m_db->reorderTrackPaths(trackId, prepared->path, missed);
+            }
+        } else {
+            /* 一个都打不开：顺序仍写回去，下次还从头试，
+               但库里的顺序已经说明哪些位置不再可用。 */
+            m_db->reorderTrackPaths(trackId, {}, candidates);
+        }
+
+        /* 队列快照属于界面状态，回主线程改 */
+        if (prepared && prepared->path != candidates.first()) {
+            const QString changed = prepared->path;
+            QMetaObject::invokeMethod(this, [this, trackId, changed] {
+                patchPaths({ { trackId, changed } });
+            }, Qt::QueuedConnection);
+        }
+
+        QMetaObject::invokeMethod(
+            this,
+            [done = std::move(done), prepared = std::move(prepared), error]() mutable {
+                done(std::move(prepared), error);
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void PlaybackService::playQueueAt(int row)
@@ -446,17 +453,19 @@ void PlaybackService::removeFromQueue(int row)
         /* 下一首顶到当前位置；若删的是末尾，则回退到新的末尾 */
         m_index = qBound(0, row, int(q.size()) - 1);
 
-        const TrackRecord next = q.at(m_index);
-        QString error;
-        auto prepared = DecoderFactory::prepareFromAny(pathCandidates(next.id), &error);
-        if (prepared
-            && m_player->adoptPrepared(prepared->path, std::move(prepared->decoder),
-                                       prepared->first, &error)) {
+        prepareTrack(q.at(m_index).id, [this, wasPlaying](auto prepared, QString error) {
+            if (!prepared) {
+                qWarning() << "[queue] 删除当前曲目后加载失败:" << error;
+                return;
+            }
+            if (!m_player->adoptPrepared(prepared->path, std::move(prepared->decoder),
+                                         prepared->first, &error)) {
+                qWarning() << "[queue] 删除当前曲目后接管失败:" << error;
+                return;
+            }
             if (wasPlaying)
                 m_player->play();       // 原先在播就继续播，否则保持暂停
-        } else {
-            qWarning() << "[queue] 删除当前曲目后加载失败:" << error;
-        }
+        });
     } else if (row < m_index) {
         --m_index;
     }
@@ -595,7 +604,9 @@ void PlaybackService::restoreSession()
     queue.reserve(paths.size());
     int newIndex = 0;
     for (int i = 0; i < paths.size(); ++i) {
-        const TrackRecord t = m_db->trackByPath(paths.at(i));
+        /* 会话里存的是路径快照，曲目的首选路径可能已经换到别的位置，
+           所以按「任一条已知路径」找，而不是只认 tracks.path */
+        const TrackRecord t = m_db->trackByAnyPath(paths.at(i));
         if (t.id <= 0)
             continue;
         if (i <= savedIndex)
@@ -621,8 +632,6 @@ void PlaybackService::restoreSession()
        这里同样不能同步加载：启动瞬间界面还没画出来，解析音色库会把
        窗口冻住。放到后台准备，准备好再接管。 */
     const TrackRecord current = queue.at(m_index);
-    const QString path = current.path;
-    const QStringList candidates = pathCandidates(current.id);
     const quint64 token = ++m_loadToken;
 
     /* 标题、封面这些立刻到位，不必等音色库解析完 */
@@ -634,30 +643,25 @@ void PlaybackService::restoreSession()
         current.durationMs);
     emit trackChanged(current.id);
 
-    QtConcurrent::run([this, candidates, token, savedPos] {
-        QString error;
-        auto prepared = DecoderFactory::prepareFromAny(candidates, &error);
+    /* 与正常播放同一条路：多位置回退、写回顺序都由 prepareTrack 负责 */
+    prepareTrack(current.id, [this, token, savedPos](auto prepared, QString error) {
+        if (token != m_loadToken)
+            return;
+
         if (!prepared) {
             qWarning() << "[session] 恢复曲目失败:" << error;
             return;
         }
 
-        QMetaObject::invokeMethod(
-            this,
-            [this, token, savedPos, prepared = std::move(prepared)]() mutable {
-                if (token != m_loadToken)
-                    return;
-                QString adoptError;
-                if (!m_player->adoptPrepared(prepared->path, std::move(prepared->decoder),
-                                             prepared->first, &adoptError)) {
-                    qWarning() << "[session] 接管失败:" << adoptError;
-                    return;
-                }
-                /* 恢复后按当前曲目重新取一次增益 */
-                emit trackChanged(currentTrackId());
-                if (savedPos > 0)
-                    m_player->seek(savedPos);
-            },
-            Qt::QueuedConnection);
+        QString adoptError;
+        if (!m_player->adoptPrepared(prepared->path, std::move(prepared->decoder),
+                                     prepared->first, &adoptError)) {
+            qWarning() << "[session] 接管失败:" << adoptError;
+            return;
+        }
+        /* 恢复后按当前曲目重新取一次增益 */
+        emit trackChanged(currentTrackId());
+        if (savedPos > 0)
+            m_player->seek(savedPos);
     });
 }

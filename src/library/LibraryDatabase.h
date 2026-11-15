@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QMutex>
 #include <QObject>
+#include <QRecursiveMutex>
 #include <QSqlDatabase>
 #include <QVector>
 #include <QString>
@@ -105,6 +107,13 @@ public:
         所以时长也要对上——两个都一致才当成同一首。 */
     qint64 trackIdByHash(const QString &contentHash, qint64 durationMs) const;
     TrackRecord trackByPath(const QString &path) const;
+
+    /*! 按任意一条已知路径找曲目。
+
+        会话存档里存的是路径快照。曲目的首选路径可能已经换到别处
+        （原来那个失效了），这时只按 tracks.path 找就会漏掉——
+        所以还要在路径表里查一遍，那是这首曲目去过的所有位置。 */
+    TrackRecord trackByAnyPath(const QString &path) const;
     qint64 insertTrack(const TrackRecord &rec, QString *error = nullptr);
     bool updateTrackMetadata(qint64 id, const TrackRecord &rec);
     /*! 用重新探测到的结果整行覆盖（含 content_hash 与时长） */
@@ -234,8 +243,41 @@ private:
     bool ensureSchema(QString *error);
     void setError(const QString &e);
 
-    QSqlDatabase m_db;
+    /*! 当前线程该用的连接。
+
+        QSqlDatabase 不是线程安全的，一条连接只能被创建它的线程使用。
+        所以每个线程各开一条，连到同一个库文件：SQLite 允许这样并发，
+        WAL 模式下读也不会被写挡住。
+
+        调用方不必关心自己在哪个线程——用 db() 就行。 */
+    QSqlDatabase db() const;
+
+    /*! 写操作的串行化。
+
+        多线程各持一条连接时，SQLite 层面允许多读单写；两个线程同时写
+        会撞 SQLITE_BUSY。与其让调用方去重试，不如在这里排队。
+        读操作不加锁：WAL 让读看的是一致快照。 */
+    class WriteLock
+    {
+    public:
+        explicit WriteLock(const LibraryDatabase *db);
+        ~WriteLock();
+
+        WriteLock(const WriteLock &) = delete;
+        WriteLock &operator=(const WriteLock &) = delete;
+
+    private:
+        const LibraryDatabase *m_owner;
+    };
+
+    QSqlDatabase m_db;      //!< 主线程的连接，open() 时建立
     QString m_path;
     QString m_connection;
     QString m_lastError;
+
+    /*! 各线程的连接，键是线程 id。首次用到某个线程时才建。 */
+    mutable QHash<Qt::HANDLE, QSqlDatabase> m_threadDb;
+    mutable QMutex m_threadDbLock;
+
+    mutable QRecursiveMutex m_writeLock;
 };
