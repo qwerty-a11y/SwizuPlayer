@@ -38,43 +38,12 @@ Item {
         return Math.round(bytes / 1024) + " KB";
     }
 
-    function durationText(ms) {
-        if (!ms || ms <= 0)
-            return "";
-        const total = Math.round(ms / 1000);
-        const m = Math.floor(total / 60);
-        const s = total % 60;
-        return m + ":" + (s < 10 ? "0" + s : s);
-    }
+    /*! 插件报上来的附加属性，原样交给 Repeater 铺开。
+        哪一项该出现由格式自己决定——宿主不增删、不重排。 */
+    readonly property var rows: root.info.rows || []
 
-    /* 只把拿得到的项拼进来，顺序固定 */
-    readonly property var rows: {
-        const out = [];
-        const d = root.info;
-        if (!d || d.trackId === undefined)
-            return out;
-
-        if (d.artist)  out.push({ k: "作者", v: d.artist });
-        if (d.album)   out.push({ k: "专辑", v: d.album });
-        out.push({ k: "时长", v: root.durationText(d.durationMs) });
-        const size = root.sizeText(d.fileSize);
-        if (size.length > 0)
-            out.push({ k: "大小", v: size });
-
-        if (d.codec)         out.push({ k: "编码", v: d.codec });
-        if (d.container)     out.push({ k: "容器", v: d.container });
-        if (d.bitrateKbps > 0)
-            out.push({ k: "码率", v: Math.round(d.bitrateKbps) + " kbps" });
-        if (d.bitDepth > 0)  out.push({ k: "位深", v: d.bitDepth + " bit" });
-        if (d.sampleRate > 0)
-            out.push({ k: "采样率", v: (d.sampleRate / 1000).toFixed(1) + " kHz" });
-        if (d.channels > 0)
-            out.push({ k: "声道", v: d.channels === 1 ? "单声道"
-                                          : (d.channels === 2 ? "立体声"
-                                                              : d.channels + " 声道") });
-
-        return out.filter(function(r) { return r.v !== undefined && r.v !== null && String(r.v).length > 0; });
-    }
+    /*! 宿主负责的四项里，大小这一项要转成可读文字 */
+    readonly property string sizeLabel: root.sizeText(root.info.fileSize)
 
     Rectangle {
         anchors.fill: parent
@@ -127,37 +96,39 @@ Item {
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
-                    Txt {
-                        width: parent.width
-                        text: root.info.artist || ""
-                        visible: text.length > 0
-                        font.pixelSize: Constants.fsSmall
-                        color: Constants.inkMuted
-                        elide: Text.ElideRight
-                    }
                 }
             }
 
-            /* 属性清单 */
+            /* 属性清单。
+
+               宿主只保证「大小」这一项，其余全部来自插件——
+               哪一项该出现、叫什么名字，由格式自己决定。
+               插件不报的项这里就不会有，不会出现空行或「未知」。 */
             Column {
                 width: parent.width
                 spacing: 6
 
                 Repeater {
-                    model: root.rows
+                    model: {
+                        const list = [];
+                        if (root.sizeLabel.length > 0)
+                            list.push({ label: "大小", value: root.sizeLabel });
+                        return list.concat(root.rows);
+                    }
+
                     delegate: Row {
                         width: parent.width
                         spacing: 12
 
                         Txt {
-                            text: modelData.k
-                            width: 64
+                            text: modelData.label
+                            width: 76
                             font.pixelSize: Constants.fsSmall
                             color: Constants.inkFaint
                         }
                         Txt {
-                            text: modelData.v
-                            width: parent.width - 76
+                            width: parent.width - 88
+                            text: modelData.value
                             font.pixelSize: Constants.fsSmall
                             color: Constants.ink
                             elide: Text.ElideRight

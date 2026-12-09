@@ -38,7 +38,7 @@ extern "C" {
 #endif
 
 /* 接口版本：宿主与插件必须一致 */
-#define SWIZU_PLUGIN_API_VERSION 3u
+#define SWIZU_PLUGIN_API_VERSION 4u
 
 /* open() 的行为标志。插件据此决定读源文件还是读宿主的缓存产物，
    具体怎么用由插件自己解释。 */
@@ -135,6 +135,27 @@ typedef struct SwizuSettingSpec {
     /* PATH 用：文件过滤器，例如 "SoundFont (*.sf2 *.sf3)" */
     const char *filter;
 } SwizuSettingSpec;
+
+/* 一条属性：显示名 + 显示值，都是 UTF-8。
+
+   两项都由插件负责生命周期，至少在下一次同类调用之前有效。
+   用线程局部或静态缓冲是常见做法。
+
+   宿主只把它们画成「名字 / 值」两列，不理解任何一项的含义：
+   哪些值得显示、叫什么名字、按什么顺序排，全由插件决定。 */
+typedef struct SwizuProperty {
+    const char *label;
+    const char *value;
+} SwizuProperty;
+
+/* 属性集。items 指向插件持有的数组，count 是条数。
+
+   count 为 0 表示「这个格式没有额外信息要说」，不是错误。
+   封面、标题、文件大小、文件路径由宿主自己提供，不必在这里重复。 */
+typedef struct SwizuProperties {
+    const SwizuProperty *items;
+    int32_t count;
+} SwizuProperties;
 
 /* 宿主提供的通用能力。这里只有「插件做自己的事需要什么」，
    没有任何针对某个功能特化的接口——宿主不知道插件拿这些去干什么。 */
@@ -235,6 +256,19 @@ typedef struct SwizuFormatPlugin {
 
     /*! 某个设置被用户改动后调用，插件据此重建内部状态（清缓存、重载等） */
     void (SWIZU_CALL *onSettingChanged)(const char *key, SwizuHost *host);
+
+    /* ---- 属性窗口 ----
+
+       这个文件在属性窗口里该显示哪些附加信息。按希望的顺序填进 out，
+       宿主原样铺开，不增删、不重排、不翻译。
+
+       哪些项适用只有插件自己知道：有损格式没有位深，合成格式没有码率，
+       容器里未必为音频单独记录尺寸。不适用的项直接别放进列表，
+       不要塞一个「未知」占位——那只是噪声。
+
+       封面、标题、文件大小、文件路径由宿主提供，这里不必重复。
+       可以为 NULL，等同于没有附加信息。 */
+    int (SWIZU_CALL *properties)(const char *pathUtf8, SwizuProperties *out);
 } SwizuFormatPlugin;
 
 /* 动态插件必须导出的入口；内置格式直接以静态实例登记，不需要它。 */

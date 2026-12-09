@@ -1,5 +1,6 @@
 #include "MediaProbe.h"
 
+#include <QFile>
 #include <QHash>
 
 extern "C" {
@@ -224,4 +225,41 @@ bool MediaProbe::probe(const QString &filePath, AudioMetadata &out, QString *err
 
     avformat_close_input(&fmt);
     return true;
+}
+
+qint64 MediaProbe::rawAudioBytes(const QString &filePath)
+{
+    const QByteArray native = QFile::encodeName(filePath);
+
+    AVFormatContext *fmt = nullptr;
+    if (avformat_open_input(&fmt, native.constData(), nullptr, nullptr) < 0)
+        return -1;
+
+    if (avformat_find_stream_info(fmt, nullptr) < 0) {
+        avformat_close_input(&fmt);
+        return -1;
+    }
+
+    const int audio = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    if (audio < 0) {
+        avformat_close_input(&fmt);
+        return -1;
+    }
+
+    qint64 total = 0;
+    AVPacket *pkt = av_packet_alloc();
+    if (!pkt) {
+        avformat_close_input(&fmt);
+        return -1;
+    }
+
+    while (av_read_frame(fmt, pkt) >= 0) {
+        if (pkt->stream_index == audio)
+            total += pkt->size;
+        av_packet_unref(pkt);
+    }
+
+    av_packet_free(&pkt);
+    avformat_close_input(&fmt);
+    return total > 0 ? total : -1;
 }

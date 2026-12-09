@@ -2,6 +2,7 @@
 #include "AppControllerInternal.h"
 #include "PlaybackService.h"
 #include "platform/FileRevealer.h"
+#include "plugin/FormatPluginRegistry.h"
 
 #include "core/EngineConfig.h"
 #include "plugin/DecoderFactory.h"
@@ -488,27 +489,12 @@ QVariantMap LibraryService::trackProperties(qint64 trackId) const
     if (t.id <= 0)
         return m;
 
-    m.insert(QStringLiteral("trackId"), t.id);
+    /* ---- 宿主负责的四项 ----
+       封面、标题、大小、路径。这四样宿主必然知道，插件不必重复报。 */
+    m.insert(QStringLiteral("coverPath"), AppControllerDetail::coverUrlOf(t));
     m.insert(QStringLiteral("title"),
              t.title.isEmpty() ? QFileInfo(t.path).completeBaseName() : t.title);
-    m.insert(QStringLiteral("artist"), t.artist);
-    m.insert(QStringLiteral("album"), t.album);
-    m.insert(QStringLiteral("coverPath"), AppControllerDetail::coverUrlOf(t));
-    m.insert(QStringLiteral("durationMs"), t.durationMs);
-    m.insert(QStringLiteral("container"), t.container);
-    m.insert(QStringLiteral("codec"), t.codec);
-    m.insert(QStringLiteral("sampleRate"), t.sampleRate);
-    m.insert(QStringLiteral("channels"), t.channels);
-    m.insert(QStringLiteral("bitDepth"), t.bitDepth);
     m.insert(QStringLiteral("fileSize"), t.fileSize);
-
-    /* 码率按「文件大小 ÷ 时长」算，单位 kbps。
-       容器开销、标签区都算在里面，所以它是文件的实际平均码率，
-       不是编码器标称值——正是用户在文件属性里看到的那个数。 */
-    double kbps = 0.0;
-    if (t.durationMs > 0 && t.fileSize > 0)
-        kbps = double(t.fileSize) * 8.0 / (double(t.durationMs) / 1000.0) / 1000.0;
-    m.insert(QStringLiteral("bitrateKbps"), kbps);
 
     /* 全部存放位置。不在这里判定有效性——窗口每次打开都重新查一遍，
        文件可能在这期间被移动或删除，由界面按需标出哪条还在。 */
@@ -525,6 +511,27 @@ QVariantMap LibraryService::trackProperties(qint64 trackId) const
         pathList.append(entry);
     }
     m.insert(QStringLiteral("paths"), pathList);
+
+    /* ---- 其余交给插件 ----
+       哪些项值得显示由格式自己决定：有损格式没有位深，合成格式没有码率。
+       宿主只把返回的列表原样铺开，不增删也不重排。 */
+    QVariantList rows;
+    const SwizuFormatPlugin *iface = FormatPluginRegistry::instance().findFor(t.path);
+    if (iface && iface->properties) {
+        SwizuProperties props{};
+        if (iface->properties(t.path.toUtf8().constData(), &props) == 1) {
+            for (int32_t i = 0; i < props.count; ++i) {
+                const SwizuProperty &p = props.items[i];
+                if (!p.label || !p.value)
+                    continue;
+                QVariantMap row;
+                row.insert(QStringLiteral("label"), QString::fromUtf8(p.label));
+                row.insert(QStringLiteral("value"), QString::fromUtf8(p.value));
+                rows.append(row);
+            }
+        }
+    }
+    m.insert(QStringLiteral("rows"), rows);
 
     return m;
 }

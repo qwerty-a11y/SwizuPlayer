@@ -8,7 +8,9 @@
 #include "MediaProbe.h"
 
 #include <QByteArray>
+#include <QFile>
 #include <QString>
+#include <QVector>
 
 #include <cstring>
 
@@ -149,6 +151,91 @@ void SWIZU_CALL closeImpl(SwizuDecoder *dec)
     delete handleOf(dec);
 }
 
+/* ---- 属性窗口 ----
+
+   由本插件决定这个文件该显示哪些项。不适用的不出现：
+   MP3 的位流里没有「每个采样多少位」，就没有位深这一行。 */
+
+/* 属性值暂存。插件负责生命周期，下次调用之前一直有效 */
+struct PropertyScratch {
+    QVector<QByteArray> labels;
+    QVector<QByteArray> values;
+    QVector<SwizuProperty> items;
+};
+
+thread_local PropertyScratch g_props;
+
+void addProp(const QString &label, const QString &value)
+{
+    if (value.isEmpty())
+        return;
+    g_props.labels.append(label.toUtf8());
+    g_props.values.append(value.toUtf8());
+}
+
+int SWIZU_CALL propertiesImpl(const char *pathUtf8, SwizuProperties *out)
+{
+    if (!out)
+        return 0;
+
+    out->items = nullptr;
+    out->count = 0;
+    if (!pathUtf8)
+        return 1;
+
+    const QString path = QString::fromUtf8(pathUtf8);
+
+    AudioMetadata mi;
+    if (!MediaProbe::probe(path, mi))
+        return 1;
+
+    g_props.labels.clear();
+    g_props.values.clear();
+    g_props.items.clear();
+
+    /* 音频格式在前，规格在后，最后是码率——同一类信息放在一起看 */
+    if (!mi.codec.isEmpty())
+        addProp(QStringLiteral("编码"), mi.codec);
+    if (!mi.container.isEmpty())
+        addProp(QStringLiteral("容器"), mi.container);
+
+    if (mi.sampleRate > 0) {
+        addProp(QStringLiteral("采样率"),
+                QString::number(mi.sampleRate / 1000.0, 'f', 1) + QStringLiteral(" kHz"));
+    }
+    if (mi.bitDepth > 0)
+        addProp(QStringLiteral("位深"), QStringLiteral("%1 bit").arg(mi.bitDepth));
+    if (mi.channels > 0) {
+        addProp(QStringLiteral("声道"),
+                mi.channels == 1 ? QStringLiteral("单声道")
+                                 : (mi.channels == 2 ? QStringLiteral("立体声")
+                                                     : QStringLiteral("%1 声道").arg(mi.channels)));
+    }
+
+    /* 码率只算音频本体：标签区里塞一张两百 KB 的封面，按整个文件算出来的
+       数字会比实际高一截，用户拿它跟播放器一对就以为是错的。 */
+    if (mi.durationMs > 0) {
+        const qint64 raw = MediaProbe::rawAudioBytes(path);
+        if (raw > 0) {
+            const double kbps = double(raw) * 8.0 / (double(mi.durationMs) / 1000.0) / 1000.0;
+            addProp(QStringLiteral("码率"),
+                    QString::number(qRound(kbps)) + QStringLiteral(" kbps"));
+        }
+    }
+
+    g_props.items.reserve(g_props.labels.size());
+    for (int i = 0; i < g_props.labels.size(); ++i) {
+        SwizuProperty p{};
+        p.label = g_props.labels.at(i).constData();
+        p.value = g_props.values.at(i).constData();
+        g_props.items.append(p);
+    }
+
+    out->items = g_props.items.constData();
+    out->count = int32_t(g_props.items.size());
+    return 1;
+}
+
 const SwizuFormatPlugin kFfmpegPlugin = {
     SWIZU_PLUGIN_API_VERSION,
     "通用格式",
@@ -162,7 +249,9 @@ const SwizuFormatPlugin kFfmpegPlugin = {
     /* isFallback */ 1,
     /* cacheFormat */ nullptr,
     nullptr, nullptr, nullptr,   // 无上下文操作
-    nullptr                       // 不需要宿主能力
+    nullptr,                      // 不需要宿主能力
+    nullptr, nullptr, nullptr,    // 不声明设置项
+    propertiesImpl
 };
 
 } // namespace

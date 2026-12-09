@@ -21,6 +21,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QString>
+#include <QVector>
 #include <QThread>
 
 #include <cstring>
@@ -328,6 +329,81 @@ int SWIZU_CALL runActionImpl(const char *actionId, const char *pathUtf8, SwizuHo
     return 0;
 }
 
+/* ---- 属性窗口 ----
+
+   MIDI 只记录演奏事件，文件里一个波形采样都没有。所以没有码率、没有位深、
+   也没有容器开销可谈——那些项直接不出现，而不是显示成 0。 */
+
+struct PropertyScratch {
+    QVector<QByteArray> labels;
+    QVector<QByteArray> values;
+    QVector<SwizuProperty> items;
+};
+
+thread_local PropertyScratch g_props;
+
+void addProp(const QString &label, const QString &value)
+{
+    if (value.isEmpty())
+        return;
+    g_props.labels.append(label.toUtf8());
+    g_props.values.append(value.toUtf8());
+}
+
+int SWIZU_CALL propertiesImpl(const char *pathUtf8, SwizuProperties *out)
+{
+    if (!out)
+        return 0;
+
+    out->items = nullptr;
+    out->count = 0;
+    if (!pathUtf8)
+        return 1;
+
+    const QString path = QString::fromUtf8(pathUtf8);
+
+    AudioMetadata mi;
+    if (!MidiDecoder::probeFile(path, mi))
+        return 1;
+
+    g_props.labels.clear();
+    g_props.values.clear();
+    g_props.items.clear();
+
+    addProp(QStringLiteral("格式"), QStringLiteral("MIDI（%1）").arg(mi.container));
+
+    /* 下面两项不是文件属性，是「本机合成出来会是什么规格」——
+       对 MIDI 来说这才是用户真正关心的，因为文件本身不含声音。 */
+    if (mi.sampleRate > 0) {
+        addProp(QStringLiteral("合成采样率"),
+                QString::number(mi.sampleRate / 1000.0, 'f', 1) + QStringLiteral(" kHz"));
+    }
+    if (mi.channels > 0) {
+        addProp(QStringLiteral("合成声道"),
+                mi.channels == 1 ? QStringLiteral("单声道") : QStringLiteral("立体声"));
+    }
+
+    /* 音色库决定实际听到的声音。换库之后同一份 MIDI 会完全不同，
+       所以它算这个文件的「播放条件」，值得列出来。 */
+    const QString font = SoundFontLibrary::instance().activePath();
+    if (!font.isEmpty()) {
+        const QFileInfo info(font);
+        addProp(QStringLiteral("音色库"), info.fileName());
+    }
+
+    g_props.items.reserve(g_props.labels.size());
+    for (int i = 0; i < g_props.labels.size(); ++i) {
+        SwizuProperty p{};
+        p.label = g_props.labels.at(i).constData();
+        p.value = g_props.values.at(i).constData();
+        g_props.items.append(p);
+    }
+
+    out->items = g_props.items.constData();
+    out->count = int32_t(g_props.items.size());
+    return 1;
+}
+
 const SwizuFormatPlugin kMidiPlugin = {
     SWIZU_PLUGIN_API_VERSION,
     "MIDI",
@@ -346,7 +422,8 @@ const SwizuFormatPlugin kMidiPlugin = {
     initImpl,
     settingCountImpl,
     settingSpecImpl,
-    onSettingChangedImpl
+    onSettingChangedImpl,
+    propertiesImpl
 };
 
 /* ---- 设置页声明 ----
