@@ -207,24 +207,32 @@ QImage CoverImageProvider::requestImage(const QString &id, QSize *size, const QS
     QImage img = decodeLimited(blob, target);
 
     /* 没有内嵌封面的曲目（MIDI、无标签的 wav 等）落到占位图：
-       界面任何位置都得到一张确定尺寸的图，不会出现空洞或加载失败告警。
-
-       占位图也要走同一套等比缩放。直接返回原尺寸的话，返回值和
-       sourceSize 对不上，QML 会把图硬拉到那个矩形里——方形占位图落到
-       宽扁的歌单卡片上就被横向撑开了。 */
-    if (img.isNull()) {
-        QImage placeholder(QString::fromLatin1(kPlaceholderPath));
-        if (!placeholder.isNull() && target.isValid() && target.width() > 0) {
-            QSize scaled = placeholder.size();
-            scaled.scale(target, Qt::KeepAspectRatio);
-            placeholder = placeholder.scaled(scaled, Qt::KeepAspectRatio,
-                                             Qt::SmoothTransformation);
-        }
-        img = placeholder;
-    }
+       界面任何位置都得到一张确定尺寸的图，不会出现空洞或加载失败告警。 */
+    if (img.isNull())
+        img = QImage(QString::fromLatin1(kPlaceholderPath));
 
     if (img.isNull())
         return {};
+
+    /* 把图裁成控件的确切尺寸再交出去。
+
+       调用方给的是控件的像素尺寸（sourceSize），但 QML 那边并不知道
+       这张图回来时是什么比例。返回一张比例不同的图，Image 会按自己的
+       规则摆，遮罩层再按控件尺寸取纹理，两边对不上就是拉伸。
+
+       所以在这里一次算准：等比放大到盖满目标矩形，居中，多出来的裁掉。
+       返回的图与目标尺寸完全一致，界面只管贴上去，不必再做任何几何判断。 */
+    if (target.isValid() && target.width() > 0 && target.height() > 0) {
+        if (img.width() != target.width() || img.height() != target.height()) {
+            const QSize cover = img.size().scaled(target, Qt::KeepAspectRatioByExpanding);
+            img = img.scaled(cover, Qt::KeepAspectRatioByExpanding,
+                             Qt::SmoothTransformation);
+
+            const int x = (img.width() - target.width()) / 2;
+            const int y = (img.height() - target.height()) / 2;
+            img = img.copy(x, y, target.width(), target.height());
+        }
+    }
 
     /* 模糊底图自己决定尺寸，交给 QML 侧拉伸铺满 */
     if (variant == QLatin1String("blur")) {

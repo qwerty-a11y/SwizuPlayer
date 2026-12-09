@@ -6,12 +6,14 @@
 #include "plugin/DecoderFactory.h"
 
 #include <QDebug>
+#include <QDesktopServices>
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QImage>
 #include <QFuture>
 #include <QHash>
 #include <QPair>
+#include <QProcess>
 #include <QUrl>
 #include <QVariantMap>
 #include <QtConcurrent/QtConcurrentRun>
@@ -246,6 +248,15 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
         /* 同一首出现在另一个位置：不是「跳过」，而是多了一条备用路径。
            以后某个位置失效，还有别处可读。按内容哈希记，与曲目 id 无关。 */
         m_db->addTrackPath(hash, QFileInfo(path).absoluteFilePath());
+
+        /* 库里还没有歌词时，这一份旁边的 .lrc 也许正是缺的那份。
+           常见情形：先导了音乐，之后才把歌词文件放进去。已有的不覆盖。 */
+        if (!m_db->hasLyrics(existing)) {
+            const QString lyric = externalLyricFor(path);
+            if (!lyric.isEmpty())
+                m_db->saveLyrics(existing, QStringLiteral("lrc"), lyric);
+        }
+
         return existing;
     }
 
@@ -270,11 +281,40 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
 
     const qint64 id = m_db->insertTrack(rec);
 
-    /* 文件自带歌词就一并入库：入库之后歌词只从数据库读，不再回看文件 */
-    if (id > 0 && !meta.lyrics.isEmpty())
-        m_db->saveLyrics(id, QStringLiteral("lrc"), meta.lyrics);
+    /* 歌词入库：同目录的同名 .lrc 优先于文件内嵌的那份。
+       独立文件通常是用户自己校对过或下载的，比标签里的更可信。
+       入库之后歌词只从数据库读，不再回看文件。 */
+    if (id > 0) {
+        const QString lyric = externalLyricFor(path);
+        const QString chosen = lyric.isEmpty() ? meta.lyrics : lyric;
+        if (!chosen.isEmpty())
+            m_db->saveLyrics(id, QStringLiteral("lrc"), chosen);
+    }
 
     return id;
+}
+
+QString LibraryService::externalLyricFor(const QString &audioPath)
+{
+    if (audioPath.isEmpty())
+        return {};
+
+    const QFileInfo info(audioPath);
+    const QString base = info.absolutePath() + QLatin1Char('/') + info.completeBaseName();
+
+    /* 大小写都认：从 Windows 拷过来的歌词常见全大写后缀 */
+    for (const char *suffix : { ".lrc", ".LRC" }) {
+        const QString candidate = base + QLatin1String(suffix);
+        QFile file(candidate);
+        if (!file.exists() || !file.open(QIODevice::ReadOnly))
+            continue;
+
+        const QString text = AppControllerDetail::decodeLyricText(file.readAll());
+        if (!text.trimmed().isEmpty())
+            return text;
+    }
+
+    return {};
 }
 
 int LibraryService::importFiles(const QList<QUrl> &urls)
@@ -439,6 +479,70 @@ bool LibraryService::updateTrackCover(qint64 trackId, const QUrl &imageUrl)
     return ok;
 }
 
+QVariantMap LibraryService::trackProperties(qint64 trackId) const
+{
+    QVariantMap m;
+    const TrackRecord t = m_db->track(trackId);
+    if (t.id <= 0)
+        return m;
+
+    m.insert(QStringLiteral("trackId"), t.id);
+    m.insert(QStringLiteral("title"),
+             t.title.isEmpty() ? QFileInfo(t.path).completeBaseName() : t.title);
+    m.insert(QStringLiteral("artist"), t.artist);
+    m.insert(QStringLiteral("album"), t.album);
+    m.insert(QStringLiteral("coverPath"), AppControllerDetail::coverUrlOf(t));
+    m.insert(QStringLiteral("durationMs"), t.durationMs);
+    m.insert(QStringLiteral("container"), t.container);
+    m.insert(QStringLiteral("codec"), t.codec);
+    m.insert(QStringLiteral("sampleRate"), t.sampleRate);
+    m.insert(QStringLiteral("channels"), t.channels);
+    m.insert(QStringLiteral("bitDepth"), t.bitDepth);
+    m.insert(QStringLiteral("fileSize"), t.fileSize);
+
+    /* 码率按「文件大小 ÷ 时长」算，单位 kbps。
+       容器开销、标签区都算在里面，所以它是文件的实际平均码率，
+       不是编码器标称值——正是用户在文件属性里看到的那个数。 */
+    double kbps = 0.0;
+    if (t.durationMs > 0 && t.fileSize > 0)
+        kbps = double(t.fileSize) * 8.0 / (double(t.durationMs) / 1000.0) / 1000.0;
+    m.insert(QStringLiteral("bitrateKbps"), kbps);
+
+    /* 全部存放位置。不在这里判定有效性——窗口每次打开都重新查一遍，
+       文件可能在这期间被移动或删除，由界面按需标出哪条还在。 */
+    QStringList paths = m_db->trackPaths(t.contentHash);
+    if (paths.isEmpty() && !t.path.isEmpty())
+        paths << t.path;
+
+    QVariantList pathList;
+    pathList.reserve(paths.size());
+    for (const QString &p : paths) {
+        QVariantMap entry;
+        entry.insert(QStringLiteral("path"), p);
+        entry.insert(QStringLiteral("exists"), QFileInfo::exists(p));
+        pathList.append(entry);
+    }
+    m.insert(QStringLiteral("paths"), pathList);
+
+    return m;
+}
+
+bool LibraryService::revealPath(const QString &path)
+{
+    if (path.isEmpty() || !QFileInfo::exists(path))
+        return false;
+
+#if defined(Q_OS_WIN)
+    /* explorer /select, 打开所在目录并选中该文件。
+       参数必须是原生分隔符，且整串作为一个参数传进去。 */
+    return QProcess::startDetached(QStringLiteral("explorer.exe"),
+                                   { QStringLiteral("/select,")
+                                     + QDir::toNativeSeparators(path) });
+#else
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+#endif
+}
+
 void LibraryService::removeTrack(qint64 trackId)
 {
     const TrackRecord t = m_db->track(trackId);
@@ -580,9 +684,14 @@ void LibraryService::applyRefresh(const QVector<RefreshOutcome> &outcomes)
             m_db->saveCover(o.newHash, o.meta.coverData, o.meta.coverExtension);
         }
 
-        /* 文件里有歌词而库里没有时补进去；已有的不覆盖，那可能是用户导入的 */
-        if (!o.meta.lyrics.isEmpty() && !m_db->hasLyrics(o.id))
-            m_db->saveLyrics(o.id, QStringLiteral("lrc"), o.meta.lyrics);
+        /* 歌词缺了才补，已有的不覆盖——那可能是用户自己导入的。
+           补的时候同样优先用同目录的同名 .lrc。 */
+        if (!m_db->hasLyrics(o.id)) {
+            const QString lyric = externalLyricFor(o.path);
+            const QString chosen = lyric.isEmpty() ? o.meta.lyrics : lyric;
+            if (!chosen.isEmpty())
+                m_db->saveLyrics(o.id, QStringLiteral("lrc"), chosen);
+        }
 
         rehashed.insert(o.id, o.newHash);
         ++updated;

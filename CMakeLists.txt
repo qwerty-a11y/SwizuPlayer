@@ -228,6 +228,7 @@ qt_add_qml_module(appSwizuPlayer
         qml/library/TrackTable.qml
         qml/library/DraggableItem.qml
         qml/library/EditTrackDialog.qml
+        qml/library/TrackPropertiesDialog.qml
 
         # 歌单：列表、详情、选单、命名
         qml/playlists/PlaylistsPage.qml

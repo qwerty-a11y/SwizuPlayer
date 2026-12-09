@@ -9,6 +9,8 @@ Item {
     property int playlistId: -1
 
     signal menuRequested(var items, real sceneX, real sceneY)
+    /*! 查看曲目属性 */
+    signal propertiesRequested(int trackId)
     /*! 请求打开挑歌单弹窗 */
     signal pickerRequested(var trackIds)
 
@@ -457,6 +459,8 @@ Item {
                     label: "加入其他歌单…",
                     action: function() { root.pickerRequested([row.trackId]); }
                 });
+
+                items.push({ label: "属性", action: function() { root.propertiesRequested(row.trackId); } });
 
                 items.push({ label: "从歌单移除", danger: true, action: function() {
                     Playlists.removeTrack(root.playlistId, row.trackId);

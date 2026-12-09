@@ -139,14 +139,14 @@ Item {
                     id: gridView
                     anchors.fill: parent
                     cellWidth: root.cellWidth + Constants.gap
-                    cellHeight: root.cellWidth * 0.86 + 66
+                    cellHeight: root.cellWidth + 66
                     interactive: false
                     clip: false
                     model: Playlists.all
 
                     delegate: Rectangle {
                         width: root.cellWidth
-                        height: root.cellWidth * 0.86 + 54
+                        height: root.cellWidth + 54
                         radius: Constants.radiusL
                         color: gridHover.hovered ? Constants.surfaceHigh : Constants.surface
 
@@ -170,9 +170,11 @@ Item {
                             anchors.margins: 14
                             spacing: 11
 
+                            /* 封面按正方形显示：专辑与歌单的封面本身就是方的，
+                               压成宽扁会把图裁掉大半 */
                             Item {
                                 width: inner.width
-                                height: inner.width * 0.74
+                                height: inner.width
 
                                 AlbumArt {
                                     anchors.fill: parent

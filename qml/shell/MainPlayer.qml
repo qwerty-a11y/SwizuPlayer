@@ -88,6 +88,7 @@ Item {
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
                         onLoudnessRequested: loudnessDialog.open()
+                        onPropertiesRequested: function(trackId) { trackProperties.open(trackId); }
                         onEditRequested: playlistEditor.openEdit(root.openPlaylistId,
                                                                  Playlists.currentName)
                     }
@@ -103,6 +104,7 @@ Item {
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
                         onLoudnessRequested: loudnessDialog.open()
+                        onPropertiesRequested: function(trackId) { trackProperties.open(trackId); }
                     }
                 }
             }
@@ -235,6 +237,11 @@ Item {
             playlistPicker.close();
             playlistEditor.openCreate(trackIds);
         }
+    }
+
+    /* 曲目属性：只读信息 + 文件位置 */
+    TrackPropertiesDialog {
+        id: trackProperties
     }
 
     /* 歌单编辑：新建与编辑共用同一个框 */

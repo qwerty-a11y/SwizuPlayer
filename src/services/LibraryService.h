@@ -61,6 +61,14 @@ public:
     Q_INVOKABLE int importFiles(const QList<QUrl> &urls);
     Q_INVOKABLE int importFolder(const QUrl &folder);
 
+    /*! 找同目录下的同名歌词文件并读出内容。
+
+        扩展名按 .lrc / .LRC 认，文件名取音频文件去扩展名后的主干。
+        编码用与歌词解码相同的一套（UTF-8 优先，不成就按 GB18030）。
+
+        返回空表示没有这个文件。静态的，导入与刷新两条路都能直接用。 */
+    static QString externalLyricFor(const QString &audioPath);
+
     /*! 导入一个文件夹，返回本轮涉及的曲目 id（新入库的与已存在的都在内）。
 
         和 importFolder 的差别只在返回值：那边只回新增数量，够界面上报一句；
@@ -71,6 +79,15 @@ public:
     Q_INVOKABLE bool updateTrackMeta(qint64 trackId, const QString &title,
                                      const QString &artist, const QString &album);
     Q_INVOKABLE bool updateTrackCover(qint64 trackId, const QUrl &imageUrl);
+
+    /*! 一首曲目的完整属性，供属性窗口显示。
+
+        比 trackMeta 多的是只读的说明性信息：文件大小、码率、全部存放路径。
+        码率不存库——它是文件大小与时长算出来的，存下来只会和真相脱节。 */
+    Q_INVOKABLE QVariantMap trackProperties(qint64 trackId) const;
+
+    /*! 在文件管理器里定位某条路径。路径无效或文件不在时返回 false。 */
+    Q_INVOKABLE bool revealPath(const QString &path);
 
     Q_INVOKABLE void removeTrack(qint64 trackId);
     /*! 批量移除，返回实际删除条数 */

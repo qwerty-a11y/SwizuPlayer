@@ -23,6 +23,8 @@ Item {
 
     /* 菜单交给 MainPlayer 显示，才能盖住播放条等常驻组件 */
     signal menuRequested(var items, real sceneX, real sceneY)
+    /*! 查看曲目属性 */
+    signal propertiesRequested(int trackId)
 
     ColumnLayout {
         anchors.fill: parent
@@ -424,6 +426,7 @@ Item {
                     })(extraActions[ai]);
                 }
 
+                items.push({ label: "属性", action: function() { root.propertiesRequested(row.trackId); } });
                 items.push({ label: "编辑曲目信息", action: function() { root.openEditor(index); } });
                 items.push({ label: "从库中删除", danger: true, action: function() {
                     root.askDelete([row.trackId], row.title ? row.title : "");
