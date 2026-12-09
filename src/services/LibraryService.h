@@ -7,12 +7,16 @@
 #include <QObject>
 #include <QVariantList>
 
+#include <memory>
+
 class PlaybackService;
 
 /*! 音乐库：曲目清单、分组浏览、搜索、导入、元数据维护。
 
     拥有库的展示模型与分组状态。只管"库里有什么、怎么归类"，
     播放交给 PlaybackService，歌单交给 PlaylistService。 */
+class FileRevealer;
+
 class LibraryService : public QObject
 {
     Q_OBJECT
@@ -37,6 +41,7 @@ public:
     Q_ENUM(Group)
 
     explicit LibraryService(LibraryDatabase *db, QObject *parent = nullptr);
+    ~LibraryService() override;
 
     /*! 播放服务：曲目被删时要通知它把死条目摘掉 */
     void setPlayback(PlaybackService *playback) { m_playback = playback; }
@@ -127,6 +132,9 @@ private:
         bool ok = false;
     };
     void applyRefresh(const QVector<RefreshOutcome> &outcomes);
+
+    /*! 在文件管理器里定位文件。按平台造，构造时确定一次即可 */
+    std::unique_ptr<FileRevealer> m_revealer;
 
     LibraryDatabase *m_db = nullptr;
     PlaybackService *m_playback = nullptr;

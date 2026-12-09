@@ -89,6 +89,8 @@ qt_add_executable(appSwizuPlayer
     src/library/LibraryDatabase.h
     src/library/CoverImageProvider.cpp
     src/library/CoverImageProvider.h
+    src/platform/FileRevealer.cpp
+    src/platform/FileRevealer.h
     src/audio/LoudnessAnalyzer.cpp
     src/audio/LoudnessAnalyzer.h
     src/models/TrackModels.cpp
@@ -202,7 +204,12 @@ set_source_files_properties(plugins/midi/MidiLoaderImpl.cpp
     PROPERTIES COMPILE_OPTIONS "-w")
 
 if(WIN32)
-    target_link_libraries(appSwizuPlayer PRIVATE ole32 uuid avrt ksuser)
+    # shell32：在文件管理器里定位文件（SHOpenFolderAndSelectItems）
+    target_link_libraries(appSwizuPlayer PRIVATE
+        ole32 uuid avrt ksuser shell32)
+    target_sources(appSwizuPlayer PRIVATE
+        src/platform/WindowsFileRevealer.cpp
+        src/platform/WindowsFileRevealer.h)
 endif()
 
 # ---------------------------------------------------------------- QML 模块

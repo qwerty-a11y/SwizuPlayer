@@ -1,19 +1,18 @@
 #include "LibraryService.h"
 #include "AppControllerInternal.h"
 #include "PlaybackService.h"
+#include "platform/FileRevealer.h"
 
 #include "core/EngineConfig.h"
 #include "plugin/DecoderFactory.h"
 
 #include <QDebug>
-#include <QDesktopServices>
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QImage>
 #include <QFuture>
 #include <QHash>
 #include <QPair>
-#include <QProcess>
 #include <QUrl>
 #include <QVariantMap>
 #include <QtConcurrent/QtConcurrentRun>
@@ -22,9 +21,12 @@
 
 LibraryService::LibraryService(LibraryDatabase *db, QObject *parent)
     : QObject(parent)
+    , m_revealer(FileRevealer::create())
     , m_db(db)
 {
 }
+
+LibraryService::~LibraryService() = default;
 
 QString LibraryService::keyOf(const TrackRecord &t, Group g)
 {
@@ -532,15 +534,8 @@ bool LibraryService::revealPath(const QString &path)
     if (path.isEmpty() || !QFileInfo::exists(path))
         return false;
 
-#if defined(Q_OS_WIN)
-    /* explorer /select, 打开所在目录并选中该文件。
-       参数必须是原生分隔符，且整串作为一个参数传进去。 */
-    return QProcess::startDetached(QStringLiteral("explorer.exe"),
-                                   { QStringLiteral("/select,")
-                                     + QDir::toNativeSeparators(path) });
-#else
-    return QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
-#endif
+    /* 具体怎么定位由平台实现决定，这里只表达「要定位这个文件」 */
+    return m_revealer->reveal(path);
 }
 
 void LibraryService::removeTrack(qint64 trackId)
