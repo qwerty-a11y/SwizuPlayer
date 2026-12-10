@@ -1,6 +1,5 @@
 #include "MediaProbe.h"
 
-#include <QFile>
 #include <QHash>
 
 extern "C" {
@@ -229,7 +228,9 @@ bool MediaProbe::probe(const QString &filePath, AudioMetadata &out, QString *err
 
 qint64 MediaProbe::rawAudioBytes(const QString &filePath)
 {
-    const QByteArray native = QFile::encodeName(filePath);
+    /* 与 probe 用同一种编码：UTF-8。Windows 上 QFile::encodeName 给的是
+       本地 8 位编码，FFmpeg 认不出来，中文路径会直接打不开。 */
+    const QByteArray native = filePath.toUtf8();
 
     AVFormatContext *fmt = nullptr;
     if (avformat_open_input(&fmt, native.constData(), nullptr, nullptr) < 0)
