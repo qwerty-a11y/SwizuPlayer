@@ -9,6 +9,8 @@ Item {
     property var trackModel: null
     property int rowCount: trackModel ? trackModel.count : 0
     property bool showAlbum: true
+    /*! 独立歌单曲目不属于音乐库，没有「喜欢」入口 */
+    property bool showLike: true
     property real bottomInset: 0
     property string emptyHint: "没有匹配的曲目"
     property string playingPath: Player ? Player.sourceFile : ""
@@ -407,8 +409,9 @@ Item {
 
                                     Item {
                                         id: heartBtn
-                                        width: 26
+                                        width: root.showLike ? 26 : 0
                                         height: 26
+                                        visible: root.showLike
 
                                         readonly property bool liked: model.liked !== undefined ? model.liked : false
 

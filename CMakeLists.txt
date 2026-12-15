@@ -75,6 +75,8 @@ qt_add_executable(appSwizuPlayer
     src/services/UiSettings.cpp
     src/services/LibraryService.h
     src/services/LibraryService.cpp
+    src/services/LibraryHealthService.h
+    src/services/LibraryHealthService.cpp
     src/services/PlaylistService.h
     src/services/PlaylistService.cpp
     src/services/PlaybackService.h
@@ -87,6 +89,10 @@ qt_add_executable(appSwizuPlayer
     src/services/PluginService.cpp
     src/library/LibraryDatabase.cpp
     src/library/LibraryDatabase.h
+    src/library/IndependentDatabase.cpp
+    src/library/IndependentDatabase.h
+    src/library/LoudnessStore.h
+    src/playback/PlaybackOrigin.h
     src/library/CoverImageProvider.cpp
     src/library/CoverImageProvider.h
     src/platform/FileRevealer.cpp
@@ -242,16 +248,19 @@ qt_add_qml_module(appSwizuPlayer
         qml/playlists/PlaylistDetailPage.qml
         qml/playlists/PlaylistPickerDialog.qml
         qml/playlists/PlaylistEditorDialog.qml
+        qml/playlists/MissingFolderDialog.qml
 
         # 正在播放：播放页、播放队列
         qml/playing/NowPlayingPage.qml
         qml/playing/QueuePanel.qml
+        qml/playing/MissingTrackDialog.qml
 
         # 设置：设置页、音量均衡、设置项控件
         qml/settings/SettingsPage.qml
         qml/settings/LoudnessDialog.qml
         qml/settings/SettingRow.qml
         qml/settings/ToggleSwitch.qml
+        qml/settings/LibraryHealthDialog.qml
 
         # 窗口骨架：主框架、侧栏、播放条、右键菜单、提示
         qml/shell/MainPlayer.qml

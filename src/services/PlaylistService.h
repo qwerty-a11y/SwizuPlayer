@@ -1,19 +1,25 @@
 #pragma once
 
 #include "library/LibraryDatabase.h"
+#include "playback/PlaybackOrigin.h"
 #include "models/TrackModels.h"
 
+#include <QHash>
 #include <QObject>
 #include <QUrl>
 #include <QVariantList>
 
+class IndependentDatabase;
 class LibraryService;
 class PlaybackService;
+struct PlaybackTrack;
 
 /*! 歌单：清单、内容、增删改、喜欢的收藏。
 
-    歌单里存的只是对曲目的引用，顺序由库里的 position 决定。
-    "我喜欢的音乐"是一个系统歌单，喜欢操作也归这里。 */
+    有两类歌单：库内歌单只保存对音乐库曲目的引用；独立歌单的曲目来自其目录下
+    独立的 SQLite 文件，不进入音乐库、不用哈希、不存路径列。
+    两者向播放器提交同一套 PlaybackTrack（携带各自 PlaybackOrigin 实现），
+    播放器与格式插件不区分歌单种类。 */
 class PlaylistService : public QObject
 {
     Q_OBJECT
@@ -21,11 +27,15 @@ class PlaylistService : public QObject
     Q_PROPERTY(TrackListModel *tracks READ tracks CONSTANT)
     Q_PROPERTY(qint64 currentId READ currentId NOTIFY currentChanged)
     Q_PROPERTY(bool currentIsSystem READ currentIsSystem NOTIFY currentChanged)
+    Q_PROPERTY(bool currentIsIndependent READ currentIsIndependent NOTIFY currentChanged)
     Q_PROPERTY(QString currentName READ currentName NOTIFY currentChanged)
     Q_PROPERTY(QString currentCover READ currentCover NOTIFY currentChanged)
+    Q_PROPERTY(QString currentFolder READ currentFolder NOTIFY currentChanged)
+    Q_PROPERTY(int currentUnavailableCount READ currentUnavailableCount NOTIFY currentChanged)
     Q_PROPERTY(qint64 likedId READ likedId NOTIFY changed)
 public:
     explicit PlaylistService(LibraryDatabase *db, QObject *parent = nullptr);
+    ~PlaylistService() override;
 
     void setLibrary(LibraryService *library) { m_library = library; }
     void setPlayback(PlaybackService *playback) { m_playback = playback; }
@@ -36,58 +46,63 @@ public:
 
     qint64 currentId() const { return m_currentId; }
     bool currentIsSystem() const { return m_currentIsSystem; }
+    bool currentIsIndependent() const { return m_currentIsIndependent; }
     QString currentName() const { return m_currentName; }
     QString currentCover() const;
+    QString currentFolder() const { return m_currentFolder; }
+    int currentUnavailableCount() const { return m_currentUnavailableCount; }
     qint64 likedId() const { return m_likedId; }
 
-    /*! 建歌单。coverPath 为本地图片路径，空表示不指定封面。
-        图片内容与曲目封面走同一条缓存与取图链路。 */
+    /*! 建库内歌单。coverPath 为本地图片路径，空表示不指定封面。 */
     Q_INVOKABLE qint64 create(const QString &name, const QUrl &coverPath = {});
+    /*! 新建独立歌单：绑定指定目录，在其下建立独立数据库，只扫直接文件、不递归、不入库。 */
+    Q_INVOKABLE qint64 createIndependent(const QString &name, const QUrl &folder,
+                                         const QUrl &coverPath = {});
     Q_INVOKABLE void open(qint64 playlistId);
-    /*! 改歌单的名字与封面，对应「编辑歌单」对话框。
-
-        coverPath 非空 → 换成这张图；resetCover 为真 → 清掉指定封面、
-        退回用首曲封面；都没有 → 保持现有封面不动。 */
     Q_INVOKABLE void update(qint64 playlistId, const QString &name,
                             const QUrl &coverPath = {}, bool resetCover = false);
     Q_INVOKABLE void remove(qint64 playlistId);
+    /*! 独立歌单目录不存在时的补救：换一个新目录并重新扫描同步 */
+    Q_INVOKABLE bool relocate(qint64 playlistId, const QUrl &folder);
     Q_INVOKABLE void removeTrack(qint64 playlistId, qint64 trackId);
     Q_INVOKABLE int addTracks(qint64 playlistId, const QVariantList &trackIds);
 
-    /*! 从一个文件夹新建歌单：导入整个目录进音乐库，再把它们装进新歌单。
-
-        名字为空时用目录名。返回新歌单 id，失败返回 -1。
-        已经在库里的曲目不会重复入库——它只是多一条路径，同时被加进这张歌单。 */
     Q_INVOKABLE qint64 createFromFolder(const QString &name, const QUrl &folder);
-
-    /*! 把歌单里第 from 首挪到第 to 首。松手时调一次。 */
     Q_INVOKABLE void moveTrack(int from, int to);
 
-    /*! 以当前歌单为队列起播第 row 首。均衡的增益挂在这个歌单上 */
-    /*! 从某一行起播：用户点的是哪首，就先播哪首 */
     Q_INVOKABLE bool playTrack(int row);
-
-    /*! 播放整张歌单，不指定从哪首开始。
-
-        随机模式下这一句就是「随便挑一首开始」，而不是每次都从第一首——
-        用户说的是「播放全部」，没有说「从第一首播」。 */
     Q_INVOKABLE bool playAll();
-
     Q_INVOKABLE void toggleLike(qint64 trackId);
     Q_INVOKABLE bool isLiked(qint64 trackId) const;
 
-    /*! 从库里重读歌单清单与当前歌单内容 */
+    /*! 清理当前独立歌单数据库里全部不可用行（包括手动移除的与文件缺失的），
+        返回删除行数。只动数据库缓存，不碰目录里的音频文件。 */
+    Q_INVOKABLE int cleanCurrentUnavailable();
+
+    /*! 取某张独立歌单的数据库对象；需要时按主库登记的目录打开。不存在或目录没了返回空。 */
+    IndependentDatabase *independentDatabase(qint64 playlistId);
+    /*! 播放器恢复会话时按来源标识找回来源：library 或 independent:<歌单号> */
+    PlaybackOrigin *originForId(const QString &originId);
+
     void reload();
 
 signals:
     void changed();
     void currentChanged();
     void notice(const QString &text);
+    /*! 访问到一张独立歌单，但其源目录不存在。界面弹窗提供「选择新目录」或「删除歌单」。 */
+    void directoryMissing(qint64 playlistId, const QString &name, const QString &folder);
 
 private:
+    IndependentDatabase *ensureIndependent(qint64 playlistId);
+    bool syncIndependent(qint64 playlistId, IndependentDatabase *db);
+    static bool isOwnDatabaseFile(const QString &fileName);
+    void enrichPlaylists(QVector<PlaylistRecord> &list);
+
     LibraryDatabase *m_db = nullptr;
     LibraryService *m_library = nullptr;
     PlaybackService *m_playback = nullptr;
+    QHash<qint64, IndependentDatabase *> m_independent;
 
     PlaylistListModel m_model;
     TrackListModel m_tracks;
@@ -95,5 +110,8 @@ private:
     qint64 m_currentId = -1;
     qint64 m_likedId = -1;
     bool m_currentIsSystem = false;
+    bool m_currentIsIndependent = false;
     QString m_currentName;
+    QString m_currentFolder;
+    int m_currentUnavailableCount = 0;
 };

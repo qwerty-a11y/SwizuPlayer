@@ -87,6 +87,8 @@ Item {
                 /* 整个队列收藏到歌单 */
                 Rectangle {
                     id: collectBtn
+                    /* 仅音乐库来源的队列能收藏成库内歌单；独立歌单曲目不进库 */
+                    visible: Playback.queueCollectible
 
                     width: collectRow.width + 16
                     height: 24

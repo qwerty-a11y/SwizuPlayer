@@ -43,6 +43,9 @@ Item {
             onNavigate: function(page) {
                 root.currentPage = page;
                 root.openPlaylistId = -1;
+                /* 进设置页看的是音乐库自己的均衡；独立歌单的均衡只在打开它的入口切换 */
+                if (page === 2)
+                    Loudness.activate(0);
             }
             onOpenPlaylist: function(id) {
                 root.currentPage = 0;
@@ -73,6 +76,9 @@ Item {
                         onImportFolderRequestedWith: function(folder) {
                             playlistEditor.openImportFolder(folder);
                         }
+                        onIndependentCreateRequestedWith: function(folder) {
+                            playlistEditor.openCreateIndependent(folder);
+                        }
                     }
                 }
             }
@@ -87,7 +93,10 @@ Item {
                         onBack: root.openPlaylistId = -1
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
-                        onLoudnessRequested: loudnessDialog.open()
+                        onLoudnessRequested: {
+                            Loudness.activate(Playlists.currentIsIndependent ? Playlists.currentId : 0);
+                            loudnessDialog.open();
+                        }
                         onPropertiesRequested: function(trackId) { trackProperties.open(trackId); }
                         onEditRequested: playlistEditor.openEdit(root.openPlaylistId,
                                                                  Playlists.currentName)
@@ -103,7 +112,7 @@ Item {
                     LibraryPage {
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
-                        onLoudnessRequested: loudnessDialog.open()
+                        onLoudnessRequested: { Loudness.activate(0); loudnessDialog.open(); }
                         onPropertiesRequested: function(trackId) { trackProperties.open(trackId); }
                     }
                 }
@@ -115,7 +124,8 @@ Item {
                 asynchronous: true
                 sourceComponent: Component {
                     SettingsPage {
-                        onLoudnessRequested: loudnessDialog.open()
+                        onLoudnessRequested: { Loudness.activate(0); loudnessDialog.open(); }
+                        onHealthRequested: healthDialog.open()
                     }
                 }
             }
@@ -201,7 +211,7 @@ Item {
                     queuePanel.fading = true;
                     queuePanel.opened = false;
                     queueExitTimer.restart();
-                    if (Playback.queueCount > 0)
+                    if (Playback.queueCollectible)
                         playlistPicker.open(Playback.queueTrackIds());
                 }
                 /* 均衡是全局设置，和从其它页打开的完全是同一个对话框 */
@@ -209,6 +219,7 @@ Item {
                     queuePanel.fading = true;
                     queuePanel.opened = false;
                     queueExitTimer.restart();
+                    Loudness.activate(Playback.currentContext);
                     loudnessDialog.open();
                 }
             }
@@ -254,6 +265,27 @@ Item {
         id: loudnessDialog
     }
 
+    /* 缺失文件弹窗：曲目统一描述 + 来源决定能否另选新路径 */
+    MissingTrackDialog {
+        id: missingTrackDialog
+    }
+
+    /* 独立歌单目录不存在弹窗 */
+    MissingFolderDialog {
+        id: missingFolderDialog
+        onPlaylistRemoved: {
+            if (root.openPlaylistId === missingFolderDialog.playlistId) {
+                root.openPlaylistId = -1;
+                root.currentPage = 0;
+            }
+        }
+    }
+
+    /* 音乐库文件检查结果 */
+    LibraryHealthDialog {
+        id: healthDialog
+    }
+
     /* 一次性结果提示 */
     Toast {
         id: toast
@@ -264,5 +296,17 @@ Item {
         target: App
         /* 各服务的提示都汇总到组合根这一个出口 */
         function onNotice(text) { toast.show(text); }
+    }
+
+    Connections {
+        target: Playback
+        function onFileMissing(title, canRepair) { missingTrackDialog.open(title, canRepair); }
+    }
+
+    Connections {
+        target: Playlists
+        function onDirectoryMissing(playlistId, name, folder) {
+            missingFolderDialog.open(playlistId, name, folder);
+        }
     }
 }

@@ -16,6 +16,8 @@ Item {
     signal createRequested()
     /*! 从文件夹导入：先选目录，再走同一个编辑框确认歌单名与封面 */
     signal importFolderRequestedWith(url folder)
+    /*! 新建独立歌单：先选目录，再走同一个编辑框确认名字与封面 */
+    signal independentCreateRequestedWith(url folder)
 
     Flickable {
         anchors.fill: parent
@@ -37,7 +39,7 @@ Item {
 
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 150
+                    width: Math.max(120, parent.width - 460)
                     spacing: 6
 
                     Txt {
@@ -57,6 +59,40 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 10
+
+                    /* 独立歌单：只读所选目录的直接文件，不进入音乐库，使用目录内独立数据库 */
+                    Rectangle {
+                        width: 148
+                        height: 38
+                        radius: Constants.radiusM
+                        color: indepHover.hovered ? Constants.surfaceHigh : Constants.transparentOf(Constants.surfaceHigh)
+                        border.width: 1
+                        border.color: Constants.line
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            IconGlyph {
+                                name: "playlist"
+                                size: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Constants.ink
+                            }
+                            Txt {
+                                text: "新建独立歌单"
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Constants.ink
+                            }
+                        }
+
+                        HoverHandler { id: indepHover; cursorShape: Qt.PointingHandCursor }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: independentFolderDialog.open()
+                        }
+                    }
 
                     /* 从文件夹导入：选一个目录，里面的曲目进库并成为一张新歌单 */
                     Rectangle {
@@ -129,6 +165,12 @@ Item {
                 id: folderDialog
                 title: "选择要导入的文件夹"
                 onAccepted: root.importFolderRequestedWith(selectedFolder)
+            }
+
+            FolderDialog {
+                id: independentFolderDialog
+                title: "选择独立歌单所在的文件夹"
+                onAccepted: root.independentCreateRequestedWith(selectedFolder)
             }
 
             Item {

@@ -55,7 +55,7 @@ class PlaylistListModel : public QAbstractListModel
 public:
     enum Roles {
         IdRole = Qt::UserRole + 1,
-        NameRole, TrackCountRole, CoverTrackIdRole, CoverRole, IsSystemRole
+        NameRole, TrackCountRole, CoverTrackIdRole, CoverRole, IsSystemRole, IndependentRole, FolderRole
     };
 
     explicit PlaylistListModel(QObject *parent = nullptr);

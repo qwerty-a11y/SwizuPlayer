@@ -283,6 +283,8 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
     rec.fileSize = QFileInfo(path).size();
 
     const qint64 id = m_db->insertTrack(rec);
+    if (id > 0)
+        m_db->addTrackPath(hash, rec.path);
 
     /* 歌词入库：同目录的同名 .lrc 优先于文件内嵌的那份。
        独立文件通常是用户自己校对过或下载的，比标签里的更可信。
@@ -552,10 +554,11 @@ void LibraryService::removeTrack(qint64 trackId)
         return;
 
     m_db->removeTrack(trackId);
+    m_db->removeTrackPaths(t.contentHash);
     m_db->removeCover(t.contentHash);
 
     if (m_playback)
-        m_playback->dropTracks({trackId});
+        m_playback->dropTracks(this, {trackId});
 
     reload();
 }
@@ -572,6 +575,7 @@ int LibraryService::removeTracks(const QVariantList &trackIds)
             continue;
 
         m_db->removeTrack(id);
+        m_db->removeTrackPaths(t.contentHash);
         m_db->removeCover(t.contentHash);
         deleted.insert(id);
         ++removed;
@@ -579,7 +583,7 @@ int LibraryService::removeTracks(const QVariantList &trackIds)
 
     if (removed > 0) {
         if (m_playback)
-            m_playback->dropTracks(deleted);
+            m_playback->dropTracks(this, deleted);
         reload();
     }
     return removed;
@@ -700,7 +704,7 @@ void LibraryService::applyRefresh(const QVector<RefreshOutcome> &outcomes)
     }
 
     if (!rehashed.isEmpty() && m_playback)
-        m_playback->patchHashes(rehashed);
+        m_playback->refreshOriginTracks(this, QVector<qint64>(rehashed.keyBegin(), rehashed.keyEnd()));
 
     reload();
 
@@ -717,6 +721,191 @@ bool LibraryService::playTrack(int row)
 {
     if (!m_playback)
         return false;
-    return m_playback->start(m_model.tracks(), row,
+    return m_playback->start(playbackTracks(m_model.tracks()), row,
                              PlaybackService::StartAt::FromRow);
+}
+
+
+/* ---------------------------------------------------------------- 播放来源 */
+
+PlaybackTrack LibraryService::playbackTrackFor(const TrackRecord &t)
+{
+    PlaybackTrack p;
+    p.key = t.contentHash;
+    p.localId = t.id;
+    p.title = t.title.isEmpty() ? QFileInfo(t.path).completeBaseName() : t.title;
+    p.artist = t.artist;
+    p.album = t.album;
+    p.container = t.container;
+    p.coverUrl = AppControllerDetail::coverUrlOf(t);
+    p.durationMs = t.durationMs;
+    p.paths = m_db->trackPaths(t.contentHash);
+    if (p.paths.isEmpty() && !t.path.isEmpty())
+        p.paths << t.path;
+    p.origin = this;
+    return p;
+}
+
+QVector<PlaybackTrack> LibraryService::playbackTracks(const QVector<TrackRecord> &tracks)
+{
+    QVector<PlaybackTrack> out;
+    out.reserve(tracks.size());
+    for (const TrackRecord &t : tracks)
+        out.append(playbackTrackFor(t));
+    return out;
+}
+
+void LibraryService::reportPathAttempt(const PlaybackTrack &track, const QString &okPath,
+                                       const QStringList &failed)
+{
+    /* 可以在后台线程调用：数据库自己负责线程连接与写串行化 */
+    m_db->reorderTrackPaths(track.key, okPath, failed);
+}
+
+QVector<PlaybackTrack> LibraryService::tracksForKeys(const QStringList &keys)
+{
+    QVector<PlaybackTrack> out;
+    out.reserve(keys.size());
+    for (const QString &key : keys) {
+        const TrackRecord t = m_db->trackByHash(key);
+        if (t.id > 0)
+            out.append(playbackTrackFor(t));
+    }
+    return out;
+}
+
+QVector<PlaybackTrack> LibraryService::tracksForLocalIds(const QVector<qint64> &ids)
+{
+    QVector<PlaybackTrack> out;
+    out.reserve(ids.size());
+    for (qint64 id : ids) {
+        const TrackRecord t = m_db->track(id);
+        if (t.id > 0)
+            out.append(playbackTrackFor(t));
+    }
+    return out;
+}
+
+LoudnessStore *LibraryService::loudnessStore()
+{
+    return m_db;
+}
+
+bool LibraryService::repairTrackPath(const PlaybackTrack &track, const QString &newPath,
+                                     PlaybackTrack *updated, QString *message)
+{
+    qint64 resultId = -1;
+    if (!repairTrackWithFile(track.localId, newPath, &resultId, message))
+        return false;
+    const TrackRecord t = m_db->track(resultId);
+    if (t.id <= 0)
+        return false;
+    if (updated)
+        *updated = playbackTrackFor(t);
+    return true;
+}
+
+bool LibraryService::repairTrackWithFile(qint64 trackId, const QString &newPath,
+                                         qint64 *resultId, QString *message)
+{
+    const auto fail = [message](const QString &why) {
+        if (message)
+            *message = why;
+        return false;
+    };
+
+    if (trackId <= 0 || newPath.isEmpty())
+        return fail(QStringLiteral("没有可用的曲目或文件"));
+    const TrackRecord old = m_db->track(trackId);
+    if (old.id <= 0)
+        return fail(QStringLiteral("曲目已不在音乐库中"));
+
+    const QFileInfo fi(newPath);
+    if (!fi.isFile())
+        return fail(QStringLiteral("文件不存在：%1").arg(newPath));
+
+    AudioMetadata meta;
+    if (!DecoderFactory::readMetadata(newPath, meta))
+        return fail(QStringLiteral("无法识别为可播放的音频文件"));
+    const QString newHash = AppControllerDetail::contentHashOf(newPath, meta.audioDataOffset);
+    if (newHash.isEmpty())
+        return fail(QStringLiteral("无法计算文件的内容哈希"));
+    const QString absPath = fi.absoluteFilePath();
+
+    /* 1) 内容没变：只是又找到一个可用副本。加路径并置顶，条目本身不动。 */
+    if (newHash == old.contentHash) {
+        m_db->addTrackPath(newHash, absPath);
+        m_db->reorderTrackPaths(newHash, absPath, {});
+        if (resultId)
+            *resultId = old.id;
+        if (m_playback)
+            m_playback->refreshOriginTracks(this, {old.id});
+        reload();
+        return true;
+    }
+
+    /* 2) 内容变了，而且新内容已经是库里的另一首：哈希冲突。
+          把旧条目的所有引用并到那一首，再删旧行与它名下的旧路径/封面。 */
+    const TrackRecord clash = m_db->trackByHash(newHash);
+    if (clash.id > 0 && clash.id != old.id) {
+        m_db->addTrackPath(newHash, absPath);
+        m_db->reorderTrackPaths(newHash, absPath, {});
+        if (!m_db->mergeTrackReferences(old.id, clash.id))
+            return fail(QStringLiteral("合并曲目引用失败：%1").arg(m_db->lastError()));
+        m_db->removeTrackPaths(old.contentHash);
+        m_db->removeCover(old.contentHash);
+
+        const TrackRecord target = m_db->track(clash.id);
+        if (resultId)
+            *resultId = clash.id;
+        if (m_playback) {
+            if (target.id > 0)
+                m_playback->replaceOriginTrack(this, old.contentHash, playbackTrackFor(target));
+            m_playback->refreshOriginTracks(this, {clash.id});
+        }
+        reload();
+        if (message)
+            *message = QStringLiteral("选择的文件与库中已有曲目内容相同，已合并引用");
+        return true;
+    }
+
+    /* 3) 内容变了且不与其他曲目冲突：原地更新条目。id 不变，
+          歌单里对它的引用自然继续指向更新后的这一首。 */
+    TrackRecord rec = old;
+    rec.path = absPath;
+    rec.contentHash = newHash;
+    rec.container = meta.container;
+    rec.codec = meta.codec;
+    rec.title = meta.title.isEmpty() ? fi.completeBaseName() : meta.title;
+    rec.artist = meta.artist;
+    rec.album = meta.album;
+    rec.durationMs = meta.durationMs;
+    rec.sampleRate = meta.sampleRate;
+    rec.channels = meta.channels;
+    rec.bitDepth = meta.bitDepth;
+    rec.fileSize = fi.size();
+    rec.extra = QJsonObject();
+
+    if (!m_db->replaceTrackContent(old.id, rec, old.contentHash))
+        return fail(QStringLiteral("更新曲目失败：%1").arg(m_db->lastError()));
+
+    /* 内容已经换成另一段音频：旧内容的测量、手动偏移、歌词、封面都不再成立 */
+    m_db->dropTrackLoudness(old.id);
+    m_db->setGainOffset(old.id, 0.0);
+    m_db->removeLyrics(old.id);
+    m_db->removeCover(old.contentHash);
+    if (!meta.coverData.isEmpty())
+        m_db->saveCover(newHash, meta.coverData, meta.coverExtension);
+
+    const QString lyric = externalLyricFor(absPath);
+    const QString chosen = lyric.isEmpty() ? meta.lyrics : lyric;
+    if (!chosen.isEmpty())
+        m_db->saveLyrics(old.id, QStringLiteral("lrc"), chosen);
+
+    if (resultId)
+        *resultId = old.id;
+    if (m_playback)
+        m_playback->refreshOriginTracks(this, {old.id});
+    reload();
+    return true;
 }

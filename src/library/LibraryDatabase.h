@@ -9,6 +9,8 @@
 #include <QHash>
 #include <QJsonObject>
 
+#include "LoudnessStore.h"
+
 /*! 曲目记录：数据库中的一行，也是播放器与界面之间传递的载体 */
 struct TrackRecord {
     qint64 id = -1;
@@ -28,6 +30,13 @@ struct TrackRecord {
     QString coverPath;         // 旧列兼容，供图统一使用 contentHash
     bool liked = false;        // 收藏标记
 
+    /* ---- 展示层的临时字段，不落库 ----
+       独立歌单的曲目同样用这个结构呈现，但不属于音乐库：
+       contentHash 为空，封面地址由独立数据库按文件名给出。 */
+    QString coverUrl;          // 已算好的封面地址；空则按 contentHash 拼
+    bool available = true;     // 独立歌单条目当前是否可用
+    bool removed = false;      // 用户手动移出独立歌单；自动同步不复活
+
     /*! 格式相关的扩展数据，原样以 JSON 存进 extra 列。
         格式特有的元信息（例如 MIDI 的音色库与合成规格）都放这里，
         不必为每种格式在表结构上加一个专用列。 */
@@ -45,51 +54,15 @@ struct PlaylistRecord {
     bool isSystem = false;     // 系统歌单不可删除
     QString coverHash;         // 歌单首曲的 contentHash，用于取封面
     qint64 createdAt = 0;      // 创建时刻（秒），按创建顺序排时用
-};
-
-/*! 一首曲目的电平测量记录。
-
-    单独成表而不是挂在 tracks 上：它是「对某一段具体内容的一次测量」，
-    内容一变（哈希变化）整条作废，和曲目本身的元数据是两回事。
-    两种口径各占一列，用哪种由用户在对话框里选。 */
-struct LoudnessRecord {
-    double peakDb = -200.0;
-    double lufsBs1770 = -200.0;
-    /*! 短窗响度的分布宽度，稀疏度补偿的依据 */
-    double sparsityDb = 0.0;
-    /*! 补偿后的响度 */
-    double lufsSparsity = -200.0;
-    QByteArray envelope;
-    /*! 与 LoudnessAnalyzer::kVersion 不符就作废重测 */
-    int version = 0;
-    bool valid = false;
-};
-
-/*! 全局音量均衡配置。只有一行。
-
-    均衡不改动音频文件，只给每首曲目算一个固定增益叠在后处理上。
-    作用是跨歌单、跨库播放时响度一致——增益只由曲目和这份配置决定，
-    不依赖音频从哪来。 */
-enum class LoudnessMode {
-    Off = 0,      //!< 不处理
-    Fixed = 1,    //!< 固定目标，用户直接给一个 LUFS
-    Global = 2    //!< 全局：目标 = 冻结的不削波上限 + 全局偏移
-};
-
-struct LoudnessSettings {
-    LoudnessMode mode = LoudnessMode::Off;
-    double fixedTargetDb = -16.0;
-    /*! 不削波上限：把全库拉到同一响度时，最尖那首刚好不碰天花板的目标。
-        冻结保存，库变了也不动，只有用户手动重新推算才刷新。 */
-    double globalUpperDb = 0.0;
-    bool hasUpper = false;
-    double globalDeltaDb = 0.0;
-    qint64 computedAt = 0;     //!< 上限的推算时刻
+    /* ---- 两类歌单 ---- */
+    bool independent = false;  // 独立歌单：曲目来自文件夹内的独立数据库
+    QString folder;            // 独立歌单的源目录（数据库中不记录曲目的路径）
+    QString coverUrl;          // 展示层给出的封面地址（独立歌单首曲）
 };
 
 /*! 本地音乐库数据库（SQLite）。
     曲目按内容哈希唯一；歌单只保存对曲目的引用，同一首曲目出现在多个歌单里不重复占用空间。 */
-class LibraryDatabase : public QObject
+class LibraryDatabase : public QObject, public LoudnessStore
 {
     Q_OBJECT
 public:
@@ -123,6 +96,20 @@ public:
     bool setLiked(qint64 id, bool liked);
     bool removeCover(const QString &contentHash);
 
+    /* ---- 文件体检与修复用到的写入 ----
+       都带写锁。 */
+    /*! 删除一首曲目的某条存放路径，并把首选同步到剩下的第一条 */
+    bool removeTrackPath(const QString &contentHash, const QString &path);
+    /*! 删除某首音乐名下登记的全部路径 */
+    bool removeTrackPaths(const QString &contentHash);
+    /*! 曲目内容变了：整行换成新哈希/新元数据/新首选路径，并重建路径表。
+
+        原曲目 id 不变，歌单里对它的引用因此继续成立。 */
+    bool replaceTrackContent(qint64 id, const TrackRecord &rec, const QString &oldHash);
+    /*! 哈希冲突合并：把 fromId 的所有引用改指向 toId，再删掉 fromId 这一行。
+
+        歌单里若同时有两首，重复的那条顺其自然只留一首。 */
+    bool mergeTrackReferences(qint64 fromId, qint64 toId);
     /* ---- 多路径 ----
 
        同一首音乐的多个存放路径，按 priority 升序就是尝试顺序。
@@ -154,6 +141,13 @@ public:
     qint64 createPlaylist(const QString &name, const QString &coverHash = {},
                           const QByteArray &coverData = {}, const QString &coverMime = {},
                           QString *error = nullptr);
+
+    /* ---- 独立歌单的目录登记 ----
+       歌单本身仍在 playlists 表里，便于侧栏统一列出；
+       是否独立、源目录与缓存计数放独立的附表，不动 playlists 的列。 */
+    bool markPlaylistIndependent(qint64 playlistId, const QString &folder);
+    bool updateIndependentFolder(qint64 playlistId, const QString &folder);
+    bool setIndependentTrackCount(qint64 playlistId, int count);
 
     /*! 改歌单的名字与封面。
 
@@ -191,31 +185,31 @@ public:
     bool reorderPlaylistItems(qint64 playlistId, const QVector<qint64> &orderedIds);
 
     /* ---- 曲目电平测量 ---- */
-    LoudnessRecord trackLoudness(qint64 trackId) const;
+    LoudnessRecord trackLoudness(qint64 trackId) const override;
     /*! 某个歌单下所有曲目的测量记录，键是 track id */
     QHash<qint64, LoudnessRecord> trackLoudnessOfPlaylist(qint64 playlistId) const;
-    bool saveTrackLoudness(qint64 trackId, const LoudnessRecord &rec);
-    bool dropTrackLoudness(qint64 trackId);
+    bool saveTrackLoudness(qint64 trackId, const LoudnessRecord &rec) override;
+    bool dropTrackLoudness(qint64 trackId) override;
 
     /* ---- 全局音量均衡 ---- */
-    LoudnessSettings loudnessSettings() const;
-    bool saveLoudnessSettings(const LoudnessSettings &cfg);
+    LoudnessSettings loudnessSettings() const override;
+    bool saveLoudnessSettings(const LoudnessSettings &cfg) override;
 
     /*! 全库已测曲目的测量记录，键是 track id */
-    QHash<qint64, LoudnessRecord> allTrackLoudness() const;
+    QHash<qint64, LoudnessRecord> allTrackLoudness() const override;
     /*! 不削波上限 = min over 已测 (-1 - (peak - lufs))。
         没有测量记录时 hasUpper 为 false。 */
-    double upperLoudnessBound(bool *ok = nullptr) const;
+    double upperLoudnessBound(bool *ok = nullptr) const override;
 
     /*! 逐曲手动偏移（相对自动增益的差值），键是 track id。
         只返回非零项。 */
-    QHash<qint64, double> gainOffsets() const;
-    double gainOffset(qint64 trackId) const;
-    bool setGainOffset(qint64 trackId, double deltaDb);
+    QHash<qint64, double> gainOffsets() const override;
+    double gainOffset(qint64 trackId) const override;
+    bool setGainOffset(qint64 trackId, double deltaDb) override;
     /*! 清零给定的偏移；ids 为空表示全部 */
-    bool clearGainOffsets(const QVector<qint64> &trackIds = {});
+    bool clearGainOffsets(const QVector<qint64> &trackIds = {}) override;
     /*! 调节过均衡的曲目 id */
-    QVector<qint64> tracksWithGainOffset() const;
+    QVector<qint64> tracksWithGainOffset() const override;
 
     QString lastError() const { return m_lastError; }
 

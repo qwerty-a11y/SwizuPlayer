@@ -1,5 +1,7 @@
 #include "LoudnessService.h"
 #include "AppControllerInternal.h"
+#include "PlaylistService.h"
+#include "library/IndependentDatabase.h"
 
 #include "plugin/DecoderFactory.h"
 
@@ -11,14 +13,13 @@
 #include <algorithm>
 
 namespace {
-/*! 峰值天花板。恰好落在 -1 dBFS 是允许的，越过去才算削波 */
 constexpr double kCeiling = -1.0;
 constexpr double kEpsilon = 1e-4;
 }
 
 LoudnessService::LoudnessService(LibraryDatabase *db, QObject *parent)
     : QObject(parent)
-    , m_db(db)
+    , m_library(db)
 {
     m_audition = new AudioPlayer(this);
     connect(m_audition, &AudioPlayer::reachedEnd, this, &LoudnessService::stopAudition);
@@ -26,33 +27,83 @@ LoudnessService::LoudnessService(LibraryDatabase *db, QObject *parent)
 
 void LoudnessService::loadSettings()
 {
-    m_settings = m_db->loudnessSettings();
+    m_context = 0;
+    m_settings = m_library->loudnessSettings();
     rebuildRows();
+    emit contextChanged();
     emit settingsChanged();
     emit rowsChanged();
 }
 
 LoudnessService::~LoudnessService() = default;
 
+LoudnessStore *LoudnessService::storeFor(int contextId) const
+{
+    if (contextId <= 0)
+        return m_library;
+    return m_playlists ? static_cast<LoudnessStore *>(m_playlists->independentDatabase(contextId))
+                       : nullptr;
+}
+
+QVector<TrackRecord> LoudnessService::tracksFor(int contextId) const
+{
+    if (contextId <= 0)
+        return m_library->allTracks();
+    const IndependentDatabase *db = m_playlists ? m_playlists->independentDatabase(contextId)
+                                                : nullptr;
+    return db ? db->availableTracks() : QVector<TrackRecord>();
+}
+
+TrackRecord LoudnessService::trackFor(int contextId, qint64 trackId) const
+{
+    if (contextId <= 0)
+        return m_library->track(trackId);
+    const IndependentDatabase *db = m_playlists ? m_playlists->independentDatabase(contextId)
+                                                : nullptr;
+    return db ? db->track(trackId) : TrackRecord();
+}
+
+void LoudnessService::activate(int contextId)
+{
+    if (contextId < 0)
+        return;
+    if (contextId > 0 && !storeFor(contextId)) {
+        emit notice(QStringLiteral("未找到该独立歌单的数据库"));
+        return;
+    }
+    m_context = contextId;
+    m_settings = store()->loudnessSettings();
+    rebuildRows();
+    emit contextChanged();
+    emit settingsChanged();
+    emit rowsChanged();
+    emit gainChanged();
+}
+
 /* ---------------------------------------------------------------- 配置 */
 
-double LoudnessService::targetDb() const
+double LoudnessService::targetOf(const LoudnessSettings &cfg)
 {
-    switch (m_settings.mode) {
+    switch (cfg.mode) {
     case LoudnessMode::Fixed:
-        return m_settings.fixedTargetDb;
+        return cfg.fixedTargetDb;
     case LoudnessMode::Global:
-        return m_settings.hasUpper ? m_settings.globalUpperDb + m_settings.globalDeltaDb : 0.0;
+        return cfg.hasUpper ? cfg.globalUpperDb + cfg.globalDeltaDb : 0.0;
     case LoudnessMode::Off:
         break;
     }
     return 0.0;
 }
 
+double LoudnessService::targetDb() const
+{
+    return targetOf(m_settings);
+}
+
 void LoudnessService::persistSettings()
 {
-    m_settings.hasUpper = true;
-    m_db->saveLoudnessSettings(m_settings);
+    if (LoudnessStore *s = store())
+        s->saveLoudnessSettings(m_settings);
 }
 
 void LoudnessService::setMode(int mode)
@@ -61,16 +112,22 @@ void LoudnessService::setMode(int mode)
     if (m == m_settings.mode)
         return;
 
-    /* 首次进入全局模式时补算一次上限，否则没有可用目标 */
-    if (m == LoudnessMode::Global && !m_settings.hasUpper)
-        recomputeUpper();
-    else
-        rebuildRows();
-
+    if (m == LoudnessMode::Global && !m_settings.hasUpper) {
+        /* 首次进入全局模式时补算一次上限，否则没有可用目标。
+           补算可能改变设置，之后再写入最终值。 */
+        bool ok = false;
+        const double upper = store()->upperLoudnessBound(&ok);
+        if (ok) {
+            m_settings.hasUpper = true;
+            m_settings.globalUpperDb = upper;
+            m_settings.computedAt = QDateTime::currentSecsSinceEpoch();
+        }
+    }
     m_settings.mode = m;
     persistSettings();
-
+    rebuildRows();
     emit settingsChanged();
+    emit rowsChanged();
     emit gainChanged();
 }
 
@@ -121,55 +178,58 @@ void LoudnessService::setSort(int mode)
 
 void LoudnessService::recomputeUpper()
 {
+    LoudnessStore *s = store();
+    if (!s)
+        return;
     bool ok = false;
-    const double upper = m_db->upperLoudnessBound(&ok);
-
+    const double upper = s->upperLoudnessBound(&ok);
     m_settings.hasUpper = ok;
     m_settings.globalUpperDb = upper;
     m_settings.computedAt = QDateTime::currentSecsSinceEpoch();
     persistSettings();
-
     rebuildRows();
     emit settingsChanged();
     emit rowsChanged();
     emit gainChanged();
-
     if (ok)
-        qInfo().noquote() << QStringLiteral("[loudness] 不削波上限 %1 LUFS").arg(upper, 0, 'f', 2).arg(upper);
+        qInfo().noquote() << QStringLiteral("[loudness] 上下文 %1 不削波上限 %2 LUFS")
+                                 .arg(m_context).arg(upper, 0, 'f', 2);
 }
 
 /* ---------------------------------------------------------------- 增益 */
 
-double LoudnessService::gainFor(qint64 trackId) const
+double LoudnessService::gainFor(int contextId, qint64 trackId) const
 {
-    if (trackId <= 0 || m_settings.mode == LoudnessMode::Off)
+    if (trackId <= 0)
+        return 0.0;
+    LoudnessStore *s = storeFor(contextId);
+    if (!s)
         return 0.0;
 
-    const double target = targetDb();
+    const LoudnessSettings cfg = s->loudnessSettings();
+    if (cfg.mode == LoudnessMode::Off)
+        return 0.0;
+    const double target = targetOf(cfg);
     if (target == 0.0)
         return 0.0;
 
-    const LoudnessRecord rec = m_db->trackLoudness(trackId);
-    if (!rec.valid)
+    const LoudnessRecord rec = s->trackLoudness(trackId);
+    if (!rec.valid || rec.version != LoudnessAnalyzer::kVersion)
         return 0.0;
 
     const double lufs = (m_algorithm == int(LoudnessAlgorithm::Sparsity))
                             ? rec.lufsSparsity
                             : rec.lufsBs1770;
-
-    /* 目标一旦确定就照办：不存在"拉不到"的曲目，越线的在列表里标出来 */
-    return target - lufs + m_db->gainOffset(trackId);
+    return target - lufs + s->gainOffset(trackId);
 }
 
-void LoudnessService::applyTo(qint64 trackId)
+void LoudnessService::applyTo(int contextId, qint64 trackId)
 {
     if (!m_player)
         return;
-
-    const double gain = gainFor(trackId);
-    qInfo().noquote() << QStringLiteral("[gain] 曲目 %1，模式 %2，增益 %3 dB")
-                             .arg(trackId).arg(int(m_settings.mode))
-                             .arg(gain, 0, 'f', 1);
+    const double gain = gainFor(contextId, trackId);
+    qInfo().noquote() << QStringLiteral("[gain] 上下文 %1 曲目 %2，增益 %3 dB")
+                             .arg(contextId).arg(trackId).arg(gain, 0, 'f', 1);
     m_player->setStaticGainDb(gain);
 }
 
@@ -179,14 +239,17 @@ void LoudnessService::analyze(const QVariantList &trackIds)
 {
     if (m_analyzing)
         return;
+    LoudnessStore *s = store();
+    if (!s)
+        return;
 
     QVector<TrackRecord> pending;
     if (trackIds.isEmpty()) {
-        pending = m_db->allTracks();
+        pending = tracksFor(m_context);
     } else {
         pending.reserve(trackIds.size());
         for (const QVariant &v : trackIds) {
-            const TrackRecord t = m_db->track(v.toLongLong());
+            const TrackRecord t = trackFor(m_context, v.toLongLong());
             if (t.id > 0)
                 pending.append(t);
         }
@@ -197,8 +260,7 @@ void LoudnessService::analyze(const QVariantList &trackIds)
         return;
     }
 
-    /* 已有测量结果且口径版本一致的直接复用，只测缺的和过期的 */
-    const QHash<qint64, LoudnessRecord> cached = m_db->allTrackLoudness();
+    const QHash<qint64, LoudnessRecord> cached = s->allTrackLoudness();
     QVector<TrackRecord> todo;
     todo.reserve(pending.size());
     for (const TrackRecord &t : pending) {
@@ -208,24 +270,24 @@ void LoudnessService::analyze(const QVariantList &trackIds)
     }
 
     if (todo.isEmpty()) {
-        qInfo().noquote() << QStringLiteral("[loudness] 全部命中缓存，无需重测");
+        qInfo().noquote() << QStringLiteral("[loudness] 上下文 %1 全部命中缓存，无需重测").arg(m_context);
         rebuildRows();
         emit rowsChanged();
         return;
     }
 
     m_analyzing = true;
+    m_analyzeContext = m_context;
+    m_analyzeStore = s;
     m_total = todo.size();
     m_done = 0;
     emit progress();
 
     auto *watcher = new QFutureWatcher<MeasureOutcome>(this);
-
     connect(watcher, &QFutureWatcherBase::progressValueChanged, this, [this](int value) {
         m_done = value;
         emit progress();
     });
-
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
         QVector<MeasureOutcome> outcomes;
         const QList<MeasureOutcome> done = watcher->future().results();
@@ -239,7 +301,6 @@ void LoudnessService::analyze(const QVariantList &trackIds)
     watcher->setFuture(QtConcurrent::mapped(todo, [](const TrackRecord &t) {
         MeasureOutcome o;
         o.trackId = t.id;
-
         TrackLoudness m;
         if (LoudnessAnalyzer::measure(t.path, m)) {
             o.peakDb = m.peakDb;
@@ -255,54 +316,63 @@ void LoudnessService::analyze(const QVariantList &trackIds)
 
 void LoudnessService::applyMeasurements(const QVector<MeasureOutcome> &outcomes)
 {
+    LoudnessStore *s = m_analyzeStore;
+    const int analyzedContext = m_analyzeContext;
     int measured = 0;
-    for (const MeasureOutcome &o : outcomes) {
-        if (!o.ok)
-            continue;
+    if (s) {
+        for (const MeasureOutcome &o : outcomes) {
+            if (!o.ok)
+                continue;
+            LoudnessRecord rec;
+            rec.peakDb = o.peakDb;
+            rec.lufsBs1770 = o.lufsBs1770;
+            rec.lufsSparsity = o.lufsSparsity;
+            rec.sparsityDb = o.sparsityDb;
+            rec.envelope = AppControllerDetail::packEnvelope(o.envelope);
+            rec.version = LoudnessAnalyzer::kVersion;
+            rec.valid = true;
+            s->saveTrackLoudness(o.trackId, rec);
+            ++measured;
+        }
 
-        LoudnessRecord rec;
-        rec.peakDb = o.peakDb;
-        rec.lufsBs1770 = o.lufsBs1770;
-        rec.lufsSparsity = o.lufsSparsity;
-        rec.sparsityDb = o.sparsityDb;
-        rec.envelope = AppControllerDetail::packEnvelope(o.envelope);
-        rec.version = LoudnessAnalyzer::kVersion;
-        rec.valid = true;
-        m_db->saveTrackLoudness(o.trackId, rec);
-        ++measured;
+        /* 新测完就有更尖的曲目了；只在用户没设过时自动补，而且写回被测量的那个上下文 */
+        LoudnessSettings cfg = s->loudnessSettings();
+        if (!cfg.hasUpper) {
+            bool ok = false;
+            const double upper = s->upperLoudnessBound(&ok);
+            if (ok) {
+                cfg.hasUpper = true;
+                cfg.globalUpperDb = upper;
+                cfg.computedAt = QDateTime::currentSecsSinceEpoch();
+                s->saveLoudnessSettings(cfg);
+                if (m_context == analyzedContext)
+                    m_settings = cfg;
+            }
+        }
     }
 
     m_analyzing = false;
     m_done = m_total;
 
-    /* 新测完就有更尖的曲目了，上限可能要变；但只在用户没设过时才自动补 */
-    if (!m_settings.hasUpper) {
-        bool ok = false;
-        const double upper = m_db->upperLoudnessBound(&ok);
-        if (ok) {
-            m_settings.hasUpper = true;
-            m_settings.globalUpperDb = upper;
-            m_settings.computedAt = QDateTime::currentSecsSinceEpoch();
-            persistSettings();
-        }
-    }
+    if (m_context == analyzedContext)
+        rebuildRows();
 
-    rebuildRows();
     emit progress();
     emit settingsChanged();
     emit rowsChanged();
     emit gainChanged();
 
-    qInfo().noquote() << QStringLiteral("[loudness] 测量完成 %1 首").arg(measured);
+    qInfo().noquote() << QStringLiteral("[loudness] 上下文 %1 测量完成 %2 首").arg(analyzedContext).arg(measured);
 }
 
 /* ---------------------------------------------------------------- 列表 */
 
 QVariantMap LoudnessService::buildRow(const TrackRecord &t) const
 {
-    const LoudnessRecord rec = m_db->trackLoudness(t.id);
+    const LoudnessStore *s = store();
+    const LoudnessRecord rec = s->trackLoudness(t.id);
     const bool measured = rec.valid && rec.version == LoudnessAnalyzer::kVersion;
-    const double offset = m_db->gainOffset(t.id);
+    const double offset = s->gainOffset(t.id);
     const double target = targetDb();
     const bool active = m_settings.mode != LoudnessMode::Off && target != 0.0;
 
@@ -349,25 +419,21 @@ QVariantMap LoudnessService::buildRow(const TrackRecord &t) const
     for (float v : floats)
         env.append(double(v));
     m.insert(QStringLiteral("envelope"), env);
-
     return m;
 }
 
 void LoudnessService::rebuildRows()
 {
-    m_tracks = m_db->allTracks();
-
+    m_tracks = tracksFor(m_context);
     m_rows.clear();
     m_rows.reserve(m_tracks.size());
     m_clipCount = 0;
-
     for (const TrackRecord &t : m_tracks) {
         const QVariantMap m = buildRow(t);
         if (m.value(QStringLiteral("clipped")).toBool())
             ++m_clipCount;
         m_rows.append(m);
     }
-
     sortRows();
 }
 
@@ -377,8 +443,7 @@ void LoudnessService::refreshRow(qint64 trackId)
         QVariantMap m = m_rows.at(i).toMap();
         if (m.value(QStringLiteral("trackId")).toLongLong() != trackId)
             continue;
-
-        const TrackRecord t = m_db->track(trackId);
+        const TrackRecord t = trackFor(m_context, trackId);
         if (t.id <= 0)
             return;
         m_rows.replace(i, buildRow(t));
@@ -390,28 +455,24 @@ void LoudnessService::sortRows()
 {
     if (m_rows.isEmpty())
         return;
-
     switch (m_sort) {
     case SortByPeak:
-        std::stable_sort(m_rows.begin(), m_rows.end(),
-                         [](const QVariant &a, const QVariant &b) {
-                             return a.toMap().value(QStringLiteral("peakDb")).toDouble()
-                                    > b.toMap().value(QStringLiteral("peakDb")).toDouble();
-                         });
+        std::stable_sort(m_rows.begin(), m_rows.end(), [](const QVariant &a, const QVariant &b) {
+            return a.toMap().value(QStringLiteral("peakDb")).toDouble()
+                   > b.toMap().value(QStringLiteral("peakDb")).toDouble();
+        });
         break;
     case SortByLufs:
-        std::stable_sort(m_rows.begin(), m_rows.end(),
-                         [](const QVariant &a, const QVariant &b) {
-                             return a.toMap().value(QStringLiteral("lufs")).toDouble()
-                                    > b.toMap().value(QStringLiteral("lufs")).toDouble();
-                         });
+        std::stable_sort(m_rows.begin(), m_rows.end(), [](const QVariant &a, const QVariant &b) {
+            return a.toMap().value(QStringLiteral("lufs")).toDouble()
+                   > b.toMap().value(QStringLiteral("lufs")).toDouble();
+        });
         break;
     case SortByGain:
-        std::stable_sort(m_rows.begin(), m_rows.end(),
-                         [](const QVariant &a, const QVariant &b) {
-                             return a.toMap().value(QStringLiteral("effectiveDb")).toDouble()
-                                    > b.toMap().value(QStringLiteral("effectiveDb")).toDouble();
-                         });
+        std::stable_sort(m_rows.begin(), m_rows.end(), [](const QVariant &a, const QVariant &b) {
+            return a.toMap().value(QStringLiteral("effectiveDb")).toDouble()
+                   > b.toMap().value(QStringLiteral("effectiveDb")).toDouble();
+        });
         break;
     default:
         break;
@@ -422,7 +483,7 @@ void LoudnessService::sortRows()
 
 void LoudnessService::setOffset(qint64 trackId, double deltaDb)
 {
-    if (!m_db->setGainOffset(trackId, deltaDb))
+    if (!store()->setGainOffset(trackId, deltaDb))
         return;
     refreshRow(trackId);
     emit rowsChanged();
@@ -440,8 +501,7 @@ void LoudnessService::resetAllOffsets(const QVariantList &trackIds)
     ids.reserve(trackIds.size());
     for (const QVariant &v : trackIds)
         ids.append(v.toLongLong());
-
-    if (!m_db->clearGainOffsets(ids))
+    if (!store()->clearGainOffsets(ids))
         return;
     rebuildRows();
     emit rowsChanged();
@@ -452,21 +512,19 @@ void LoudnessService::resetAllOffsets(const QVariantList &trackIds)
 
 void LoudnessService::audition(qint64 trackId)
 {
-    const TrackRecord t = m_db->track(trackId);
+    const TrackRecord t = trackFor(m_context, trackId);
     if (t.id <= 0 || !m_audition || !m_player)
         return;
 
-    /* 再点同一首就是中止 */
     if (m_auditionTrackId == t.id && m_audition->isPlaying()) {
         stopAudition();
         return;
     }
 
-    /* 试听要独占耳朵：主播放器先停，否则两段声音叠在一起比不出高低 */
     if (m_player->isPlaying())
         m_player->pause();
 
-    m_audition->setStaticGainDb(gainFor(t.id));
+    m_audition->setStaticGainDb(gainFor(m_context, t.id));
     m_audition->setVolume(m_player->volume());
 
     QString error;
@@ -475,7 +533,6 @@ void LoudnessService::audition(qint64 trackId)
         return;
     }
     m_audition->play();
-
     m_auditionTrackId = t.id;
     emit auditionChanged();
 }
@@ -484,10 +541,8 @@ void LoudnessService::stopAudition()
 {
     if (!m_audition)
         return;
-
     m_audition->stop();
     m_audition->unload();
-
     if (m_auditionTrackId != -1) {
         m_auditionTrackId = -1;
         emit auditionChanged();

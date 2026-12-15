@@ -3,6 +3,7 @@
 #include "audio/AudioTypes.h"
 #include "library/LibraryDatabase.h"
 #include "models/TrackModels.h"
+#include "playback/PlaybackOrigin.h"
 
 #include <QObject>
 #include <QVariantList>
@@ -17,7 +18,7 @@ class PlaybackService;
     播放交给 PlaybackService，歌单交给 PlaylistService。 */
 class FileRevealer;
 
-class LibraryService : public QObject
+class LibraryService : public QObject, public PlaybackOrigin
 {
     Q_OBJECT
     Q_PROPERTY(TrackListModel *tracks READ tracks CONSTANT)
@@ -106,6 +107,31 @@ public:
     /*! 以当前列表为队列起播第 row 首。库不属于任何歌单，均衡不生效 */
     /*! 从某一行起播 */
     Q_INVOKABLE bool playTrack(int row);
+
+    /* ---- 音乐库作为播放来源：播放器只通过这些方法取数据、收回调 ---- */
+    QString originId() const override { return QStringLiteral("library"); }
+    int loudnessContext() const override { return 0; }
+    void reportPathAttempt(const PlaybackTrack &track, const QString &okPath,
+                           const QStringList &failed) override;
+    QVector<PlaybackTrack> tracksForKeys(const QStringList &keys) override;
+    QVector<PlaybackTrack> tracksForLocalIds(const QVector<qint64> &ids) override;
+    LoudnessStore *loudnessStore() override;
+    bool supportsPathRepair() const override { return true; }
+    bool repairTrackPath(const PlaybackTrack &track, const QString &newPath,
+                         PlaybackTrack *updated, QString *message) override;
+
+    /*! 把音乐库曲目转成统一播放描述。歌单提交给播放器的都是这个类型。 */
+    PlaybackTrack playbackTrackFor(const TrackRecord &t);
+    QVector<PlaybackTrack> playbackTracks(const QVector<TrackRecord> &tracks);
+
+    /*! 用指定文件更新/替换某首曲目（缺失弹窗与体检的「更新条目」共用）。
+
+        哈希相同：给这首加一条可用路径并置顶；
+        哈希变了且不冲突：原地更新条目的哈希、元数据、 与首选路径，引用它的地方 id 不变；
+        哈希与其他曲目冲突：把引用全部并到已有的那首，旧条目删除。
+        返回是否成功，resultId 给出更新后代表该位置的曲目 id。 */
+    bool repairTrackWithFile(qint64 trackId, const QString &newPath,
+                             qint64 *resultId = nullptr, QString *message = nullptr);
 
 signals:
     void changed();

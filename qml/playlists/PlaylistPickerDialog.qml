@@ -81,8 +81,10 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
 
                 delegate: Rectangle {
+                    /* 独立歌单的曲目不进入音乐库，不能接收库内曲目引用 */
+                    visible: !model.independent
                     width: list.width
-                    height: 52
+                    height: visible ? 52 : 0
                     radius: Constants.radiusS
                     color: rowHover.hovered ? Constants.surfaceHover : "transparent"
 

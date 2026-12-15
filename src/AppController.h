@@ -3,6 +3,7 @@
 #include "audio/AudioPlayer.h"
 #include "core/EngineConfig.h"
 #include "library/LibraryDatabase.h"
+#include "services/LibraryHealthService.h"
 #include "services/LibraryService.h"
 #include "services/LoudnessService.h"
 #include "services/LyricsService.h"
@@ -30,6 +31,7 @@ class AppController : public QObject
     Q_PROPERTY(UiSettings *settings READ settings CONSTANT)
     Q_PROPERTY(AudioPlayer *player READ player CONSTANT)
     Q_PROPERTY(LibraryDatabase *database READ database CONSTANT)
+    Q_PROPERTY(LibraryHealthService *health READ health CONSTANT)
 public:
     explicit AppController(QObject *parent = nullptr);
     ~AppController() override;
@@ -43,6 +45,7 @@ public:
     UiSettings *settings() { return &m_settings; }
     AudioPlayer *player() const { return m_player; }
     LibraryDatabase *database() { return &m_db; }
+    LibraryHealthService *health() { return &m_health; }
 
 public slots:
     /*! 打开数据库、登记格式插件、重读库与歌单、恢复上次会话 */
@@ -67,6 +70,7 @@ private:
     LoudnessService m_loudness;
     LyricsService m_lyrics;
     PluginService m_plugins;
+    LibraryHealthService m_health;
 
     AudioPlayer *m_player = nullptr;
 };

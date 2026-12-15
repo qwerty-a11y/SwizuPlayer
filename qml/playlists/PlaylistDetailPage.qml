@@ -435,33 +435,38 @@ Item {
                 var row = Playlists.tracks.trackAtRow(index);
                 if (!row || !row.trackId)
                     return;
-                var liked = Playlists.isLiked(row.trackId);
-                var items = [
-                    { label: "下一首播放", action: function() { Playback.enqueueNext(row.trackId); } },
-                    { label: liked ? "取消收藏" : "收藏到我喜欢的音乐",
-                      action: function() { Playlists.toggleLike(row.trackId); } }
-                ];
 
-                /* 主机与格式各自声明自己能做什么，界面不需要认识任何具体能力 */
-                var extraActions = Plugins.trackActions(row.trackId);
-                for (var ai = 0; ai < extraActions.length; ++ai) {
-                    (function(a) {
-                        items.push({
-                            label: a.label,
-                            enabled: a.enabled,
-                            danger: a.danger,
-                            action: function() { Plugins.runTrackAction(row.trackId, a.id); }
-                        });
-                    })(extraActions[ai]);
+                var items = [];
+                if (!Playlists.currentIsIndependent) {
+                    var liked = Playlists.isLiked(row.trackId);
+                    items = [
+                        { label: "下一首播放", action: function() { Playback.enqueueNext(row.trackId); } },
+                        { label: liked ? "取消收藏" : "收藏到我喜欢的音乐",
+                          action: function() { Playlists.toggleLike(row.trackId); } }
+                    ];
+
+                    /* 主机与格式各自声明自己能做什么，界面不需要认识任何具体能力 */
+                    var extraActions = Plugins.trackActions(row.trackId);
+                    for (var ai = 0; ai < extraActions.length; ++ai) {
+                        (function(a) {
+                            items.push({
+                                label: a.label,
+                                enabled: a.enabled,
+                                danger: a.danger,
+                                action: function() { Plugins.runTrackAction(row.trackId, a.id); }
+                            });
+                        })(extraActions[ai]);
+                    }
+
+                    items.push({
+                        label: "加入其他歌单…",
+                        action: function() { root.pickerRequested([row.trackId]); }
+                    });
+
+                    items.push({ label: "属性", action: function() { root.propertiesRequested(row.trackId); } });
                 }
 
-                items.push({
-                    label: "加入其他歌单…",
-                    action: function() { root.pickerRequested([row.trackId]); }
-                });
-
-                items.push({ label: "属性", action: function() { root.propertiesRequested(row.trackId); } });
-
+                /* 独立歌单的曲目不属于音乐库，只保留歌单自身的移除 */
                 items.push({ label: "从歌单移除", danger: true, action: function() {
                     Playlists.removeTrack(root.playlistId, row.trackId);
                 } });
@@ -478,5 +483,15 @@ Item {
             Playlists.remove(root.playlistId);
             root.back();
         }
+    }
+
+    /* 独立歌单清理数据库：二次确认后删除全部不可用缓存行 */
+    ConfirmDialog {
+        id: cleanDbConfirm
+        title: "清理独立歌单数据库"
+        message: "将永久删除 " + Playlists.currentUnavailableCount
+            + " 条不可用记录及其缓存的元数据与封面。已失效的记录被清理后不会自动复活；目录里的音频文件不受影响。"
+        confirmText: "清理"
+        onConfirmed: Playlists.cleanCurrentUnavailable()
     }
 }

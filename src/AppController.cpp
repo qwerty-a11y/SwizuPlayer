@@ -11,10 +11,11 @@ AppController::AppController(QObject *parent)
     : QObject(parent)
     , m_library(&m_db)
     , m_playlists(&m_db)
-    , m_playback(&m_db)
+    , m_playback()
     , m_loudness(&m_db)
     , m_lyrics(&m_db)
     , m_plugins(&m_db)
+    , m_health(&m_db, &m_library, &m_playback)
 {
     /* 播放器立在这里，其余服务只持有引用：谁拥有输出通道由组合根说了算 */
     m_player = new AudioPlayer(this);
@@ -24,11 +25,21 @@ AppController::AppController(QObject *parent)
     m_library.setPlayback(&m_playback);
     m_playlists.setLibrary(&m_library);
     m_playlists.setPlayback(&m_playback);
+    m_loudness.setPlaylists(&m_playlists);
+    m_playback.setOrigins(&m_playlists);
 
-    /* 切曲后两件事必须跟着换：歌词与均衡增益 */
-    connect(&m_playback, &PlaybackService::trackChanged, this, [this](qint64 trackId) {
-        m_lyrics.load(trackId);
-        m_loudness.applyTo(trackId);
+    /* 切曲后两件事必须跟着换：歌词与均衡增益。
+       增益按曲目自带的来源取对应上下文，界面正在看哪一份均衡不影响播放。 */
+    connect(&m_playback, &PlaybackService::trackChanged, this, [this](qint64) {
+        const PlaybackTrack t = m_playback.currentTrack();
+        if (!t.origin)
+            return;
+        m_loudness.applyTo(t.origin->loudnessContext(), t.localId);
+        /* 歌词目前只有音乐库那份数据源参与；独立歌单不借库的歌词，直接清空。 */
+        if (static_cast<PlaybackOrigin *>(&m_library) == t.origin)
+            m_lyrics.load(t.localId);
+        else
+            m_lyrics.load(-1);
     });
     connect(m_player, &AudioPlayer::positionChanged, this, [this] {
         m_lyrics.updatePosition(m_player->position());
@@ -36,7 +47,9 @@ AppController::AppController(QObject *parent)
 
     /* 均衡配置变了，当前曲目立刻按新增益走 */
     connect(&m_loudness, &LoudnessService::gainChanged, this, [this] {
-        m_loudness.applyTo(m_playback.currentTrackId());
+        const PlaybackTrack t = m_playback.currentTrack();
+        if (t.origin)
+            m_loudness.applyTo(t.origin->loudnessContext(), t.localId);
     });
 
     /* 播放规格归播放器自己管，它重建完输出后通知预载下一首 */
@@ -70,6 +83,7 @@ void AppController::forwardNotices()
     connect(&m_playlists, &PlaylistService::notice, this, &AppController::notice);
     connect(&m_loudness, &LoudnessService::notice, this, &AppController::notice);
     connect(&m_lyrics, &LyricsService::notice, this, &AppController::notice);
+    connect(&m_health, &LibraryHealthService::notice, this, &AppController::notice);
 }
 
 void AppController::initialize()

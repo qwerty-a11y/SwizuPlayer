@@ -1,4 +1,5 @@
 #include "CoverImageProvider.h"
+#include "IndependentDatabase.h"
 
 #include <QBuffer>
 #include <QImageReader>
@@ -23,8 +24,11 @@ const char *const kPlaceholderPath = ":/qt/qml/SwizuPlayer/covers/cover_placehol
     连接名带上线程 id，彼此不会撞车；WAL 模式下读也不会被主线程的写阻塞。 */
 QSqlDatabase threadConnection(const QString &path)
 {
-    const QString name = QStringLiteral("swizu_cover_%1")
-                             .arg(quintptr(QThread::currentThreadId()));
+    /* 主库与每张独立歌单的库路径不同，连接名必须把路径也算进去，
+       否则同一取图线程会复用先建的那条连接到错误的库。 */
+    const QString name = QStringLiteral("swizu_cover_%1_%2")
+                             .arg(quintptr(QThread::currentThreadId()))
+                             .arg(qHash(path), 0, 16);
 
     QSqlDatabase db;
     if (QSqlDatabase::contains(name)) {
@@ -252,4 +256,42 @@ QImage CoverImageProvider::requestImage(const QString &id, QSize *size, const QS
     if (size)
         *size = img.size();
     return img;
+}
+
+
+IndependentCoverImageProvider::IndependentCoverImageProvider()
+    : CoverImageProvider(QString())
+{
+}
+
+QByteArray IndependentCoverImageProvider::coverBlob(const QString &id) const
+{
+    /* id 形式：<歌单号>/<文件名 base64url>（@blur 已在基类剥掉） */
+    const int slash = id.indexOf(QLatin1Char('/'));
+    if (slash <= 0)
+        return {};
+
+    bool ok = false;
+    const qint64 playlistId = id.left(slash).toLongLong(&ok);
+    if (!ok)
+        return {};
+
+    const QByteArray encoded = id.mid(slash + 1).toLatin1();
+    const QString filename = QString::fromUtf8(
+        QByteArray::fromBase64(encoded, QByteArray::Base64UrlEncoding));
+
+    const QString databasePath = IndependentDatabase::coverSource(playlistId);
+    if (databasePath.isEmpty() || filename.isEmpty())
+        return {};
+
+    const QSqlDatabase db = threadConnection(databasePath);
+    if (!db.isOpen())
+        return {};
+
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT full FROM cover_cache WHERE filename = ?"));
+    q.addBindValue(filename);
+    if (q.exec() && q.next())
+        return q.value(0).toByteArray();
+    return {};
 }

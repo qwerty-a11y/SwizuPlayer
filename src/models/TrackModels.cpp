@@ -36,9 +36,11 @@ QVariant TrackListModel::data(const QModelIndex &index, int role) const
     case BitDepthRole:    return t.bitDepth;
     case ContentHashRole: return t.contentHash;
     case LikedRole:       return t.liked;
-    case CoverRole:       return t.contentHash.isEmpty()
-                                ? QString()
-                                : QStringLiteral("image://swizu-cover/") + t.contentHash;
+    case CoverRole:       return !t.coverUrl.isEmpty()
+                                ? t.coverUrl
+                                : (t.contentHash.isEmpty()
+                                       ? QString()
+                                       : QStringLiteral("image://swizu-cover/") + t.contentHash);
     default:              return {};
     }
 }
@@ -169,9 +171,13 @@ QVariant PlaylistListModel::data(const QModelIndex &index, int role) const
     case TrackCountRole:   return p.trackCount;
     case CoverTrackIdRole: return p.coverTrackId;
     case IsSystemRole:     return p.isSystem;
-    case CoverRole:        return p.coverHash.isEmpty()
-                                ? QString()
-                                : QStringLiteral("image://swizu-cover/") + p.coverHash;
+    case IndependentRole:  return p.independent;
+    case FolderRole:       return p.folder;
+    case CoverRole:        return !p.coverUrl.isEmpty()
+                                ? p.coverUrl
+                                : (p.coverHash.isEmpty()
+                                       ? QString()
+                                       : QStringLiteral("image://swizu-cover/") + p.coverHash);
     default:               return {};
     }
 }
@@ -184,7 +190,9 @@ QHash<int, QByteArray> PlaylistListModel::roleNames() const
         {TrackCountRole, "trackCount"},
         {CoverTrackIdRole, "coverTrackId"},
         {CoverRole, "coverPath"},
-        {IsSystemRole, "isSystem"}
+        {IsSystemRole, "isSystem"},
+        {IndependentRole, "independent"},
+        {FolderRole, "folder"}
     };
 }
 
@@ -199,6 +207,9 @@ QVariantMap PlaylistListModel::playlistAtRow(int row) const
     m.insert(QStringLiteral("trackCount"), p.trackCount);
     m.insert(QStringLiteral("coverHash"), p.coverHash);
     m.insert(QStringLiteral("isSystem"), p.isSystem);
+    m.insert(QStringLiteral("independent"), p.independent);
+    m.insert(QStringLiteral("folder"), p.folder);
+    m.insert(QStringLiteral("coverPath"), p.coverUrl);
     return m;
 }
 

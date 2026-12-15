@@ -57,6 +57,8 @@ int main(int argc, char *argv[])
     /* 取图在别的线程上跑，只把库文件路径交过去——它自己开连接 */
     engine.addImageProvider(QStringLiteral("swizu-cover"),
                             new CoverImageProvider(controller.database()->filePath()));
+    engine.addImageProvider(QStringLiteral("swizu-indep"),
+                            new IndependentCoverImageProvider());
     /* 界面按职责取用服务，不再对着一个全包对象点菜 */
     engine.rootContext()->setContextProperty(QStringLiteral("App"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("Library"), controller.library());
@@ -68,6 +70,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("Settings"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("Ui"), controller.settings());
     engine.rootContext()->setContextProperty(QStringLiteral("Player"), controller.player());
+    engine.rootContext()->setContextProperty(QStringLiteral("Health"), controller.health());
 
     /* QML 运行期错误（未定义的 id、类型错误等）默认不会写入 stderr，
        这里统一转成日志，避免出现"点了没反应"却查不到原因的情况。 */

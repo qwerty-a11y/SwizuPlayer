@@ -23,6 +23,8 @@ namespace AppControllerDetail {
 /*! 曲目封面的图源地址。没有内容哈希就返回空，占位图由界面自行决定 */
 inline QString coverUrlOf(const TrackRecord &t)
 {
+    if (!t.coverUrl.isEmpty())
+        return t.coverUrl;
     return t.contentHash.isEmpty()
                ? QString()
                : QStringLiteral("image://swizu-cover/") + t.contentHash;

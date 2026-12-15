@@ -22,6 +22,8 @@ Item {
     /*! 非空时这个歌单由该文件夹导入建成：曲目从目录里扫，
         不必先导库再一张张挑。 */
     property url importFolder: ""
+    /*! true 时 importFolder 是独立歌单的源目录：不导入音乐库，只在目录里建独立数据库 */
+    property bool independent: false
 
     readonly property bool editing: playlistId > 0
 
@@ -36,6 +38,7 @@ Item {
         coverPath = "";
         pendingTrackIds = trackIds || [];
         importFolder = "";
+        independent = false;
         nameInput.text = "";
         opened = true;
         nameInput.forceActiveFocus();
@@ -47,12 +50,27 @@ Item {
         coverPath = "";
         pendingTrackIds = [];
         importFolder = folder;
+        independent = false;
+        nameInput.text = folder.toString().split("/").pop();
+        opened = true;
+        nameInput.forceActiveFocus();
+    }
+
+    /*! 新建独立歌单：目录已选好，这里只问名字与封面。 */
+    function openCreateIndependent(folder) {
+        playlistId = -1;
+        coverPath = "";
+        pendingTrackIds = [];
+        importFolder = folder;
+        independent = true;
         nameInput.text = folder.toString().split("/").pop();
         opened = true;
         nameInput.forceActiveFocus();
     }
 
     function openEdit(id, name) {
+        independent = false;
+        importFolder = "";
         playlistId = id;
         coverPath = "";
         nameInput.text = name;
@@ -94,17 +112,21 @@ Item {
 
             Txt {
                 text: root.editing ? "编辑歌单"
-                                   : (root.importFolder.toString().length > 0
-                                      ? "从文件夹导入歌单" : "新建歌单")
+                                   : (root.independent ? "新建独立歌单"
+                                      : (root.importFolder.toString().length > 0
+                                         ? "从文件夹导入歌单" : "新建歌单"))
                 font.pixelSize: Constants.fsH3
                 font.weight: Font.DemiBold
             }
 
             Txt {
-                text: root.importFolder.toString().length > 0
-                      ? "这个文件夹里的曲目会先加入音乐库，再放进这张歌单。"
-                        + "库里已有的不会重复入库，只会补一条新的文件位置。"
-                      : ""
+                text: root.independent && !root.editing
+                      ? "独立歌单只读取这个文件夹下的直接文件（不递归子目录），不进入音乐库。"
+                        + "它会在该文件夹内建立独立数据库来缓存元数据，并用文件名访问文件；音量均衡也与音乐库分开。"
+                      : (root.importFolder.toString().length > 0 && !root.editing
+                         ? "这个文件夹里的曲目会先加入音乐库，再放进这张歌单。"
+                           + "库里已有的不会重复入库，只会补一条新的文件位置。"
+                         : "")
                 visible: text.length > 0
                 width: parent.width
                 wrapMode: Text.WordWrap
@@ -275,6 +297,13 @@ Item {
 
                         if (root.editing) {
                             Playlists.update(root.playlistId, name, root.coverPath, false);
+                        } else if (root.independent) {
+                            const id = Playlists.createIndependent(name, root.importFolder, root.coverPath);
+                            if (id > 0) {
+                                root.close();
+                                root.finished();
+                            }
+                            return;
                         } else if (root.importFolder.toString().length > 0) {
                             Playlists.createFromFolder(name, root.importFolder);
                         } else {

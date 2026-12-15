@@ -16,6 +16,11 @@ QVariantMap TrackRecord::toVariantMap() const
     QVariantMap m;
     m.insert(QStringLiteral("id"), id);
     m.insert(QStringLiteral("path"), path);
+    m.insert(QStringLiteral("coverPath"), coverUrl.isEmpty()
+                                              ? (contentHash.isEmpty()
+                                                     ? QString()
+                                                     : QStringLiteral("image://swizu-cover/") + contentHash)
+                                              : coverUrl);
     m.insert(QStringLiteral("title"), title.isEmpty() ? QFileInfo(path).fileName() : title);
     m.insert(QStringLiteral("artist"), artist);
     m.insert(QStringLiteral("album"), album);
@@ -180,6 +185,7 @@ bool LibraryDatabase::ensureSchema(QString *error)
             " added_at INTEGER DEFAULT 0,"
             " cover_path TEXT DEFAULT '',"
             " liked INTEGER DEFAULT 0,"
+            " extra TEXT,"
             " peak_db REAL, lufs REAL, envelope BLOB, loudness_ver INTEGER DEFAULT 0)"),
         QStringLiteral(
             "CREATE INDEX IF NOT EXISTS idx_tracks_hash ON tracks(content_hash)"),
@@ -217,6 +223,13 @@ bool LibraryDatabase::ensureSchema(QString *error)
             " content_hash TEXT PRIMARY KEY,"
             " thumb BLOB, full BLOB, mime TEXT,"
             " updated_at INTEGER DEFAULT 0)"),
+        /* 独立歌单登记：存在即独立歌单。曲目不在本库里，
+           本表只记它的源目录与最近一次同步后的可用条数（列表展示用）。 */
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS independent_playlists ("
+            " playlist_id INTEGER PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,"
+            " folder TEXT NOT NULL DEFAULT '',"
+            " track_count INTEGER NOT NULL DEFAULT 0)"),
         QStringLiteral(
             "CREATE TABLE IF NOT EXISTS playlist_items ("
             " playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,"
@@ -686,13 +699,17 @@ QVector<PlaylistRecord> LibraryDatabase::playlists() const
             "SELECT p.id, p.name,"
             " COALESCE(p.cover_track_id, (SELECT pi.track_id FROM playlist_items pi"
             "   WHERE pi.playlist_id = p.id ORDER BY pi.position LIMIT 1), -1),"
-            " (SELECT COUNT(*) FROM playlist_items pi WHERE pi.playlist_id = p.id),"
+            " CASE WHEN ip.playlist_id IS NOT NULL THEN ip.track_count"
+            "   ELSE (SELECT COUNT(*) FROM playlist_items pi WHERE pi.playlist_id = p.id) END,"
             " CASE WHEN p.cover_hash IS NOT NULL AND p.cover_hash <> '' THEN p.cover_hash"
             " ELSE COALESCE((SELECT t.content_hash FROM tracks t WHERE t.id = p.cover_track_id),"
             "   (SELECT t2.content_hash FROM playlist_items pi2 JOIN tracks t2 ON t2.id = pi2.track_id"
             "     WHERE pi2.playlist_id = p.id ORDER BY pi2.position LIMIT 1), '') END,"
-            " p.is_system, p.created_at"
-            " FROM playlists p ORDER BY p.is_system DESC, p.id"))) {
+            " p.is_system, p.created_at,"
+            " CASE WHEN ip.playlist_id IS NOT NULL THEN 1 ELSE 0 END,"
+            " COALESCE(ip.folder, '')"
+            " FROM playlists p LEFT JOIN independent_playlists ip ON ip.playlist_id = p.id"
+            " ORDER BY p.is_system DESC, p.id"))) {
         while (q.next()) {
             PlaylistRecord p;
             p.id = q.value(0).toLongLong();
@@ -702,6 +719,8 @@ QVector<PlaylistRecord> LibraryDatabase::playlists() const
             p.coverHash = q.value(4).toString();
             p.isSystem = q.value(5).toInt() != 0;
             p.createdAt = q.value(6).toLongLong();
+            p.independent = q.value(7).toInt() != 0;
+            p.folder = q.value(8).toString();
             out.append(p);
         }
     }
@@ -1094,11 +1113,35 @@ bool LibraryDatabase::addTrackPath(const QString &contentHash, const QString &pa
     /* 同一条路径可能已经被别的身份占着。内容哈希相同就说明是同一首，
        不同则说明库里存了互相矛盾的记录，两种都不该再插一遍。 */
     QSqlQuery exists(db());
-    exists.prepare(QStringLiteral(
-        "SELECT content_hash FROM track_paths WHERE path = ? LIMIT 1"));
+    exists.prepare(QStringLiteral("SELECT content_hash FROM track_paths WHERE path = ? LIMIT 1"));
     exists.addBindValue(path);
     if (exists.exec() && exists.next())
         return false;
+
+    /* 旧记录的 tracks.path 可能还没进路径表。先把当前首选补登记，
+       否则一旦加入第二条路径，原来的位置就从候选里消失了。 */
+    QString primary;
+    {
+        QSqlQuery p(db());
+        p.prepare(QStringLiteral("SELECT path FROM tracks WHERE content_hash = ? AND path <> '' LIMIT 1"));
+        p.addBindValue(contentHash);
+        if (p.exec() && p.next())
+            primary = p.value(0).toString();
+    }
+    if (!primary.isEmpty() && primary != path) {
+        QSqlQuery has(db());
+        has.prepare(QStringLiteral("SELECT 1 FROM track_paths WHERE content_hash = ? AND path = ? LIMIT 1"));
+        has.addBindValue(contentHash);
+        has.addBindValue(primary);
+        if (has.exec() && !has.next()) {
+            QSqlQuery insPrimary(db());
+            insPrimary.prepare(QStringLiteral(
+                "INSERT OR IGNORE INTO track_paths (content_hash, path, priority) VALUES (?, ?, -1)"));
+            insPrimary.addBindValue(contentHash);
+            insPrimary.addBindValue(primary);
+            insPrimary.exec();
+        }
+    }
 
     QSqlQuery maxQ(db());
     maxQ.prepare(QStringLiteral(
@@ -1271,3 +1314,223 @@ bool LibraryDatabase::removeLyrics(qint64 trackId)
     return q.exec();
 }
 
+/* ---------------------------------------------------------------- 独立歌单登记 */
+
+bool LibraryDatabase::markPlaylistIndependent(qint64 playlistId, const QString &folder)
+{
+    WriteLock writeLock(this);
+    if (playlistId <= 0)
+        return false;
+
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral(
+        "INSERT INTO independent_playlists (playlist_id, folder, track_count) VALUES (?, ?, 0)"
+        " ON CONFLICT(playlist_id) DO UPDATE SET folder = excluded.folder"));
+    q.addBindValue(playlistId);
+    q.addBindValue(folder);
+    const bool ok = q.exec();
+    if (ok)
+        emit playlistsChanged();
+    return ok;
+}
+
+bool LibraryDatabase::updateIndependentFolder(qint64 playlistId, const QString &folder)
+{
+    WriteLock writeLock(this);
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral("UPDATE independent_playlists SET folder = ? WHERE playlist_id = ?"));
+    q.addBindValue(folder);
+    q.addBindValue(playlistId);
+    const bool ok = q.exec() && q.numRowsAffected() > 0;
+    if (ok)
+        emit playlistsChanged();
+    return ok;
+}
+
+bool LibraryDatabase::setIndependentTrackCount(qint64 playlistId, int count)
+{
+    WriteLock writeLock(this);
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral("UPDATE independent_playlists SET track_count = ? WHERE playlist_id = ?"));
+    q.addBindValue(qMax(0, count));
+    q.addBindValue(playlistId);
+    return q.exec();
+}
+
+/* ---------------------------------------------------------------- 路径清理 */
+
+bool LibraryDatabase::removeTrackPath(const QString &contentHash, const QString &path)
+{
+    WriteLock writeLock(this);
+    if (contentHash.isEmpty() || path.isEmpty())
+        return false;
+
+    QSqlQuery del(db());
+    del.prepare(QStringLiteral("DELETE FROM track_paths WHERE content_hash = ? AND path = ?"));
+    del.addBindValue(contentHash);
+    del.addBindValue(path);
+    if (!del.exec())
+        return false;
+
+    /* 首选被删掉时同步到剩余的第一条，取路径的人看到的仍是可用位置 */
+    QStringList remaining;
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral(
+        "SELECT path FROM track_paths WHERE content_hash = ? ORDER BY priority, rowid"));
+    q.addBindValue(contentHash);
+    if (q.exec()) {
+        while (q.next())
+            remaining << q.value(0).toString();
+    }
+    if (!remaining.isEmpty()) {
+        QSqlQuery sync(db());
+        sync.prepare(QStringLiteral("UPDATE tracks SET path = ? WHERE content_hash = ?"));
+        sync.addBindValue(remaining.first());
+        sync.addBindValue(contentHash);
+        sync.exec();
+    }
+    emit libraryChanged();
+    return true;
+}
+
+bool LibraryDatabase::removeTrackPaths(const QString &contentHash)
+{
+    WriteLock writeLock(this);
+    if (contentHash.isEmpty())
+        return false;
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral("DELETE FROM track_paths WHERE content_hash = ?"));
+    q.addBindValue(contentHash);
+    const bool ok = q.exec();
+    if (ok)
+        emit libraryChanged();
+    return ok;
+}
+
+bool LibraryDatabase::replaceTrackContent(qint64 id, const TrackRecord &rec, const QString &oldHash)
+{
+    WriteLock writeLock(this);
+    if (id <= 0 || rec.contentHash.isEmpty())
+        return false;
+
+    QSqlDatabase conn = db();
+    if (!conn.transaction())
+        return false;
+
+    QSqlQuery q(conn);
+    q.prepare(QStringLiteral(
+        "UPDATE tracks SET path=?, content_hash=?, container=?, codec=?, title=?, artist=?, album=?,"
+        " duration_ms=?, sample_rate=?, channels=?, bit_depth=?, file_size=?, cover_path=?, extra=?"
+        " WHERE id=?"));
+    q.addBindValue(rec.path);
+    q.addBindValue(rec.contentHash);
+    q.addBindValue(rec.container);
+    q.addBindValue(rec.codec);
+    q.addBindValue(rec.title);
+    q.addBindValue(rec.artist);
+    q.addBindValue(rec.album);
+    q.addBindValue(rec.durationMs);
+    q.addBindValue(rec.sampleRate);
+    q.addBindValue(rec.channels);
+    q.addBindValue(rec.bitDepth);
+    q.addBindValue(rec.fileSize);
+    q.addBindValue(rec.coverPath);
+    q.addBindValue(QString::fromUtf8(rec.extra.isEmpty()
+                                        ? QByteArray()
+                                        : QJsonDocument(rec.extra).toJson(QJsonDocument::Compact)));
+    q.addBindValue(id);
+    if (!q.exec()) {
+        setError(q.lastError().text());
+        conn.rollback();
+        return false;
+    }
+
+    QSqlQuery del(conn);
+    del.prepare(QStringLiteral("DELETE FROM track_paths WHERE content_hash = ? OR content_hash = ?"));
+    del.addBindValue(oldHash);
+    del.addBindValue(rec.contentHash);
+    if (!del.exec()) {
+        conn.rollback();
+        return false;
+    }
+
+    QSqlQuery ins(conn);
+    ins.prepare(QStringLiteral(
+        "INSERT INTO track_paths (content_hash, path, priority) VALUES (?, ?, 0)"));
+    ins.addBindValue(rec.contentHash);
+    ins.addBindValue(rec.path);
+    if (!ins.exec()) {
+        setError(ins.lastError().text());
+        conn.rollback();
+        return false;
+    }
+
+    if (!conn.commit()) {
+        conn.rollback();
+        return false;
+    }
+    emit libraryChanged();
+    return true;
+}
+
+bool LibraryDatabase::mergeTrackReferences(qint64 fromId, qint64 toId)
+{
+    WriteLock writeLock(this);
+    if (fromId <= 0 || toId <= 0 || fromId == toId)
+        return false;
+
+    QSqlDatabase conn = db();
+    if (!conn.transaction())
+        return false;
+
+    QSqlQuery q(conn);
+    /* 收藏标记跟着合过去：被并入的那首若原来点过喜欢，合并后仍应是喜欢 */
+    q.prepare(QStringLiteral(
+        "UPDATE tracks SET liked = CASE WHEN liked <> 0 OR"
+        " (SELECT liked FROM tracks WHERE id = ?) <> 0 THEN 1 ELSE 0 END WHERE id = ?"));
+    q.addBindValue(fromId);
+    q.addBindValue(toId);
+    if (!q.exec()) {
+        conn.rollback();
+        return false;
+    }
+
+    /* 歌单里两个都有的情况主键会撞：先忽略冲突地改，剩余的再删 */
+    q.prepare(QStringLiteral("UPDATE OR IGNORE playlist_items SET track_id = ? WHERE track_id = ?"));
+    q.addBindValue(toId);
+    q.addBindValue(fromId);
+    if (!q.exec()) {
+        conn.rollback();
+        return false;
+    }
+
+    q.prepare(QStringLiteral("DELETE FROM playlist_items WHERE track_id = ?"));
+    q.addBindValue(fromId);
+    if (!q.exec()) {
+        conn.rollback();
+        return false;
+    }
+
+    q.prepare(QStringLiteral("UPDATE playlists SET cover_track_id = ? WHERE cover_track_id = ?"));
+    q.addBindValue(toId);
+    q.addBindValue(fromId);
+    if (!q.exec()) {
+        conn.rollback();
+        return false;
+    }
+
+    q.prepare(QStringLiteral("DELETE FROM tracks WHERE id = ?"));
+    q.addBindValue(fromId);
+    if (!q.exec()) {
+        conn.rollback();
+        return false;
+    }
+
+    if (!conn.commit()) {
+        conn.rollback();
+        return false;
+    }
+    emit libraryChanged();
+    emit playlistsChanged();
+    return true;
+}

@@ -3,24 +3,27 @@
 #include "audio/AudioPlayer.h"
 #include "audio/LoudnessAnalyzer.h"
 #include "library/LibraryDatabase.h"
+#include "library/LoudnessStore.h"
 
 #include <QHash>
 #include <QObject>
 #include <QVariantList>
 #include <QVector>
 
-/*! 全局音量均衡。
+class PlaylistService;
 
-    不改动音频文件：给每首曲目算一个固定增益，播放时叠在后处理上。
-    增益只由「曲目」和「配置」决定——音频从哪个歌单来、还是从库直接播，
-    结果都一样。这是跨来源听感一致的唯一做法。
+/*! 音量均衡。
 
-    不削波上限（upper）是一份冻结的决策快照：库变了它不动，
-    只有用户手动重新推算才刷新。否则导一首动态大的曲子，
-    整库音量会在谁都没操作的情况下静下来。 */
+    数据按「均衡上下文」隔离：上下文 0 是音乐库，大于 0 是独立歌单的编号。
+    音乐库的配置、测量、逐曲偏移存在主库；每张独立歌单另有一份存在自己的
+    数据库文件里，两者互不读取。界面属性反映当前上下文（active context），
+    播放时则按曲目所属来源的上下文取增益，不受界面正在看哪一份影响。
+
+    播放器只从 AppController 收到一个静态增益；它不知道歌单种类。 */
 class LoudnessService : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(int context READ context NOTIFY contextChanged)
     Q_PROPERTY(int mode READ mode WRITE setMode NOTIFY settingsChanged)
     Q_PROPERTY(double fixedTargetDb READ fixedTargetDb WRITE setFixedTargetDb
                NOTIFY settingsChanged)
@@ -29,11 +32,8 @@ class LoudnessService : public QObject
     Q_PROPERTY(double globalUpperDb READ globalUpperDb NOTIFY settingsChanged)
     Q_PROPERTY(bool hasUpper READ hasUpper NOTIFY settingsChanged)
     Q_PROPERTY(qint64 computedAt READ computedAt NOTIFY settingsChanged)
-    /*! 当前配置下真正生效的目标响度；关闭或无法推算时为 0 */
     Q_PROPERTY(double targetDb READ targetDb NOTIFY settingsChanged)
-    /*! 当前目标下会越过 -1 dBFS 的曲目数 */
     Q_PROPERTY(int clipCount READ clipCount NOTIFY rowsChanged)
-
     Q_PROPERTY(QVariantList rows READ rows NOTIFY rowsChanged)
     Q_PROPERTY(bool analyzing READ analyzing NOTIFY progress)
     Q_PROPERTY(int done READ done NOTIFY progress)
@@ -41,12 +41,11 @@ class LoudnessService : public QObject
     Q_PROPERTY(qint64 auditionTrackId READ auditionTrackId NOTIFY auditionChanged)
     Q_PROPERTY(int algorithm READ algorithm WRITE setAlgorithm NOTIFY algorithmChanged)
 public:
-    /*! 均衡列表的排序方式 */
     enum Sort {
-        SortDefault = 0,     //!< 保持库顺序
+        SortDefault = 0,
         SortByPeak = 1,
         SortByLufs = 2,
-        SortByGain = 3       //!< 实际增益从高到低
+        SortByGain = 3
     };
     Q_ENUM(Sort)
 
@@ -54,9 +53,15 @@ public:
     ~LoudnessService() override;
 
     void setPlayer(AudioPlayer *player) { m_player = player; }
+    void setPlaylists(PlaylistService *playlists) { m_playlists = playlists; }
 
-    /*! 库打开之后调一次：构造时库还没开，读不到配置 */
+    /*! 库打开之后调一次 */
     void loadSettings();
+
+    /*! 界面当前查看的均衡上下文。0 = 音乐库；>0 = 该 id 的独立歌单 */
+    int context() const { return m_context; }
+    /*! 切换界面上下文并加载该上下文自己的配置与曲目行 */
+    Q_INVOKABLE void activate(int contextId);
 
     int mode() const { return int(m_settings.mode); }
     void setMode(int mode);
@@ -79,39 +84,37 @@ public:
     int algorithm() const { return m_algorithm; }
     void setAlgorithm(int algo);
 
-    /*! 播放时取该曲目应当叠加的增益。未测量或关闭时给 0 */
-    double gainFor(qint64 trackId) const;
-    /*! 切曲后把当前曲目的增益推给播放器 */
-    void applyTo(qint64 trackId);
+    /*! 播放时按曲目所属来源的上下文取应叠加的增益。关闭或未测量时给 0。
+        contextId 为 0 是音乐库，大于 0 是独立歌单 id。 */
+    double gainFor(int contextId, qint64 trackId) const;
+    /*! 切曲后把当前曲目的增益推给播放器（明确指定来源上下文） */
+    void applyTo(int contextId, qint64 trackId);
 
-    /*! 测量一批曲目；已有的结果直接复用。ids 为空表示全库。 */
+    /*! 测量当前上下文的一批曲目；已有结果直接复用。ids 为空表示全部。 */
     Q_INVOKABLE void analyze(const QVariantList &trackIds = {});
-    /*! 重新推算冻结的不削波上限 */
     Q_INVOKABLE void recomputeUpper();
-
     Q_INVOKABLE void setSort(int mode);
 
-    /*! 逐曲手动偏移：存的是与自动增益的差值 */
+    /*! 以下操作都作用于当前界面上下文 */
     Q_INVOKABLE void setOffset(qint64 trackId, double deltaDb);
     Q_INVOKABLE void resetOffset(qint64 trackId);
-    /*! 清空偏移；传了 ids 就只清这些 */
     Q_INVOKABLE void resetAllOffsets(const QVariantList &trackIds = {});
 
     Q_INVOKABLE void audition(qint64 trackId);
     Q_INVOKABLE void stopAudition();
 
 signals:
+    void contextChanged();
     void settingsChanged();
     void rowsChanged();
     void progress();
     void algorithmChanged();
     void auditionChanged();
-    /*! 配置或偏移变了，当前曲目的增益需要重推 */
+    /*! 配置或偏移变了（当前播放曲目的增益需要重推） */
     void gainChanged();
     void notice(const QString &text);
 
 private:
-    /*! 一次测量的结果，供线程池返回 */
     struct MeasureOutcome {
         qint64 trackId = -1;
         double peakDb = -200.0;
@@ -121,19 +124,28 @@ private:
         QVector<float> envelope;
         bool ok = false;
     };
+    LoudnessStore *storeFor(int contextId) const;
+    LoudnessStore *store() const { return storeFor(m_context); }
+    QVector<TrackRecord> tracksFor(int contextId) const;
+    TrackRecord trackFor(int contextId, qint64 trackId) const;
+
     void applyMeasurements(const QVector<MeasureOutcome> &outcomes);
     void persistSettings();
     void rebuildRows();
     void sortRows();
-    /*! 只刷新一行：拖滑块时每格都全量重建三张表太重 */
     void refreshRow(qint64 trackId);
-    /*! 依据当前配置算出一行的各项数值 */
     QVariantMap buildRow(const TrackRecord &t) const;
+    static double targetOf(const LoudnessSettings &cfg);
 
-    LibraryDatabase *m_db = nullptr;
+    LibraryDatabase *m_library = nullptr;
+    PlaylistService *m_playlists = nullptr;
     AudioPlayer *m_player = nullptr;
     AudioPlayer *m_audition = nullptr;
     qint64 m_auditionTrackId = -1;
+
+    int m_context = 0;
+    int m_analyzeContext = 0;
+    LoudnessStore *m_analyzeStore = nullptr;
 
     LoudnessSettings m_settings;
     QVector<TrackRecord> m_tracks;

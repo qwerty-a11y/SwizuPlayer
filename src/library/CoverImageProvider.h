@@ -19,8 +19,23 @@ public:
 
     QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override;
 
-private:
-    QByteArray coverBlob(const QString &hash) const;
+protected:
+    virtual QByteArray coverBlob(const QString &hash) const;
 
+private:
     QString m_databasePath;
+};
+
+/*! 独立歌单封面：URL 形式 image://swizu-indep/<歌单号>/<文件名 base64url>。
+
+    每个独立歌单有自己的数据库文件，里面 cover_cache 以文件名做键。
+    歌单号对应的数据库路径由独立数据库在打开时登记；取图线程照样自己开
+    只读连接，不共享主线程的 QSqlDatabase。 */
+class IndependentCoverImageProvider : public CoverImageProvider
+{
+public:
+    IndependentCoverImageProvider();
+
+protected:
+    QByteArray coverBlob(const QString &id) const override;
 };
