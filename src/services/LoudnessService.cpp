@@ -99,7 +99,38 @@ double LoudnessService::targetOf(const LoudnessSettings &cfg)
 
 double LoudnessService::targetDb() const
 {
-    return targetOf(m_settings);
+    return targetFor(m_context, m_settings);
+}
+
+double LoudnessService::targetFor(int contextId, const LoudnessSettings &cfg) const
+{
+    if (contextId > 0 && cfg.followGlobal) {
+        const LoudnessSettings global = m_library->loudnessSettings();
+        if (global.mode == LoudnessMode::Off)
+            return 0.0;
+        return targetOf(global);
+    }
+    if (cfg.mode == LoudnessMode::Off)
+        return 0.0;
+    return targetOf(cfg);
+}
+
+bool LoudnessService::globalActive() const
+{
+    const LoudnessSettings global = m_library->loudnessSettings();
+    return global.mode != LoudnessMode::Off && targetOf(global) != 0.0;
+}
+
+void LoudnessService::setFollowGlobal(bool on)
+{
+    if (m_context <= 0 || m_settings.followGlobal == on)
+        return;
+    m_settings.followGlobal = on;
+    persistSettings();
+    rebuildRows();
+    emit settingsChanged();
+    emit rowsChanged();
+    emit gainChanged();
 }
 
 void LoudnessService::persistSettings()
@@ -209,9 +240,7 @@ double LoudnessService::gainFor(int contextId, qint64 trackId) const
         return 0.0;
 
     const LoudnessSettings cfg = s->loudnessSettings();
-    if (cfg.mode == LoudnessMode::Off)
-        return 0.0;
-    const double target = targetOf(cfg);
+    const double target = targetFor(contextId, cfg);
     if (target == 0.0)
         return 0.0;
 
@@ -452,7 +481,7 @@ QVariantMap LoudnessService::buildRow(const TrackRecord &t) const
     const bool measured = rec.valid && rec.version == LoudnessAnalyzer::kVersion;
     const double offset = s->gainOffset(t.id);
     const double target = targetDb();
-    const bool active = m_settings.mode != LoudnessMode::Off && target != 0.0;
+    const bool active = target != 0.0;
 
     QVariantMap m;
     m.insert(QStringLiteral("trackId"), t.id);

@@ -82,6 +82,11 @@ public:
     Q_INVOKABLE QVariantList importFolderTracks(const QUrl &folder);
 
     Q_INVOKABLE QVariantMap trackMeta(qint64 trackId) const;
+    /*! 按音乐库 id 取完整记录，供其他来源读取音乐库元数据。 */
+    TrackRecord trackRecord(qint64 trackId) const;
+    /*! 把单个文件加入音乐库（按内容哈希去重），返回音乐库曲目 id；无法识别返回 -1。
+        added 非空时告知这次是新入库还是只给已有曲目补了一条路径。 */
+    qint64 importFileToLibrary(const QString &path, bool *added = nullptr);
     Q_INVOKABLE bool updateTrackMeta(qint64 trackId, const QString &title,
                                      const QString &artist, const QString &album);
     Q_INVOKABLE bool updateTrackCover(qint64 trackId, const QUrl &imageUrl);

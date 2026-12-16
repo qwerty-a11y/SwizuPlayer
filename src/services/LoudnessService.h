@@ -25,6 +25,10 @@ class LoudnessService : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(int context READ context NOTIFY contextChanged)
+    /*! 独立歌单当前均衡是否跟随音乐库的全局目标；音乐库上下文恒为 false */
+    Q_PROPERTY(bool followGlobal READ followGlobal WRITE setFollowGlobal NOTIFY settingsChanged)
+    /*! 全局（音乐库）均衡当前是否启用并给出了有效目标，供跟随提示判断 */
+    Q_PROPERTY(bool globalActive READ globalActive NOTIFY settingsChanged)
     Q_PROPERTY(int mode READ mode WRITE setMode NOTIFY settingsChanged)
     Q_PROPERTY(double fixedTargetDb READ fixedTargetDb WRITE setFixedTargetDb
                NOTIFY settingsChanged)
@@ -66,6 +70,9 @@ public:
 
     int mode() const { return int(m_settings.mode); }
     void setMode(int mode);
+    bool followGlobal() const { return m_context > 0 && m_settings.followGlobal; }
+    void setFollowGlobal(bool on);
+    bool globalActive() const;
     double fixedTargetDb() const { return m_settings.fixedTargetDb; }
     void setFixedTargetDb(double db);
     double globalDeltaDb() const { return m_settings.globalDeltaDb; }
@@ -148,6 +155,8 @@ private:
     void refreshRow(qint64 trackId);
     QVariantMap buildRow(const TrackRecord &t) const;
     static double targetOf(const LoudnessSettings &cfg);
+    /*! 某个上下文生效的目标：独立歌单跟随全局时用音乐库的配置，否则用自身配置 */
+    double targetFor(int contextId, const LoudnessSettings &cfg) const;
 
     LibraryDatabase *m_library = nullptr;
     PlaylistService *m_playlists = nullptr;

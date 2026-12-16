@@ -36,6 +36,7 @@ QVariant TrackListModel::data(const QModelIndex &index, int role) const
     case BitDepthRole:    return t.bitDepth;
     case ContentHashRole: return t.contentHash;
     case LikedRole:       return t.liked;
+    case LibraryIdRole:   return t.libraryId;
     case CoverRole:       return !t.coverUrl.isEmpty()
                                 ? t.coverUrl
                                 : (t.contentHash.isEmpty()
@@ -62,7 +63,8 @@ QHash<int, QByteArray> TrackListModel::roleNames() const
         {BitDepthRole, "bitDepth"},
         {CoverRole, "coverPath"},
         {ContentHashRole, "contentHash"},
-        {LikedRole, "liked"}
+        {LikedRole, "liked"},
+        {LibraryIdRole, "libraryId"}
     };
 }
 

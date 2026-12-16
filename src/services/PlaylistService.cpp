@@ -3,6 +3,7 @@
 #include "PlaybackService.h"
 #include "library/IndependentDatabase.h"
 #include "plugin/DecoderFactory.h"
+#include "plugin/FormatPluginRegistry.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -19,6 +20,18 @@ PlaylistService::PlaylistService(LibraryDatabase *db, QObject *parent)
 }
 
 PlaylistService::~PlaylistService() = default;
+
+void PlaylistService::setLibrary(LibraryService *library)
+{
+    m_library = library;
+    if (!library)
+        return;
+    /* 音乐库里改了元数据、删了曲目或新建了曲目，已关联的独立歌单展示要跟着更新。 */
+    connect(library, &LibraryService::changed, this, [this] {
+        if (m_currentIsIndependent)
+            refreshCurrentIndependent();
+    });
+}
 
 QString PlaylistService::currentCover() const
 {
@@ -49,6 +62,7 @@ IndependentDatabase *PlaylistService::ensureIndependent(qint64 playlistId)
         return nullptr;
 
     auto *idb = new IndependentDatabase(playlistId, p.folder, this);
+    idb->setLibraryDatabase(m_db);
     QString error;
     if (!idb->open(&error)) {
         qWarning().noquote() << "[independent] 打不开歌单数据库:" << error;
@@ -58,6 +72,22 @@ IndependentDatabase *PlaylistService::ensureIndependent(qint64 playlistId)
     }
     m_independent.insert(playlistId, idb);
     return idb;
+}
+
+void PlaylistService::refreshCurrentIndependent()
+{
+    if (m_currentId <= 0 || !m_currentIsIndependent)
+        return;
+    IndependentDatabase *idb = independentDatabase(m_currentId);
+    if (!idb)
+        return;
+    const QVector<TrackRecord> before = m_tracks.tracks();
+    m_tracks.setTracks(idb->availableTracks());
+    m_currentUnavailableCount = idb->unavailableCount();
+    m_db->setIndependentTrackCount(m_currentId, m_tracks.count());
+    if (before.size() != m_tracks.count())
+        emit currentChanged();
+    emit changed();
 }
 
 IndependentDatabase *PlaylistService::independentDatabase(qint64 playlistId)
@@ -291,6 +321,7 @@ qint64 PlaylistService::createIndependent(const QString &name, const QUrl &folde
     }
 
     auto *idb = new IndependentDatabase(id, dirPath, this);
+    idb->setLibraryDatabase(m_db);
     if (!idb->open(&error)) {
         m_db->removePlaylist(id);
         delete idb;
@@ -363,6 +394,7 @@ bool PlaylistService::relocate(qint64 playlistId, const QUrl &folder)
         }
     } else {
         idb = new IndependentDatabase(playlistId, newFolder, this);
+        idb->setLibraryDatabase(m_db);
         if (!idb->open(&error)) {
             delete idb;
             emit notice(QStringLiteral("切换目录失败：%1").arg(error));
@@ -472,13 +504,8 @@ void PlaylistService::removeTrack(qint64 playlistId, qint64 trackId)
         return;
 
     if (p.independent) {
-        IndependentDatabase *idb = independentDatabase(playlistId);
-        if (idb) {
-            /* 独立歌单的删除只把行置为不可用；文件恢复时也不复活手动删掉的 */
-            idb->setRemoved(trackId, true);
-            m_db->setIndependentTrackCount(playlistId, idb->availableCount());
-        }
-        reload();
+        /* 独立歌单不能手动增删音乐：曲目只跟着源目录的自动同步变化。 */
+        Q_UNUSED(trackId);
         return;
     }
 
@@ -497,7 +524,7 @@ int PlaylistService::addTracks(qint64 playlistId, const QVariantList &trackIds)
 {
     const PlaylistRecord target = m_db->playlist(playlistId);
     if (target.id <= 0 || target.independent)
-        return 0;   // 独立歌单不接受专家 音乐库条目
+        return 0;   // 独立歌单不接受音乐库条目
 
     int added = 0;
     for (const QVariant &v : trackIds) {
@@ -514,7 +541,7 @@ int PlaylistService::addTracks(qint64 playlistId, const QVariantList &trackIds)
 
 void PlaylistService::moveTrack(int from, int to)
 {
-    if (m_currentId <= 0 || m_currentIsIndependent || from == to)
+    if (m_currentId <= 0 || from == to)
         return;
 
     const QVector<TrackRecord> before = m_tracks.tracks();
@@ -527,9 +554,151 @@ void PlaylistService::moveTrack(int from, int to)
     ids.reserve(after.size());
     for (const TrackRecord &t : after)
         ids.append(t.id);
+
+    if (m_currentIsIndependent) {
+        IndependentDatabase *idb = independentDatabase(m_currentId);
+        if (!idb || !idb->saveTrackOrder(ids))
+            return;
+        m_tracks.moveTrack(from, to);
+        return;
+    }
+
     if (!m_db->reorderPlaylistItems(m_currentId, ids))
         return;
     m_tracks.moveTrack(from, to);
+}
+
+void PlaylistService::enqueueNext(qint64 localId)
+{
+    if (!m_playback)
+        return;
+    if (m_currentIsIndependent) {
+        IndependentDatabase *idb = independentDatabase(m_currentId);
+        if (idb)
+            m_playback->enqueueNextFrom(static_cast<PlaybackOrigin *>(idb), localId);
+        return;
+    }
+    if (m_library)
+        m_playback->enqueueNextFrom(static_cast<PlaybackOrigin *>(m_library), localId);
+}
+
+namespace {
+
+QVariantList pluginPropertyRows(const QString &path)
+{
+    QVariantList rows;
+    const SwizuFormatPlugin *iface = FormatPluginRegistry::instance().findFor(path);
+    if (!iface || !iface->properties)
+        return rows;
+    SwizuProperties props{};
+    if (iface->properties(path.toUtf8().constData(), &props) != 1)
+        return rows;
+    for (int32_t i = 0; i < props.count; ++i) {
+        const SwizuProperty &p = props.items[i];
+        if (!p.label || !p.value)
+            continue;
+        QVariantMap row;
+        row.insert(QStringLiteral("label"), QString::fromUtf8(p.label));
+        row.insert(QStringLiteral("value"), QString::fromUtf8(p.value));
+        rows.append(row);
+    }
+    return rows;
+}
+
+} // namespace
+
+QVariantMap PlaylistService::trackProperties(qint64 localId)
+{
+    if (!m_currentIsIndependent) {
+        return m_library ? m_library->trackProperties(localId) : QVariantMap();
+    }
+    IndependentDatabase *idb = independentDatabase(m_currentId);
+    if (!idb)
+        return {};
+    const TrackRecord t = idb->track(localId);
+    if (t.id <= 0)
+        return {};
+
+    const QFileInfo fi(t.path);
+    const bool exists = fi.exists();
+    const qint64 localSize = exists ? fi.size() : t.fileSize;
+
+    /* 已在音乐库里的曲目：元数据与属性清单取音乐库那份；
+       文件位置与大小仍按这张独立歌单自己目录下的文件给出。 */
+    if (t.libraryId > 0 && m_library) {
+        const TrackRecord lib = m_library->trackRecord(t.libraryId);
+        if (lib.id > 0) {
+            QVariantMap m = m_library->trackProperties(lib.id);
+            m.insert(QStringLiteral("fileSize"), localSize);
+            QVariantMap entry;
+            entry.insert(QStringLiteral("path"), t.path);
+            entry.insert(QStringLiteral("exists"), exists);
+            m.insert(QStringLiteral("paths"), QVariantList{entry});
+            m.insert(QStringLiteral("libraryTrackId"), lib.id);
+            m.insert(QStringLiteral("metadataSource"), QStringLiteral("library"));
+            if (m.value(QStringLiteral("rows")).toList().isEmpty() && exists)
+                m.insert(QStringLiteral("rows"), pluginPropertyRows(t.path));
+            return m;
+        }
+    }
+
+    QVariantMap m;
+    m.insert(QStringLiteral("coverPath"), t.coverUrl);
+    m.insert(QStringLiteral("title"),
+             t.title.isEmpty() ? fi.completeBaseName() : t.title);
+    m.insert(QStringLiteral("fileSize"), localSize);
+    QVariantMap entry;
+    entry.insert(QStringLiteral("path"), t.path);
+    entry.insert(QStringLiteral("exists"), exists);
+    m.insert(QStringLiteral("paths"), QVariantList{entry});
+    m.insert(QStringLiteral("rows"), exists ? pluginPropertyRows(t.path) : QVariantList());
+    m.insert(QStringLiteral("libraryTrackId"), -1);
+    m.insert(QStringLiteral("metadataSource"), QStringLiteral("independent"));
+    return m;
+}
+
+qint64 PlaylistService::addTrackToLibrary(qint64 localId)
+{
+    if (!m_currentIsIndependent || !m_library)
+        return -1;
+    IndependentDatabase *idb = independentDatabase(m_currentId);
+    if (!idb)
+        return -1;
+    const TrackRecord row = idb->track(localId);
+    if (row.id <= 0 || !row.available) {
+        emit notice(QStringLiteral("文件不可用，无法加入音乐库"));
+        return -1;
+    }
+    if (row.libraryId > 0) {
+        emit notice(QStringLiteral("这首音乐已在音乐库中"));
+        return row.libraryId;
+    }
+
+    bool added = false;
+    const qint64 libId = m_library->importFileToLibrary(row.path, &added);
+    if (libId <= 0) {
+        emit notice(QStringLiteral("加入音乐库失败：无法识别或读取这个文件"));
+        return -1;
+    }
+    if (!idb->setLibraryTrackId(localId, libId)) {
+        emit notice(QStringLiteral("加入音乐库失败：写入独立歌单数据库时出错"));
+        return -1;
+    }
+
+    /* 独立歌单里记录的仍是自己的行 id，只多了音乐库曲目 id；
+       文件名与播放位置都不变。刷新列表与队列里的展示元数据。 */
+    refreshCurrentIndependent();
+    if (m_playback) {
+        const TrackRecord enriched = idb->track(localId);
+        if (enriched.id > 0) {
+            const QString filename = QFileInfo(enriched.path).fileName();
+            m_playback->replaceOriginTrack(static_cast<PlaybackOrigin *>(idb), filename,
+                                           idb->toPlaybackTrack(enriched));
+        }
+    }
+    emit notice(added ? QStringLiteral("《%1》已加入音乐库").arg(row.title)
+                      : QStringLiteral("《%1》已在音乐库中，已建立关联").arg(row.title));
+    return libId;
 }
 
 bool PlaylistService::playAll()

@@ -21,6 +21,13 @@ Item {
     /*! 排序模式：默认关着，开启后每行左侧显出把手，拖它调整顺序 */
     property bool reorderMode: false
 
+    /* 切换歌单时退出多选/排序，避免上一张的模式带到另一类歌单 */
+    onPlaylistIdChanged: {
+        selectionMode = false;
+        reorderMode = false;
+        trackTable.clearSelection();
+    }
+
     /*! 请求打开全局均衡视图 */
     signal loudnessRequested()
     /*! 编辑歌单：名字和封面都在全局那个对话框里改 */
@@ -69,6 +76,8 @@ Item {
 
             Rectangle {
                 id: selectBtn
+                /* 独立歌单不允许手动增删曲目，多选批量移除入口不出现 */
+                visible: !Playlists.currentIsIndependent
 
                 anchors.right: loudBtn.left
                 anchors.rightMargin: 10
@@ -105,7 +114,7 @@ Item {
             Rectangle {
                 id: reorderBtn
 
-                anchors.right: selectBtn.left
+                anchors.right: Playlists.currentIsIndependent ? loudBtn.left : selectBtn.left
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 width: 74
@@ -462,7 +471,21 @@ Item {
                     return;
 
                 var items = [];
-                if (!Playlists.currentIsIndependent) {
+                if (Playlists.currentIsIndependent) {
+                    items.push({ label: "下一首播放", action: function() { Playlists.enqueueNext(row.trackId); } });
+
+                    if (row.libraryId && row.libraryId > 0) {
+                        /* 已加入音乐库：用音乐库曲目 id 加入库内歌单，独立歌单本身不接收引用 */
+                        items.push({
+                            label: "加入歌单…",
+                            action: function() { root.pickerRequested([row.libraryId]); }
+                        });
+                    } else {
+                        items.push({ label: "加入音乐库", action: function() { Playlists.addTrackToLibrary(row.trackId); } });
+                    }
+
+                    items.push({ label: "属性", action: function() { root.propertiesRequested(row.trackId); } });
+                } else {
                     var liked = Playlists.isLiked(row.trackId);
                     items = [
                         { label: "下一首播放", action: function() { Playback.enqueueNext(row.trackId); } },
@@ -489,12 +512,11 @@ Item {
                     });
 
                     items.push({ label: "属性", action: function() { root.propertiesRequested(row.trackId); } });
-                }
 
-                /* 独立歌单的曲目不属于音乐库，只保留歌单自身的移除 */
-                items.push({ label: "从歌单移除", danger: true, action: function() {
-                    Playlists.removeTrack(root.playlistId, row.trackId);
-                } });
+                    items.push({ label: "从歌单移除", danger: true, action: function() {
+                        Playlists.removeTrack(root.playlistId, row.trackId);
+                    } });
+                }
 
                 root.menuRequested(items, posX, posY);
             }

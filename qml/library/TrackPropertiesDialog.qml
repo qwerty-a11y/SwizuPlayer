@@ -19,7 +19,12 @@ Item {
     z: 440
 
     function open(trackId) {
-        info = Library.trackProperties(trackId);
+        openInfo(Library.trackProperties(trackId));
+    }
+
+    /*! 直接打开外部已经组装好的属性清单（例如独立歌单曲目或已关联的音乐库曲目） */
+    function openInfo(value) {
+        info = value || ({});
         opened = true;
     }
 

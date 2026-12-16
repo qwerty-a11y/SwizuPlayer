@@ -18,7 +18,8 @@ QHash<qint64, QString> g_coverSources;
 
 const char *const kColumns =
     "id, filename, available, removed, container, codec, title, artist, album,"
-    " duration_ms, sample_rate, channels, bit_depth, file_size, added_at, extra";
+    " duration_ms, sample_rate, channels, bit_depth, file_size, added_at, extra,"
+    " COALESCE((SELECT library_track_id FROM library_links WHERE track_id = tracks.id), 0)";
 
 } // namespace
 
@@ -226,7 +227,24 @@ bool IndependentDatabase::ensureSchema(QString *error)
             "CREATE TABLE IF NOT EXISTS track_gain_offset ("
             " track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,"
             " delta_db REAL NOT NULL DEFAULT 0,"
-            " updated_at INTEGER NOT NULL DEFAULT 0)")
+            " updated_at INTEGER NOT NULL DEFAULT 0)"),
+        /* 独立歌单的显示顺序。单独成表，不在 tracks 上加列：
+           未写过顺序的库按文件名排列，拖过之后按这里的 position 排。 */
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS track_order ("
+            " track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,"
+            " position INTEGER NOT NULL)"),
+        /* 曲目加入音乐库后的关联：独立歌单行 id → 音乐库曲目 id。
+           曲目清理时随 tracks 行级联删除。 */
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS library_links ("
+            " track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,"
+            " library_track_id INTEGER NOT NULL)"),
+        /* 独立歌单均衡是否跟随全局。独立成表，旧库没有这行时按未配置处理。 */
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS loudness_scope ("
+            " id INTEGER PRIMARY KEY CHECK (id = 1),"
+            " follow_global INTEGER NOT NULL DEFAULT 1)")
     };
 
     for (const QString &s : stmts) {
@@ -272,6 +290,31 @@ TrackRecord IndependentDatabase::readRow(const QSqlQuery &q) const
     t.extra = QJsonDocument::fromJson(q.value(15).toString().toUtf8()).object();
     t.contentHash.clear();
     t.coverUrl = coverUrlFor(filename);
+    const qint64 linked = q.value(16).toLongLong();
+    t.libraryId = linked > 0 ? linked : -1;
+
+    /* 已加入音乐库的条目：展示字段取音乐库里的元数据。
+       文件本身仍从这个独立歌单的目录读取，音乐库只是元数据的来源。 */
+    if (m_library && t.libraryId > 0) {
+        const TrackRecord lib = m_library->track(t.libraryId);
+        if (lib.id > 0) {
+            t.title = lib.title;
+            t.artist = lib.artist;
+            t.album = lib.album;
+            t.durationMs = lib.durationMs;
+            t.container = lib.container;
+            t.codec = lib.codec;
+            t.sampleRate = lib.sampleRate;
+            t.channels = lib.channels;
+            t.bitDepth = lib.bitDepth;
+            t.liked = lib.liked;
+            t.coverUrl = lib.contentHash.isEmpty()
+                             ? coverUrlFor(filename)
+                             : QStringLiteral("image://swizu-cover/") + lib.contentHash;
+        } else {
+            t.libraryId = -1;   // 关联的音乐库曲目已被删除，退回独立缓存
+        }
+    }
     return t;
 }
 
@@ -280,10 +323,16 @@ QVector<TrackRecord> IndependentDatabase::allRows(bool includeUnavailable) const
     QVector<TrackRecord> out;
     QSqlQuery q(db());
     const QString sql = includeUnavailable
-                            ? QStringLiteral("SELECT %1 FROM tracks ORDER BY filename COLLATE NOCASE, id")
+                            ? QStringLiteral("SELECT %1 FROM tracks"
+                                             " LEFT JOIN track_order o ON o.track_id = tracks.id"
+                                             " ORDER BY (o.position IS NULL), o.position,"
+                                             " filename COLLATE NOCASE, id")
                                   .arg(QString::fromLatin1(kColumns))
-                            : QStringLiteral("SELECT %1 FROM tracks WHERE available <> 0"
-                                             " ORDER BY filename COLLATE NOCASE, id")
+                            : QStringLiteral("SELECT %1 FROM tracks"
+                                             " LEFT JOIN track_order o ON o.track_id = tracks.id"
+                                             " WHERE available <> 0"
+                                             " ORDER BY (o.position IS NULL), o.position,"
+                                             " filename COLLATE NOCASE, id")
                                   .arg(QString::fromLatin1(kColumns));
     if (q.exec(sql)) {
         while (q.next())
@@ -393,6 +442,67 @@ bool IndependentDatabase::updateMetadata(qint64 id, const TrackRecord &rec)
     return ok;
 }
 
+qint64 IndependentDatabase::libraryTrackId(qint64 trackId) const
+{
+    if (trackId <= 0)
+        return 0;
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral("SELECT library_track_id FROM library_links WHERE track_id = ?"));
+    q.addBindValue(trackId);
+    if (q.exec() && q.next())
+        return q.value(0).toLongLong();
+    return 0;
+}
+
+bool IndependentDatabase::setLibraryTrackId(qint64 trackId, qint64 linkedId)
+{
+    WriteLock writeLock(this);
+    if (trackId <= 0)
+        return false;
+    QSqlQuery q(db());
+    if (linkedId <= 0) {
+        q.prepare(QStringLiteral("DELETE FROM library_links WHERE track_id = ?"));
+        q.addBindValue(trackId);
+    } else {
+        q.prepare(QStringLiteral(
+            "INSERT INTO library_links (track_id, library_track_id) VALUES (?, ?)"
+            " ON CONFLICT(track_id) DO UPDATE SET library_track_id = excluded.library_track_id"));
+        q.addBindValue(trackId);
+        q.addBindValue(linkedId);
+    }
+    const bool ok = q.exec();
+    if (ok)
+        emit changed();
+    return ok;
+}
+
+bool IndependentDatabase::saveTrackOrder(const QVector<qint64> &orderedIds)
+{
+    WriteLock writeLock(this);
+    if (orderedIds.isEmpty())
+        return false;
+    QSqlDatabase conn = db();
+    if (!conn.transaction())
+        return false;
+    QSqlQuery clear(conn);
+    if (!clear.exec(QStringLiteral("DELETE FROM track_order"))) {
+        conn.rollback();
+        return false;
+    }
+    QSqlQuery q(conn);
+    q.prepare(QStringLiteral("INSERT INTO track_order (track_id, position) VALUES (?, ?)"));
+    for (int i = 0; i < orderedIds.size(); ++i) {
+        q.addBindValue(orderedIds.at(i));
+        q.addBindValue(i);
+        if (!q.exec()) {
+            setError(q.lastError().text());
+            conn.rollback();
+            return false;
+        }
+    }
+    return conn.commit();
+}
+
 bool IndependentDatabase::setAvailable(qint64 id, bool available)
 {
     WriteLock writeLock(this);
@@ -430,6 +540,10 @@ int IndependentDatabase::deleteUnavailable()
         return 0;
 
     QSqlQuery q(conn);
+    q.exec(QStringLiteral("DELETE FROM track_order WHERE track_id IN"
+                          " (SELECT id FROM tracks WHERE available = 0)"));
+    q.exec(QStringLiteral("DELETE FROM library_links WHERE track_id IN"
+                          " (SELECT id FROM tracks WHERE available = 0)"));
     q.exec(QStringLiteral("DELETE FROM cover_cache WHERE filename IN"
                           " (SELECT filename FROM tracks WHERE available = 0)"));
     q.prepare(QStringLiteral("DELETE FROM tracks WHERE available = 0"));
@@ -585,15 +699,25 @@ LoudnessSettings IndependentDatabase::loudnessSettings() const
 {
     LoudnessSettings out;
     QSqlQuery q(db());
-    if (q.exec(QStringLiteral("SELECT mode, fixed_target_db, global_upper_db,"
-                              " global_delta_db, computed_at FROM loudness_config WHERE id = 1"))
-        && q.next()) {
+    const bool hasConfig = q.exec(QStringLiteral(
+                                      "SELECT mode, fixed_target_db, global_upper_db,"
+                                      " global_delta_db, computed_at FROM loudness_config WHERE id = 1"))
+                           && q.next();
+    if (hasConfig) {
         out.mode = LoudnessMode(q.value(0).toInt());
         out.fixedTargetDb = q.value(1).toDouble();
         out.hasUpper = !q.value(2).isNull();
         out.globalUpperDb = q.value(2).toDouble();
         out.globalDeltaDb = q.value(3).toDouble();
         out.computedAt = q.value(4).toLongLong();
+    }
+    /* 新歌单还没有配置时默认跟随全局；旧库已经存过独立配置但没有范围记录时
+       保持原来的独立设置，只有用户主动打开跟随才改。 */
+    out.followGlobal = !hasConfig;
+    QSqlQuery scope(db());
+    if (scope.exec(QStringLiteral("SELECT follow_global FROM loudness_scope WHERE id = 1"))
+        && scope.next()) {
+        out.followGlobal = scope.value(0).toInt() != 0;
     }
     return out;
 }
@@ -622,6 +746,15 @@ bool IndependentDatabase::saveLoudnessSettings(const LoudnessSettings &cfg)
     const bool ok = q.exec();
     if (!ok)
         setError(q.lastError().text());
+    if (ok) {
+        QSqlQuery scope(db());
+        scope.prepare(QStringLiteral(
+            "INSERT INTO loudness_scope (id, follow_global) VALUES (1, ?)"
+            " ON CONFLICT(id) DO UPDATE SET follow_global = excluded.follow_global"));
+        scope.addBindValue(cfg.followGlobal ? 1 : 0);
+        if (!scope.exec())
+            setError(scope.lastError().text());
+    }
     return ok;
 }
 

@@ -80,6 +80,9 @@ public:
     Q_INVOKABLE void clearQueue();
     /*! 从音乐库按本地 id 取一首插到当前之后立即播放 */
     Q_INVOKABLE void enqueueNext(qint64 trackId);
+    /*! 从指定来源按来源内本地 id 取一首插到当前之后立即播放。
+        来源可以是音乐库，也可以是任意一张独立歌单。 */
+    void enqueueNextFrom(PlaybackOrigin *origin, qint64 localId);
 
     Q_INVOKABLE QVariantList queueTrackIds() const;
 

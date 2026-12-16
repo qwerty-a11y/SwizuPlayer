@@ -37,7 +37,7 @@ public:
     explicit PlaylistService(LibraryDatabase *db, QObject *parent = nullptr);
     ~PlaylistService() override;
 
-    void setLibrary(LibraryService *library) { m_library = library; }
+    void setLibrary(LibraryService *library);
     void setPlayback(PlaybackService *playback) { m_playback = playback; }
 
     PlaylistListModel *all() { return &m_model; }
@@ -72,8 +72,17 @@ public:
 
     Q_INVOKABLE bool playTrack(int row);
     Q_INVOKABLE bool playAll();
+    /*! 把当前歌单里的某首（按歌单内曲目 id）插到播放队列当前曲目的下一首 */
+    Q_INVOKABLE void enqueueNext(qint64 localId);
     Q_INVOKABLE void toggleLike(qint64 trackId);
     Q_INVOKABLE bool isLiked(qint64 trackId) const;
+
+    /*! 当前歌单（独立歌单）某一行的完整属性；普通歌单转给音乐库。
+        已加入音乐库的独立曲目显示音乐库的元数据与属性，文件位置仍是本歌单目录下的文件。 */
+    Q_INVOKABLE QVariantMap trackProperties(qint64 localId);
+    /*! 把独立歌单里的一行对应的文件加入音乐库，并在独立库里登记音乐库曲目 id。
+        成功返回音乐库曲目 id；文件不可用、无法识别或写入失败返回 -1。 */
+    Q_INVOKABLE qint64 addTrackToLibrary(qint64 localId);
 
     /*! 清理当前独立歌单数据库里全部不可用行（包括手动移除的与文件缺失的），
         返回删除行数。只动数据库缓存，不碰目录里的音频文件。 */
@@ -98,6 +107,7 @@ signals:
 private:
     IndependentDatabase *ensureIndependent(qint64 playlistId);
     bool syncIndependent(qint64 playlistId, IndependentDatabase *db);
+    void refreshCurrentIndependent();
     static bool isOwnDatabaseFile(const QString &fileName);
     void enrichPlaylists(QVector<PlaylistRecord> &list);
 

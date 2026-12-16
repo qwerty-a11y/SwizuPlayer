@@ -41,6 +41,10 @@ public:
     QString databasePath() const;
     QString lastError() const { return m_lastError; }
 
+    /*! 音乐库数据库：曲目加入音乐库后，读取时用它的元数据覆盖展示字段。
+        只作为只读查询来源，不往音乐库写任何东西。 */
+    void setLibraryDatabase(LibraryDatabase *library) { m_library = library; }
+
     /* ---- 曲目行 ---- */
     /*! 全部行；includeUnavailable=false 时只回可用条目（界面用） */
     QVector<TrackRecord> allRows(bool includeUnavailable) const;
@@ -53,6 +57,12 @@ public:
     bool insertTrack(const TrackRecord &rec, qint64 *newId = nullptr);
     bool setAvailable(qint64 id, bool available);
     bool setRemoved(qint64 id, bool removed);
+    /*! 该独立歌单行登记的音乐库曲目 id；未登记或已清除时返回 0。 */
+    qint64 libraryTrackId(qint64 trackId) const;
+    /*! 登记或更新音乐库关联；libraryTrackId<=0 时清除关联。返回是否写入成功。 */
+    bool setLibraryTrackId(qint64 trackId, qint64 libraryTrackId);
+    /*! 整份写入独立歌单的显示顺序。orderedIds 是当前可用的行 id，按新顺序排列。 */
+    bool saveTrackOrder(const QVector<qint64> &orderedIds);
     /*! 一键清理：删掉所有不可用行及其封面缓存，返回删掉的曲目行数 */
     int deleteUnavailable();
     /*! 同步时更新缓存元数据（例如文件还在但标签可被新插件读得更全）——目前用于重新读取 */
@@ -126,6 +136,7 @@ private:
 
     qint64 m_playlistId = -1;
     QString m_folder;
+    LibraryDatabase *m_library = nullptr;
     QString m_connection;
     QString m_lastError;
 

@@ -101,7 +101,12 @@ Item {
                             Loudness.activate(Playlists.currentIsIndependent ? Playlists.currentId : 0);
                             loudnessDialog.open();
                         }
-                        onPropertiesRequested: function(trackId) { trackProperties.open(trackId); }
+                        onPropertiesRequested: function(trackId) {
+                            if (Playlists.currentIsIndependent)
+                                trackProperties.openInfo(Playlists.trackProperties(trackId));
+                            else
+                                trackProperties.open(trackId);
+                        }
                         onEditRequested: playlistEditor.openEdit(root.openPlaylistId,
                                                                  Playlists.currentName)
                     }

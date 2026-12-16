@@ -33,6 +33,9 @@ enum class LoudnessMode {
 
 struct LoudnessSettings {
     LoudnessMode mode = LoudnessMode::Off;
+    /*! 独立歌单专用：目标跟随音乐库的全局均衡。为真时忽略本歌单自己的 mode，
+        但每首曲目的测量值与逐曲偏移仍取独立歌单自己的数据。音乐库自身恒为 false。 */
+    bool followGlobal = false;
     double fixedTargetDb = -16.0;
     /*! 不削波上限：把全库拉到同一响度时，最尖那首刚好不碰天花板的目标。
         冻结保存，库变了也不动，只有用户手动重新推算才刷新。 */

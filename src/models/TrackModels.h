@@ -15,7 +15,7 @@ public:
         IdRole = Qt::UserRole + 1,
         PathRole, TitleRole, ArtistRole, AlbumRole,
         DurationRole, DurationMsRole, CodecRole, ContainerRole,
-        SampleRateRole, ChannelsRole, BitDepthRole, CoverRole, ContentHashRole, LikedRole
+        SampleRateRole, ChannelsRole, BitDepthRole, CoverRole, ContentHashRole, LikedRole, LibraryIdRole
     };
 
     explicit TrackListModel(QObject *parent = nullptr);

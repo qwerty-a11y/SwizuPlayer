@@ -36,6 +36,9 @@ struct TrackRecord {
     QString coverUrl;          // 已算好的封面地址；空则按 contentHash 拼
     bool available = true;     // 独立歌单条目当前是否可用
     bool removed = false;      // 用户手动移出独立歌单；自动同步不复活
+    /*! 独立歌单里登记的音乐库曲目 id；未加入音乐库或关联已失效时为 -1。
+        独立歌单自己的行 id 仍是 id，两者不是同一个编号空间。 */
+    qint64 libraryId = -1;
 
     /*! 格式相关的扩展数据，原样以 JSON 存进 extra 列。
         格式特有的元信息（例如 MIDI 的音色库与合成规格）都放这里，

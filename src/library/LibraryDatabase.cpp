@@ -33,6 +33,7 @@ QVariantMap TrackRecord::toVariantMap() const
     m.insert(QStringLiteral("sampleRate"), sampleRate);
     m.insert(QStringLiteral("channels"), channels);
     m.insert(QStringLiteral("bitDepth"), bitDepth);
+    m.insert(QStringLiteral("libraryId"), libraryId);
     /* 格式相关的扩展数据整块带出去，界面不必了解每种格式的字段 */
     if (!extra.isEmpty())
         m.insert(QStringLiteral("extra"), extra.toVariantMap());

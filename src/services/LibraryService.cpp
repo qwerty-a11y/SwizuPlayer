@@ -445,6 +445,29 @@ QVariantMap LibraryService::trackMeta(qint64 trackId) const
     return m;
 }
 
+TrackRecord LibraryService::trackRecord(qint64 trackId) const
+{
+    return m_db->track(trackId);
+}
+
+qint64 LibraryService::importFileToLibrary(const QString &path, bool *added)
+{
+    if (added)
+        *added = false;
+    if (path.isEmpty() || !QFileInfo(path).isFile())
+        return -1;
+
+    bool duplicate = false;
+    bool recognized = false;
+    const qint64 id = importOneFile(path, &duplicate, &recognized);
+    if (id <= 0)
+        return -1;
+    if (added)
+        *added = !duplicate;
+    reload();
+    return id;
+}
+
 bool LibraryService::updateTrackMeta(qint64 trackId, const QString &title,
                                      const QString &artist, const QString &album)
 {

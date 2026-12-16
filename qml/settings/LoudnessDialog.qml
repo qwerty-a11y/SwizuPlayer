@@ -112,7 +112,7 @@ Item {
 
                 Txt {
                     readonly property real d: Loudness.globalDeltaDb
-                    visible: Loudness.mode === 2
+                    visible: Loudness.mode === 2 && !Loudness.followGlobal
                     text: "自动 " + (d >= 0 ? "+" : "") + d.toFixed(1) + " dB"
                     font.pixelSize: Constants.fsSmall
                     color: Constants.inkMuted
@@ -186,6 +186,46 @@ Item {
             /* 调整选项：模式 / 固定目标 / 自动偏移。都作用于当前均衡上下文——
                从音乐库打开改的是音乐库，从某张独立歌单打开改的是那张歌单自己的配置。 */
             RowLayout {
+                visible: Loudness.context > 0
+                Layout.fillWidth: true
+                spacing: 10
+
+                Txt {
+                    text: "目标值"
+                    font.pixelSize: Constants.fsSmall
+                    color: Constants.inkMuted
+                }
+
+                Segmented {
+                    options: ["跟随全局", "独立设置"]
+                    currentIndex: Loudness.followGlobal ? 0 : 1
+                    small: true
+                    onActivated: function(i) { Loudness.followGlobal = (i === 0); }
+                }
+
+                Txt {
+                    text: "跟随全局时目标取音乐库的均衡设置；独立设置时只使用本歌单的配置"
+                    font.pixelSize: Constants.fsTiny
+                    color: Constants.inkFaint
+                }
+            }
+
+            RowLayout {
+                visible: Loudness.followGlobal
+                Layout.fillWidth: true
+                spacing: 8
+
+                Txt {
+                    text: Loudness.globalActive
+                          ? "跟随全局：当前目标 " + Loudness.targetDb.toFixed(1) + " LUFS（来自音乐库设置）"
+                          : "跟随全局：音乐库的全局音量均衡未开启，不叠加增益"
+                    font.pixelSize: Constants.fsSmall
+                    color: Loudness.globalActive ? Constants.accent : Constants.inkMuted
+                }
+            }
+
+            RowLayout {
+                visible: !Loudness.followGlobal
                 Layout.fillWidth: true
                 spacing: 10
 
@@ -261,7 +301,7 @@ Item {
 
             /* 自动模式：冻结上限 + 全局偏移，并显示当前生效目标与重新推算入口 */
             RowLayout {
-                visible: Loudness.mode === 2
+                visible: Loudness.mode === 2 && !Loudness.followGlobal
                 Layout.fillWidth: true
                 spacing: 8
 

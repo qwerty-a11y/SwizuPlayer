@@ -523,9 +523,14 @@ void PlaybackService::enqueueNext(qint64 trackId)
     if (!m_origins)
         return;
     PlaybackOrigin *library = m_origins->originForId(QStringLiteral("library"));
-    if (!library)
+    enqueueNextFrom(library, trackId);
+}
+
+void PlaybackService::enqueueNextFrom(PlaybackOrigin *origin, qint64 localId)
+{
+    if (!origin)
         return;
-    const QVector<PlaybackTrack> got = library->tracksForLocalIds({trackId});
+    const QVector<PlaybackTrack> got = origin->tracksForLocalIds({localId});
     if (got.isEmpty())
         return;
     const PlaybackTrack t = got.first();
