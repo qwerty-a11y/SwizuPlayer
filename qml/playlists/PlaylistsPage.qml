@@ -9,7 +9,16 @@ Item {
 
     readonly property real pad: Constants.pagePadding
     readonly property real contentWidth: width - pad * 2
-    readonly property real cellWidth: Math.max(180, (contentWidth - 2 * Constants.gap) / 3)
+
+    /*! 卡片最窄宽度。列数随可用宽度变化，不再固定三列；常规最小窗口下
+        仍能排三列，三张歌单不会被迫让某一张单独落到第二行。 */
+    readonly property real minCardWidth: 220
+    readonly property int columns: Math.max(1, Math.floor(contentWidth / (minCardWidth + Constants.gap)))
+    /*! GridView 的列步长（卡片 + 右侧间隙）。取整并保证 n 列总和不超过内容宽度。
+        之前把「卡片宽 + 间隙」当步长，n 列会多算一个末尾间隙而放不下，
+        于是按三列算宽度、实际永远只排两列。 */
+    readonly property real gridStride: Math.floor(contentWidth / columns)
+    readonly property real cardWidth: gridStride - Constants.gap
 
     signal openPlaylist(int id)
     /*! 新建歌单。名字和封面由全局的编辑对话框问，页面不自己造 */
@@ -180,15 +189,15 @@ Item {
                 GridView {
                     id: gridView
                     anchors.fill: parent
-                    cellWidth: root.cellWidth + Constants.gap
-                    cellHeight: root.cellWidth + 66
+                    cellWidth: root.gridStride
+                    cellHeight: root.cardWidth + 66
                     interactive: false
                     clip: false
                     model: Playlists.all
 
                     delegate: Rectangle {
-                        width: root.cellWidth
-                        height: root.cellWidth + 54
+                        width: root.cardWidth
+                        height: root.cardWidth + 54
                         radius: Constants.radiusL
                         color: gridHover.hovered ? Constants.surfaceHigh : Constants.surface
 
