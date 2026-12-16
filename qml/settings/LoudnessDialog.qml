@@ -26,6 +26,14 @@ Item {
                 ++n;
         return n;
     }
+    /*! 独立歌单的「跟随全局」也是模式之一，不单独占一行；音乐库没有上层目标 */
+    readonly property bool independentContext: Loudness.context > 0
+    readonly property var modeOptions: independentContext
+                                        ? ["跟随全局", "关闭", "固定值", "自动"]
+                                        : ["关闭", "固定值", "自动"]
+    readonly property int modeIndex: independentContext
+                                     ? (Loudness.followGlobal ? 0 : Loudness.mode + 1)
+                                     : Loudness.mode
 
     anchors.fill: parent
     visible: opened
@@ -61,6 +69,29 @@ Item {
     /*! 恢复全部：把每首的偏移清零 */
     function resetAll() {
         Loudness.resetAllOffsets();
+    }
+
+    /*! 把分段控件的选项映射回后端的跟随开关与独立模式。
+        离开「跟随全局」只关掉继承，之前保存的独立模式与目标原样保留。 */
+    function selectMode(index) {
+        if (root.independentContext && index === 0) {
+            Loudness.followGlobal = true;
+            return;
+        }
+        const mode = index - (root.independentContext ? 1 : 0);
+        if (root.independentContext)
+            Loudness.followGlobal = false;
+        Loudness.mode = mode;
+        if (mode === 1)
+            fixedTargetInput.text = Loudness.fixedTargetDb.toFixed(1);
+    }
+
+    /* 分段控件点击时会自行改写 currentIndex，外部绑定会随之断开；
+       每次配置或上下文变化后主动把高亮拨回真实模式。 */
+    Connections {
+        target: Loudness
+        function onSettingsChanged() { modeSelector.currentIndex = root.modeIndex; }
+        function onContextChanged() { modeSelector.currentIndex = root.modeIndex; }
     }
 
     /* ── 遮罩 ─────────────────────────────── */
@@ -183,49 +214,9 @@ Item {
 
             }
 
-            /* 调整选项：模式 / 固定目标 / 自动偏移。都作用于当前均衡上下文——
-               从音乐库打开改的是音乐库，从某张独立歌单打开改的是那张歌单自己的配置。 */
+            /* 模式：独立歌单把「跟随全局」与关闭/固定值/自动收在同一个分段控件里；
+               从音乐库打开改的是音乐库的配置，从独立歌单打开改的是那张歌单自己的配置。 */
             RowLayout {
-                visible: Loudness.context > 0
-                Layout.fillWidth: true
-                spacing: 10
-
-                Txt {
-                    text: "目标值"
-                    font.pixelSize: Constants.fsSmall
-                    color: Constants.inkMuted
-                }
-
-                Segmented {
-                    options: ["跟随全局", "独立设置"]
-                    currentIndex: Loudness.followGlobal ? 0 : 1
-                    small: true
-                    onActivated: function(i) { Loudness.followGlobal = (i === 0); }
-                }
-
-                Txt {
-                    text: "跟随全局时目标取音乐库的均衡设置；独立设置时只使用本歌单的配置"
-                    font.pixelSize: Constants.fsTiny
-                    color: Constants.inkFaint
-                }
-            }
-
-            RowLayout {
-                visible: Loudness.followGlobal
-                Layout.fillWidth: true
-                spacing: 8
-
-                Txt {
-                    text: Loudness.globalActive
-                          ? "跟随全局：当前目标 " + Loudness.targetDb.toFixed(1) + " LUFS（来自音乐库设置）"
-                          : "跟随全局：音乐库的全局音量均衡未开启，不叠加增益"
-                    font.pixelSize: Constants.fsSmall
-                    color: Loudness.globalActive ? Constants.accent : Constants.inkMuted
-                }
-            }
-
-            RowLayout {
-                visible: !Loudness.followGlobal
                 Layout.fillWidth: true
                 spacing: 10
 
@@ -236,17 +227,24 @@ Item {
                 }
 
                 Segmented {
-                    options: ["关闭", "固定值", "自动"]
-                    currentIndex: Loudness.mode
-                    onActivated: function(i) {
-                        Loudness.mode = i;
-                        if (i === 1)
-                            fixedTargetInput.text = Loudness.fixedTargetDb.toFixed(1);
-                    }
+                    id: modeSelector
+                    options: root.modeOptions
+                    currentIndex: root.modeIndex
+                    onActivated: function(i) { root.selectMode(i); }
+                }
+
+                /* 跟随全局：就在模式行说明此刻采用的目标，不再另起一行 */
+                Txt {
+                    visible: Loudness.followGlobal
+                    text: Loudness.globalActive
+                          ? "当前目标 " + Loudness.targetDb.toFixed(1) + " LUFS（来自音乐库设置）"
+                          : "音乐库的全局音量均衡未开启，不叠加增益"
+                    font.pixelSize: Constants.fsSmall
+                    color: Loudness.globalActive ? Constants.accent : Constants.inkMuted
                 }
 
                 Rectangle {
-                    visible: Loudness.mode === 1
+                    visible: Loudness.mode === 1 && !Loudness.followGlobal
                     Layout.preferredWidth: 76
                     Layout.preferredHeight: 30
                     radius: Constants.radiusS + 2
@@ -276,21 +274,21 @@ Item {
                 }
 
                 Txt {
-                    visible: Loudness.mode === 1
+                    visible: Loudness.mode === 1 && !Loudness.followGlobal
                     text: "LUFS"
                     font.pixelSize: Constants.fsTiny
                     color: Constants.inkFaint
                 }
 
                 Txt {
-                    visible: Loudness.mode === 1
+                    visible: Loudness.mode === 1 && !Loudness.followGlobal
                     text: "常见 -16 ~ -14"
                     font.pixelSize: Constants.fsTiny
                     color: Constants.inkFaint
                 }
 
                 Txt {
-                    visible: Loudness.mode === 0
+                    visible: Loudness.mode === 0 && !Loudness.followGlobal
                     text: "关闭后不叠加均衡增益，测量数据仍保留"
                     font.pixelSize: Constants.fsTiny
                     color: Constants.inkFaint
