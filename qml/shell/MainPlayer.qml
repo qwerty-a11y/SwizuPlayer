@@ -19,6 +19,25 @@ Item {
         return root.currentPage === p && !root.detailOpen;
     }
 
+    /*! 开关正在播放页。收起时不能直接改 Loader 自己的 opened：那样 active
+        立刻变假，页面连同关闭动画一起被销毁。必须交给页面先收起并 emit closed，
+        由 Loader.fading 在 320ms 内撑住它。收起动画途中再点开则撤回定时器，
+        让页面从当前位置重新滑回来。 */
+    function toggleNowPlaying() {
+        if (nowPlaying.opened) {
+            if (nowPlaying.item)
+                nowPlaying.item.close();
+            else
+                nowPlaying.opened = false;
+            return;
+        }
+        exitTimer.stop();
+        nowPlaying.fading = false;
+        nowPlaying.opened = true;
+        if (nowPlaying.item)
+            nowPlaying.item.opened = true;
+    }
+
     Component.onCompleted: {
         /* 主题必须在其它界面初始化之前恢复 */
         Constants.themeMode = Ui.value("themeMode", 0);
@@ -150,8 +169,8 @@ Item {
         z: 10
 
         onQueueRequested: queuePanel.opened = !queuePanel.opened
-        /* 播放条那块封面是同一个开关：详情关着就打开，开着就收起 */
-        onCoverRequested: nowPlaying.opened = !nowPlaying.opened
+        /* 播放条那块封面是同一个开关：开着时走页面的收起动画，不直接销毁 Loader */
+        onCoverRequested: root.toggleNowPlaying()
     }
 
     /* 正在播放：封面大图 + 歌词。关掉时整个界面树一并销毁，
@@ -169,8 +188,12 @@ Item {
 
         active: opened || fading
         asynchronous: true
-        /* 实例化完成的这一刻把 opened 置真，内部的滑入动画才会起播 */
-        onLoaded: item.opened = true
+        /* 实例化完成的这一刻把 opened 置真，内部的滑入动画才会起播；
+           若加载期间用户已经收起则不再打开 */
+        onLoaded: {
+            if (nowPlaying.opened)
+                item.opened = true;
+        }
         sourceComponent: Component {
             NowPlayingPage {
                 coverSource: Player.coverPath && Player.coverPath.length > 0

@@ -64,6 +64,16 @@ Item {
         NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
     }
 
+    /*! 请求收起：先让页面自己把透明度与位移动画播起来，结束后再发 closed
+        通知外层释放 Loader。外层不能直接把 Loader 的 active 关掉，否则
+        页面会在动画开始前就被销毁。 */
+    function close() {
+        if (!opened)
+            return;
+        opened = false;
+        closed();
+    }
+
     function reloadLyrics() {
         lines = Lyrics.lines();
         /* 换了歌词就回到自动跟随：上一首的手动滚动位置对新歌词没有意义 */
@@ -145,10 +155,7 @@ Item {
 
         MouseArea {
             anchors.fill: parent
-            onClicked: {
-                root.opened = false;
-                root.closed();
-            }
+            onClicked: root.close()
         }
     }
 
