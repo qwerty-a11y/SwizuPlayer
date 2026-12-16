@@ -254,24 +254,11 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 1
 
-                        Row {
-                            spacing: 5
-
-                            Txt {
-                                text: model.name
-                                font.pixelSize: 13
-                                color: plRow.active ? Constants.accent : Constants.ink
-                                width: 118
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                            /* 独立歌单：名字后只带一个文件夹图标，和常规歌单区分 */
-                            IconGlyph {
-                                visible: model.independent
-                                name: "folder"
-                                size: 16
-                                color: Constants.accent
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
+                        Txt {
+                            text: model.name
+                            font.pixelSize: 13
+                            color: plRow.active ? Constants.accent : Constants.ink
+                            width: 118
                         }
                         Txt {
                             text: model.trackCount + " 首"
@@ -279,6 +266,17 @@ Rectangle {
                             color: Constants.inkFaint
                         }
                     }
+                }
+
+                /* 独立歌单标记贴行尾，在整行高度上垂直居中 */
+                IconGlyph {
+                    visible: model.independent
+                    name: "folder"
+                    size: 16
+                    color: Constants.accent
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
                 }
 
                 HoverHandler { id: plHover; cursorShape: Qt.PointingHandCursor }

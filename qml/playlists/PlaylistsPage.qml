@@ -238,7 +238,6 @@ Item {
                                         width: parent.width - (folderMark.visible ? folderMark.width + parent.spacing : 0)
                                         font.pixelSize: 14
                                         font.weight: Font.DemiBold
-                                        anchors.verticalCenter: parent.verticalCenter
                                     }
 
                                     /* 独立歌单：名字后只带一个文件夹图标 */

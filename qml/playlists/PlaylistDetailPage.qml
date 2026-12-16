@@ -193,35 +193,44 @@ Item {
                     height: parent.height
                     spacing: 10
 
-                    RowLayout {
+                    Item {
+                        id: titleLine
                         width: parent.width
-                        spacing: 10
+                        height: Math.max(titleText.implicitHeight, 26)
 
-                        Txt {
-                            text: Playlists.currentName
-                            font.pixelSize: 28
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                            /* 按名字实际宽度占位，超长才收缩省略，图标紧跟名字 */
-                            Layout.fillWidth: true
-                            Layout.maximumWidth: implicitWidth
+                        Row {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 10
+
+                            Txt {
+                                id: titleText
+                                text: Playlists.currentName
+                                font.pixelSize: 28
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                                /* 按名字实际宽度占位，只有真的放不下才省略；右侧菜单单独靠右 */
+                                width: Math.min(implicitWidth, titleLine.width - moreBtn.width - 10
+                                                - (independentMark.visible ? independentMark.width + 10 : 0))
+                            }
+
+                            /* 独立歌单：标题后只带一个文件夹图标 */
+                            IconGlyph {
+                                id: independentMark
+                                visible: Playlists.currentIsIndependent
+                                name: "folder"
+                                size: 24
+                                color: Constants.accent
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
-
-                        /* 独立歌单：标题后只带一个文件夹图标 */
-                        IconGlyph {
-                            visible: Playlists.currentIsIndependent
-                            name: "folder"
-                            size: 24
-                            color: Constants.accent
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-
-                        Item { Layout.fillWidth: true }
 
                         Item {
-                            Layout.preferredWidth: 26
-                            Layout.preferredHeight: 26
-                            Layout.alignment: Qt.AlignVCenter
+                            id: moreBtn
+                            width: 26
+                            height: 26
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
                             visible: !Playlists.currentIsSystem
 
                             IconGlyph {
