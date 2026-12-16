@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QQueue>
 #include <QVariantList>
 #include <QVector>
 
@@ -76,7 +77,8 @@ public:
 
     int clipCount() const { return m_clipCount; }
     QVariantList rows() const { return m_rows; }
-    bool analyzing() const { return m_analyzing; }
+    /*! 当前界面上下文是否正在测算；别的上下文在后台测算时不打扰这一份的界面 */
+    bool analyzing() const { return m_analyzing && m_context == m_analyzeContext; }
     int done() const { return m_done; }
     int total() const { return m_total; }
     qint64 auditionTrackId() const { return m_auditionTrackId; }
@@ -92,6 +94,9 @@ public:
 
     /*! 测量当前上下文的一批曲目；已有结果直接复用。ids 为空表示全部。 */
     Q_INVOKABLE void analyze(const QVariantList &trackIds = {});
+    /*! 打开独立歌单时调用：切到它的均衡上下文并在后台自动测算未缓存的数据。
+        正在测算另一份数据时排队，轮到时自动开始；界面与提示由本服务统一发出。 */
+    void analyzeIndependentPlaylist(int contextId, const QString &displayName);
     Q_INVOKABLE void recomputeUpper();
     Q_INVOKABLE void setSort(int mode);
 
@@ -129,6 +134,13 @@ private:
     QVector<TrackRecord> tracksFor(int contextId) const;
     TrackRecord trackFor(int contextId, qint64 trackId) const;
 
+    struct PendingAnalysis {
+        int contextId = -1;
+        QString label;
+        QVariantList trackIds;
+    };
+    void beginAnalysis(int contextId, const QVariantList &trackIds, const QString &label);
+    void startNextPendingAnalysis();
     void applyMeasurements(const QVector<MeasureOutcome> &outcomes);
     void persistSettings();
     void rebuildRows();
@@ -146,6 +158,8 @@ private:
     int m_context = 0;
     int m_analyzeContext = 0;
     LoudnessStore *m_analyzeStore = nullptr;
+    QString m_analyzeLabel;
+    QQueue<PendingAnalysis> m_pendingAnalyze;
 
     LoudnessSettings m_settings;
     QVector<TrackRecord> m_tracks;

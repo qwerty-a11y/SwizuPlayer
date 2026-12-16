@@ -80,7 +80,7 @@ Item {
                                 color: Constants.ink
                             }
                             Txt {
-                                text: "新建独立歌单"
+                                text: "导入独立歌单"
                                 font.pixelSize: 13
                                 font.weight: Font.DemiBold
                                 color: Constants.ink

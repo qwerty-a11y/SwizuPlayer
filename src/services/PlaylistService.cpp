@@ -332,6 +332,7 @@ void PlaylistService::open(qint64 playlistId)
         m_currentUnavailableCount = idb->unavailableCount();
         emit currentChanged();
         emit changed();
+        emit independentPlaylistOpened(playlistId, p.name, m_tracks.count());
         return;
     }
 
@@ -379,6 +380,7 @@ bool PlaylistService::relocate(qint64 playlistId, const QUrl &folder)
     m_currentIsIndependent = true;
     m_currentId = playlistId;
     reload();
+    emit independentPlaylistOpened(playlistId, m_currentName, m_tracks.count());
     return true;
 }
 

@@ -78,6 +78,8 @@ void LoudnessService::activate(int contextId)
     emit settingsChanged();
     emit rowsChanged();
     emit gainChanged();
+    /* analyzing 是「当前上下文是否在测算」，切上下文后进度可见性也要更新 */
+    emit progress();
 }
 
 /* ---------------------------------------------------------------- 配置 */
@@ -239,24 +241,67 @@ void LoudnessService::analyze(const QVariantList &trackIds)
 {
     if (m_analyzing)
         return;
-    LoudnessStore *s = store();
+    beginAnalysis(m_context, trackIds, QString());
+}
+
+void LoudnessService::analyzeIndependentPlaylist(int contextId, const QString &displayName)
+{
+    if (contextId <= 0 || !storeFor(contextId))
+        return;
+
+    /* 打开独立歌单即把界面均衡上下文切到它，并自动开始测算未缓存的数据 */
+    activate(contextId);
+
+    if (m_analyzing) {
+        if (m_analyzeContext == contextId)
+            return;
+        for (int i = 0; i < m_pendingAnalyze.size(); ++i) {
+            if (m_pendingAnalyze.at(i).contextId == contextId) {
+                m_pendingAnalyze[i].label = displayName;
+                return;
+            }
+        }
+        PendingAnalysis pending;
+        pending.contextId = contextId;
+        pending.label = displayName;
+        m_pendingAnalyze.enqueue(pending);
+        emit notice(QStringLiteral("《%1》的音量均衡数据已排队，将在当前测算完成后自动开始…")
+                        .arg(displayName));
+        return;
+    }
+    beginAnalysis(contextId, {}, displayName);
+}
+
+void LoudnessService::startNextPendingAnalysis()
+{
+    if (m_analyzing || m_pendingAnalyze.isEmpty())
+        return;
+    const PendingAnalysis pending = m_pendingAnalyze.dequeue();
+    beginAnalysis(pending.contextId, pending.trackIds, pending.label);
+}
+
+void LoudnessService::beginAnalysis(int contextId, const QVariantList &trackIds,
+                                    const QString &label)
+{
+    LoudnessStore *s = storeFor(contextId);
     if (!s)
         return;
 
     QVector<TrackRecord> pending;
     if (trackIds.isEmpty()) {
-        pending = tracksFor(m_context);
+        pending = tracksFor(contextId);
     } else {
         pending.reserve(trackIds.size());
         for (const QVariant &v : trackIds) {
-            const TrackRecord t = trackFor(m_context, v.toLongLong());
+            const TrackRecord t = trackFor(contextId, v.toLongLong());
             if (t.id > 0)
                 pending.append(t);
         }
     }
 
     if (pending.isEmpty()) {
-        emit notice(QStringLiteral("没有可测量的曲目"));
+        if (contextId == m_context)
+            emit notice(QStringLiteral("没有可测量的曲目"));
         return;
     }
 
@@ -270,17 +315,29 @@ void LoudnessService::analyze(const QVariantList &trackIds)
     }
 
     if (todo.isEmpty()) {
-        qInfo().noquote() << QStringLiteral("[loudness] 上下文 %1 全部命中缓存，无需重测").arg(m_context);
-        rebuildRows();
-        emit rowsChanged();
+        qInfo().noquote() << QStringLiteral("[loudness] 上下文 %1 全部命中缓存，无需重测").arg(contextId);
+        if (contextId == m_context) {
+            rebuildRows();
+            emit rowsChanged();
+        }
         return;
     }
 
     m_analyzing = true;
-    m_analyzeContext = m_context;
+    m_analyzeContext = contextId;
     m_analyzeStore = s;
+    m_analyzeLabel = label;
     m_total = todo.size();
     m_done = 0;
+
+    /* GUI 提醒：独立歌单一打开就开始测算，不让用户对着一排 -200 猜发生了什么 */
+    if (contextId > 0) {
+        if (!label.isEmpty())
+            emit notice(QStringLiteral("正在测算《%1》的音量均衡数据（共 %2 首）…")
+                            .arg(label).arg(todo.size()));
+        else
+            emit notice(QStringLiteral("正在测算独立歌单的音量均衡数据（共 %1 首）…").arg(todo.size()));
+    }
     emit progress();
 
     auto *watcher = new QFutureWatcher<MeasureOutcome>(this);
@@ -318,6 +375,8 @@ void LoudnessService::applyMeasurements(const QVector<MeasureOutcome> &outcomes)
 {
     LoudnessStore *s = m_analyzeStore;
     const int analyzedContext = m_analyzeContext;
+    const QString analyzedLabel = m_analyzeLabel;
+    const int attemptedTotal = m_total;
     int measured = 0;
     if (s) {
         for (const MeasureOutcome &o : outcomes) {
@@ -363,6 +422,25 @@ void LoudnessService::applyMeasurements(const QVector<MeasureOutcome> &outcomes)
     emit gainChanged();
 
     qInfo().noquote() << QStringLiteral("[loudness] 上下文 %1 测量完成 %2 首").arg(analyzedContext).arg(measured);
+
+    /* 独立歌单的自动测算在 GUI 里给出一条明确的完成提醒 */
+    if (analyzedContext > 0) {
+        const QString who = analyzedLabel.isEmpty()
+                                ? QStringLiteral("独立歌单")
+                                : QStringLiteral("《%1》").arg(analyzedLabel);
+        if (measured == attemptedTotal && measured > 0) {
+            emit notice(QStringLiteral("%1的音量均衡数据测算完成（%2 首）").arg(who).arg(measured));
+        } else if (measured > 0) {
+            emit notice(QStringLiteral("%1的音量均衡数据已测算 %2 首，另有 %3 首读取失败")
+                            .arg(who).arg(measured).arg(attemptedTotal - measured));
+        } else if (attemptedTotal > 0) {
+            emit notice(QStringLiteral("%1的音量均衡数据测算失败：%2 首均未能读取")
+                            .arg(who).arg(attemptedTotal));
+        }
+    }
+
+    /* 打开另一张独立歌单时若正在测算，排队的那份在这里自动接上 */
+    startNextPendingAnalysis();
 }
 
 /* ---------------------------------------------------------------- 列表 */

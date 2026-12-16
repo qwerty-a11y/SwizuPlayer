@@ -92,6 +92,8 @@ signals:
     void notice(const QString &text);
     /*! 访问到一张独立歌单，但其源目录不存在。界面弹窗提供「选择新目录」或「删除歌单」。 */
     void directoryMissing(qint64 playlistId, const QString &name, const QString &folder);
+    /*! 一张独立歌单被打开（含换目录后恢复）：曲目已同步完，交给上层启动均衡测算 */
+    void independentPlaylistOpened(qint64 playlistId, const QString &name, int trackCount);
 
 private:
     IndependentDatabase *ensureIndependent(qint64 playlistId);

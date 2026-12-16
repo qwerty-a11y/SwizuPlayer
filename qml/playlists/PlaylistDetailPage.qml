@@ -234,6 +234,31 @@ Item {
                         color: Constants.inkMuted
                     }
 
+                    /* 打开独立歌单后后台自动测算均衡数据；这里给出持续可见的进度提醒 */
+                    Row {
+                        visible: Playlists.currentIsIndependent
+                                 && Loudness.context === Playlists.currentId
+                                 && Loudness.analyzing
+                        height: visible ? implicitHeight : 0
+                        spacing: 7
+
+                        Rectangle {
+                            width: 6
+                            height: 6
+                            radius: 3
+                            color: Constants.accent
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        Txt {
+                            text: "正在后台测算音量均衡数据 "
+                                  + Loudness.done + " / " + Loudness.total
+                                  + "，完成后可点「音量均衡」查看"
+                            font.pixelSize: Constants.fsSmall
+                            color: Constants.accent
+                        }
+                    }
+
                     Item { width: 1; height: 6 }
 
                     Row {

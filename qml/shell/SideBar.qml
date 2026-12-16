@@ -12,6 +12,12 @@ Rectangle {
     signal openPlaylist(int id)
     /*! 新建歌单：名字和封面由全局的编辑对话框问 */
     signal createRequested()
+    /*! 从文件夹导入进音乐库并新建库内歌单 */
+    signal importFolderRequested()
+    /*! 导入独立歌单：目录内直接文件 + 独立数据库，不进音乐库 */
+    signal importIndependentRequested()
+    /*! 加号菜单请求：items 交给外层全局菜单按场景坐标展开 */
+    signal menuRequested(var items, real sceneX, real sceneY)
 
     color: Constants.sidebar
 
@@ -187,7 +193,14 @@ Rectangle {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: root.createRequested()
+                    onClicked: function(mouse) {
+                        var p = mapToItem(null, mouse.x, mouse.y);
+                        root.menuRequested([
+                            { label: "新建歌单", action: function() { root.createRequested(); } },
+                            { label: "从文件夹导入歌单", action: function() { root.importFolderRequested(); } },
+                            { label: "导入独立歌单", action: function() { root.importIndependentRequested(); } }
+                        ], p.x, p.y);
+                    }
                 }
             }
         }

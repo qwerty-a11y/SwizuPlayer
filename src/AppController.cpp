@@ -52,6 +52,13 @@ AppController::AppController(QObject *parent)
             m_loudness.applyTo(t.origin->loudnessContext(), t.localId);
     });
 
+    /* 打开独立歌单就自动开始测算它自己的均衡数据；提示由均衡服务统一发出 */
+    connect(&m_playlists, &PlaylistService::independentPlaylistOpened, this,
+            [this](qint64 playlistId, const QString &name, int trackCount) {
+                if (trackCount > 0)
+                    m_loudness.analyzeIndependentPlaylist(int(playlistId), name);
+            });
+
     /* 播放规格归播放器自己管，它重建完输出后通知预载下一首 */
     connect(m_player, &AudioPlayer::outputReconfigured, this, [this] {
         QMetaObject::invokeMethod(&m_playback, [] {}, Qt::QueuedConnection);

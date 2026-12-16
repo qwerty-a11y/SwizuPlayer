@@ -112,7 +112,7 @@ Item {
 
             Txt {
                 text: root.editing ? "编辑歌单"
-                                   : (root.independent ? "新建独立歌单"
+                                   : (root.independent ? "导入独立歌单"
                                       : (root.importFolder.toString().length > 0
                                          ? "从文件夹导入歌单" : "新建歌单"))
                 font.pixelSize: Constants.fsH3

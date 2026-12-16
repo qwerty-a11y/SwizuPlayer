@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import SwizuPlayer
 
 /*! 主装配：内容层占满整窗，播放条作为浮层压在底部。
@@ -53,6 +54,9 @@ Item {
                 root.openPlaylistId = id;
             }
             onCreateRequested: playlistEditor.openCreate()
+            onImportFolderRequested: libraryFolderImportDialog.open()
+            onImportIndependentRequested: independentFolderImportDialog.open()
+            onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
         }
 
         Item {
@@ -258,6 +262,19 @@ Item {
     /* 歌单编辑：新建与编辑共用同一个框 */
     PlaylistEditorDialog {
         id: playlistEditor
+    }
+
+    /* 侧栏加号菜单的目录选择：与歌单页顶部按钮走同一套编辑器流程 */
+    FolderDialog {
+        id: libraryFolderImportDialog
+        title: "选择要导入的文件夹"
+        onAccepted: playlistEditor.openImportFolder(selectedFolder)
+    }
+
+    FolderDialog {
+        id: independentFolderImportDialog
+        title: "选择独立歌单所在的文件夹"
+        onAccepted: playlistEditor.openCreateIndependent(selectedFolder)
     }
 
     /* 音量均衡：目标是全局的，所以对话框挂在最外层，各页唤起同一个 */
