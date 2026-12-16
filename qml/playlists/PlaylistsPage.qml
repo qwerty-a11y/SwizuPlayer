@@ -223,27 +223,33 @@ Item {
                                     radius: Constants.radiusM
                                     source: model.coverPath || Constants.coverPlaceholder
                                 }
-
-                                /* 独立歌单在封面右下角带徽标，和常规歌单区分 */
-                                IndependentBadge {
-                                    visible: model.independent
-                                    size: 22
-                                    anchors.right: parent.right
-                                    anchors.bottom: parent.bottom
-                                    anchors.rightMargin: 8
-                                    anchors.bottomMargin: 8
-                                }
                             }
 
                             Column {
                                 width: inner.width
                                 spacing: 3
 
-                                Txt {
-                                    text: model.name
+                                Row {
                                     width: parent.width
-                                    font.pixelSize: 14
-                                    font.weight: Font.DemiBold
+                                    spacing: 5
+
+                                    Txt {
+                                        text: model.name
+                                        width: parent.width - (folderMark.visible ? folderMark.width + parent.spacing : 0)
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+
+                                    /* 独立歌单：名字后只带一个文件夹图标 */
+                                    IconGlyph {
+                                        id: folderMark
+                                        visible: model.independent
+                                        name: "folder"
+                                        size: 16
+                                        color: Constants.accent
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
                                 }
                                 Txt {
                                     text: model.trackCount + " 首曲目"

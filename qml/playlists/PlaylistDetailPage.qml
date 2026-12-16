@@ -202,16 +202,17 @@ Item {
                             font.pixelSize: 28
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
-                            /* 按名字实际宽度占位，超长才收缩省略，徽标紧跟名字 */
+                            /* 按名字实际宽度占位，超长才收缩省略，图标紧跟名字 */
                             Layout.fillWidth: true
                             Layout.maximumWidth: implicitWidth
                         }
 
-                        /* 独立歌单的名字后面挂图标 + 文字标签，含义写在明面上 */
-                        IndependentBadge {
+                        /* 独立歌单：标题后只带一个文件夹图标 */
+                        IconGlyph {
                             visible: Playlists.currentIsIndependent
-                            label: "独立歌单"
+                            name: "folder"
                             size: 24
+                            color: Constants.accent
                             Layout.alignment: Qt.AlignVCenter
                         }
 

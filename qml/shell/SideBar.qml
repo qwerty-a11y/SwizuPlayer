@@ -264,10 +264,12 @@ Rectangle {
                                 width: 118
                                 anchors.verticalCenter: parent.verticalCenter
                             }
-                            /* 独立歌单带徽标：侧栏里和库内常规歌单一眼分开 */
-                            IndependentBadge {
+                            /* 独立歌单：名字后只带一个文件夹图标，和常规歌单区分 */
+                            IconGlyph {
                                 visible: model.independent
+                                name: "folder"
                                 size: 16
+                                color: Constants.accent
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                         }
