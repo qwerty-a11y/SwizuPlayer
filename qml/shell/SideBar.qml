@@ -254,11 +254,22 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 1
 
-                        Txt {
-                            text: model.name
-                            font.pixelSize: 13
-                            color: plRow.active ? Constants.accent : Constants.ink
-                            width: 118
+                        Row {
+                            spacing: 5
+
+                            Txt {
+                                text: model.name
+                                font.pixelSize: 13
+                                color: plRow.active ? Constants.accent : Constants.ink
+                                width: 118
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            /* 独立歌单带徽标：侧栏里和库内常规歌单一眼分开 */
+                            IndependentBadge {
+                                visible: model.independent
+                                size: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
                         Txt {
                             text: model.trackCount + " 首"

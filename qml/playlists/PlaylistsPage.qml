@@ -223,6 +223,16 @@ Item {
                                     radius: Constants.radiusM
                                     source: model.coverPath || Constants.coverPlaceholder
                                 }
+
+                                /* 独立歌单在封面右下角带徽标，和常规歌单区分 */
+                                IndependentBadge {
+                                    visible: model.independent
+                                    size: 22
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.rightMargin: 8
+                                    anchors.bottomMargin: 8
+                                }
                             }
 
                             Column {

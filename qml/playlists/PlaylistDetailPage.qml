@@ -193,7 +193,7 @@ Item {
                     height: parent.height
                     spacing: 10
 
-                    Row {
+                    RowLayout {
                         width: parent.width
                         spacing: 10
 
@@ -201,13 +201,26 @@ Item {
                             text: Playlists.currentName
                             font.pixelSize: 28
                             font.weight: Font.DemiBold
-                            width: parent.width - 34
+                            elide: Text.ElideRight
+                            /* 按名字实际宽度占位，超长才收缩省略，徽标紧跟名字 */
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: implicitWidth
                         }
 
+                        /* 独立歌单的名字后面挂图标 + 文字标签，含义写在明面上 */
+                        IndependentBadge {
+                            visible: Playlists.currentIsIndependent
+                            label: "独立歌单"
+                            size: 24
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+
+                        Item { Layout.fillWidth: true }
+
                         Item {
-                            width: 26
-                            height: 26
-                            anchors.verticalCenter: parent.verticalCenter
+                            Layout.preferredWidth: 26
+                            Layout.preferredHeight: 26
+                            Layout.alignment: Qt.AlignVCenter
                             visible: !Playlists.currentIsSystem
 
                             IconGlyph {

@@ -234,6 +234,7 @@ qt_add_qml_module(appSwizuPlayer
         qml/common/AlbumArt.qml
         qml/common/Segmented.qml
         qml/common/ConfirmDialog.qml
+        qml/common/IndependentBadge.qml
 
         # 音乐库：曲目列表、分组、曲目编辑
         qml/library/LibraryPage.qml
