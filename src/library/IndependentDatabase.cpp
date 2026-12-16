@@ -623,6 +623,21 @@ bool IndependentDatabase::saveLyrics(qint64 trackId, const QString &format, cons
     return q.exec();
 }
 
+bool IndependentDatabase::lyricsOf(qint64 trackId, QString *format, QString *content) const
+{
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral("SELECT format, content FROM lyrics WHERE track_id = ?"));
+    q.addBindValue(trackId);
+    if (!q.exec() || !q.next())
+        return false;
+
+    if (format)
+        *format = q.value(0).toString();
+    if (content)
+        *content = q.value(1).toString();
+    return true;
+}
+
 bool IndependentDatabase::hasLyrics(qint64 trackId) const
 {
     QSqlQuery q(db());

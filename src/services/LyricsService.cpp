@@ -1,5 +1,7 @@
 #include "LyricsService.h"
 #include "AppControllerInternal.h"
+#include "LibraryService.h"
+#include "library/IndependentDatabase.h"
 
 #include "plugin/DecoderFactory.h"
 
@@ -82,20 +84,51 @@ QString LyricsService::formatOf(const QString &content)
 
 void LyricsService::load(qint64 trackId)
 {
+    QString content;
+    if (trackId > 0)
+        m_db->lyricsOf(trackId, nullptr, &content);
+    setLyricContent(content);
+
+    emit lyricsChanged();
+    emit currentLyricChanged();
+}
+
+void LyricsService::loadForIndependent(IndependentDatabase *db, qint64 trackId,
+                                       const QString &audioPath)
+{
+    QString content;
+    if (db && trackId > 0) {
+        /* 独立歌单以目录为准：同名 .lrc 是用户可随时增改的外部来源，
+           存在就优先读它，并写回独立数据库；没写回时才用库里的缓存
+           （导入时存下的外部歌词或音频内嵌歌词）。 */
+        const QString external = LibraryService::externalLyricFor(audioPath);
+        if (!external.isEmpty()) {
+            content = external;
+            QString cached;
+            if (!(db->lyricsOf(trackId, nullptr, &cached) && cached == content))
+                db->saveLyrics(trackId, formatOf(content), content);
+        } else {
+            db->lyricsOf(trackId, nullptr, &content);
+        }
+    }
+    setLyricContent(content);
+
+    emit lyricsChanged();
+    emit currentLyricChanged();
+}
+
+void LyricsService::setLyricContent(const QString &content)
+{
     m_lines.clear();
     m_index = -1;
     m_current.clear();
 
-    QString content;
-    if (trackId > 0 && m_db->lyricsOf(trackId, nullptr, &content) && !content.isEmpty()) {
-        /* 一律以内容为准：带时间戳的走 LRC 解析，否则当整篇文本 */
-        m_lines = parseLrc(content);
-        if (m_lines.isEmpty())
-            m_lines = parsePlain(content);
-    }
-
-    emit lyricsChanged();
-    emit currentLyricChanged();
+    if (content.isEmpty())
+        return;
+    /* 一律以内容为准：带时间戳的走 LRC 解析，否则当整篇文本 */
+    m_lines = parseLrc(content);
+    if (m_lines.isEmpty())
+        m_lines = parsePlain(content);
 }
 
 void LyricsService::updatePosition(qint64 positionMs)

@@ -74,6 +74,7 @@ public:
     bool hasCover(const QString &filename) const;
     bool removeCover(const QString &filename);
     bool saveLyrics(qint64 trackId, const QString &format, const QString &content);
+    bool lyricsOf(qint64 trackId, QString *format, QString *content) const;
     bool hasLyrics(qint64 trackId) const;
 
     /* ---- 均衡存储 ---- */

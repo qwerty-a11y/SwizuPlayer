@@ -6,6 +6,8 @@
 #include <QVariantList>
 #include <QVector>
 
+class IndependentDatabase;
+
 /*! 歌词：解析、载入、导入、定位当前行。
 
     只认「曲目 id + 播放位置」两样输入，不认识队列也不认识播放器。
@@ -34,6 +36,9 @@ public:
 
     /*! 换曲：把该曲目的歌词读进来。无法解析或没有歌词时清空 */
     void load(qint64 trackId);
+    /*! 换曲（独立歌单）：从该歌单自己的数据库读歌词；目录里有同名 .lrc 时
+        优先采用外部文件，内容有变化就刷新缓存。不借音乐库的歌词。 */
+    void loadForIndependent(IndependentDatabase *db, qint64 trackId, const QString &audioPath);
 
     /*! 按播放位置重新定位当前行。纯文本歌词没有时间轴，直接忽略 */
     void updatePosition(qint64 positionMs);
@@ -56,6 +61,8 @@ signals:
     void notice(const QString &text);
 
 private:
+    /*! 清掉上一首的状态，按内容解析成 LRC 或纯文本；不发信号 */
+    void setLyricContent(const QString &content);
     static QVector<Line> parseLrc(const QString &content);
     /*! 无时间轴的整篇歌词，时间一律取 -1 */
     static QVector<Line> parsePlain(const QString &content);

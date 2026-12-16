@@ -1,5 +1,6 @@
 #include "AppController.h"
 
+#include "library/IndependentDatabase.h"
 #include "plugin/FormatPluginRegistry.h"
 
 #include <QCoreApplication>
@@ -35,11 +36,14 @@ AppController::AppController(QObject *parent)
         if (!t.origin)
             return;
         m_loudness.applyTo(t.origin->loudnessContext(), t.localId);
-        /* 歌词目前只有音乐库那份数据源参与；独立歌单不借库的歌词，直接清空。 */
-        if (static_cast<PlaybackOrigin *>(&m_library) == t.origin)
+        /* 歌词跟曲目走同一个来源：音乐库读主库，独立歌单读它自己的数据库和目录。 */
+        if (static_cast<PlaybackOrigin *>(&m_library) == t.origin) {
             m_lyrics.load(t.localId);
-        else
+        } else if (auto *idb = dynamic_cast<IndependentDatabase *>(t.origin)) {
+            m_lyrics.loadForIndependent(idb, t.localId, t.paths.value(0));
+        } else {
             m_lyrics.load(-1);
+        }
     });
     connect(m_player, &AudioPlayer::positionChanged, this, [this] {
         m_lyrics.updatePosition(m_player->position());
