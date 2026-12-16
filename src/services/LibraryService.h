@@ -87,6 +87,11 @@ public:
     /*! 把单个文件加入音乐库（按内容哈希去重），返回音乐库曲目 id；无法识别返回 -1。
         added 非空时告知这次是新入库还是只给已有曲目补了一条路径。 */
     qint64 importFileToLibrary(const QString &path, bool *added = nullptr);
+    /*! 独立歌单转为常规歌单时导入单个文件：先只按内容哈希查库，已有同哈希曲目就
+        复用库中那一条（元数据、封面等一律以音乐库为准，不拿独立歌单缓存覆盖）；
+        没有同哈希才按普通流程入库。matchedExisting 告知是否命中了库中已有条目。
+        不在这里刷新模型，调用方处理完整批后统一 reload()。 */
+    qint64 importFileForPlaylistConversion(const QString &path, bool *matchedExisting = nullptr);
     Q_INVOKABLE bool updateTrackMeta(qint64 trackId, const QString &title,
                                      const QString &artist, const QString &album);
     Q_INVOKABLE bool updateTrackCover(qint64 trackId, const QUrl &imageUrl);
@@ -152,7 +157,8 @@ private:
 
     /*! recognized 用于区分「不是音频」和「音频但没读进来」：
         前者在文件夹扫描里是常态，不该计入失败。 */
-    qint64 importOneFile(const QString &path, bool *wasDuplicate, bool *recognized = nullptr);
+    qint64 importOneFile(const QString &path, bool *wasDuplicate, bool *recognized = nullptr,
+                         bool matchAnyHash = false);
 
     /*! 一轮重读在后台算出的结果，回到主线程才落库 */
     struct RefreshOutcome {

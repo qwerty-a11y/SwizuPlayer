@@ -166,7 +166,6 @@ private:
 
     int m_context = 0;
     int m_analyzeContext = 0;
-    LoudnessStore *m_analyzeStore = nullptr;
     QString m_analyzeLabel;
     QQueue<PendingAnalysis> m_pendingAnalyze;
 

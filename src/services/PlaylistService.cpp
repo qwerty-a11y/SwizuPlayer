@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QSet>
 
 PlaylistService::PlaylistService(LibraryDatabase *db, QObject *parent)
     : QObject(parent)
@@ -456,12 +457,8 @@ void PlaylistService::remove(qint64 playlistId)
         if (idb && m_playback)
             m_playback->clearQueueForOrigin(static_cast<PlaybackOrigin *>(idb));
         delete idb;
-        const QString own = QStringLiteral("/") + QString::fromLatin1(IndependentDatabase::kDatabaseFileName);
-        for (const char *suffix : {"", "-wal", "-shm", "-journal"}) {
-            const QString file = p.folder + own + QLatin1String(suffix);
-            if (QFileInfo::exists(file))
-                QFile::remove(file);
-        }
+        /* 删除歌单只删播放器主库里的登记：目录里的音频文件与独立数据库
+           （包括其中的缓存、歌词、均衡数据）都是用户的文件，一律保留。 */
     }
 
     if (!m_db->removePlaylist(playlistId))
@@ -785,7 +782,386 @@ int PlaylistService::cleanCurrentUnavailable()
     const int removed = idb->deleteUnavailable();
     m_db->setIndependentTrackCount(m_currentId, idb->availableCount());
     reload();
-    if (removed > 0)
-        emit notice(QStringLiteral("已从数据库清理 %1 条不可用记录").arg(removed));
-    return removed;
+     if (removed > 0)
+         emit notice(QStringLiteral("已从数据库清理 %1 条不可用记录").arg(removed));
+     return removed;
+ }
+
+namespace {
+
+QString exportSanitizedPart(const QString &raw)
+{
+    static const QString invalid = QStringLiteral("<>:\"/\\|?*");
+    QString out;
+    out.reserve(raw.size());
+    for (const QChar ch : raw) {
+        if (ch.unicode() < 0x20 || ch.unicode() == 0x7f || invalid.contains(ch))
+            out.append(QLatin1Char('_'));
+        else
+            out.append(ch);
+    }
+    out = out.trimmed();
+    while (!out.isEmpty() && (out.endsWith(QLatin1Char('.')) || out.endsWith(QLatin1Char(' '))))
+        out.chop(1);
+    return out;
+}
+
+bool isReservedDeviceName(const QString &stem)
+{
+    const QString head = stem.section(QLatin1Char('.'), 0, 0).trimmed().toUpper();
+    static const QSet<QString> reserved = {
+        QStringLiteral("CON"), QStringLiteral("PRN"), QStringLiteral("AUX"), QStringLiteral("NUL"),
+        QStringLiteral("COM1"), QStringLiteral("COM2"), QStringLiteral("COM3"), QStringLiteral("COM4"),
+        QStringLiteral("COM5"), QStringLiteral("COM6"), QStringLiteral("COM7"), QStringLiteral("COM8"),
+        QStringLiteral("COM9"), QStringLiteral("LPT1"), QStringLiteral("LPT2"), QStringLiteral("LPT3"),
+        QStringLiteral("LPT4"), QStringLiteral("LPT5"), QStringLiteral("LPT6"), QStringLiteral("LPT7"),
+        QStringLiteral("LPT8"), QStringLiteral("LPT9")
+    };
+    return reserved.contains(head);
+}
+
+QString exportExtensionFor(const TrackRecord &t, const QString &sourcePath)
+{
+    QString ext = QFileInfo(sourcePath).suffix();
+    if (ext.isEmpty() && !t.path.isEmpty())
+        ext = QFileInfo(t.path).suffix();
+    if (ext.isEmpty()) {
+        QString container = t.container.section(QLatin1Char(','), 0, 0).trimmed().toLower();
+        QString cleaned;
+        for (const QChar ch : container) {
+            if (ch.isLetterOrNumber())
+                cleaned.append(ch);
+        }
+        if (cleaned == QLatin1String("smf") || cleaned == QLatin1String("midi"))
+            cleaned = QStringLiteral("mid");
+        ext = cleaned;
+    }
+    return ext;
+}
+
+QString uniqueExportFileName(const TrackRecord &track, const QString &sourcePath,
+                             const QSet<QString> &used)
+{
+    const QString title = exportSanitizedPart(track.title);
+    QString base;
+    QString tail;
+    if (title.isEmpty()) {
+        /* 标题缺失时一律沿用原始文件名，即使作者字段有值也不拿作者拼新名字 */
+        const QFileInfo original(sourcePath);
+        base = original.completeBaseName();
+        if (base.isEmpty())
+            base = original.fileName();
+        tail = original.suffix().isEmpty() ? QString() : QStringLiteral(".") + original.suffix();
+    } else {
+        base = title;
+        const QString artist = exportSanitizedPart(track.artist);
+        if (!artist.isEmpty())
+            base += QStringLiteral(" - ") + artist;
+        const QString ext = exportExtensionFor(track, sourcePath);
+        tail = ext.isEmpty() ? QString() : QStringLiteral(".") + ext;
+    }
+
+    if (base.size() > 180)
+        base = base.left(180).trimmed();
+    while (!base.isEmpty() && (base.endsWith(QLatin1Char('.')) || base.endsWith(QLatin1Char(' '))))
+        base.chop(1);
+    if (base.isEmpty())
+        base = QStringLiteral("track");
+    if (isReservedDeviceName(base))
+        base.prepend(QLatin1Char('_'));
+
+    QString candidate = base + tail;
+    int number = 2;
+    while (used.contains(candidate.toLower()))
+        candidate = base + QStringLiteral(" (%1)").arg(number++) + tail;
+    return candidate;
+}
+
+QString firstExistingLibraryFile(LibraryDatabase *db, const TrackRecord &t)
+{
+    if (!db)
+        return {};
+    const QStringList paths = db->trackPaths(t.contentHash);
+    for (const QString &path : paths) {
+        if (QFileInfo(path).isFile())
+            return QFileInfo(path).absoluteFilePath();
+    }
+    if (!t.path.isEmpty() && QFileInfo(t.path).isFile())
+        return QFileInfo(t.path).absoluteFilePath();
+    return {};
+}
+
+} // namespace
+
+bool PlaylistService::importIndependentAsRegular(qint64 playlistId)
+{
+    if (!m_library)
+        return false;
+    const PlaylistRecord p = m_db->playlist(playlistId);
+    if (p.id <= 0 || !p.independent) {
+        emit notice(QStringLiteral("这张歌单不是独立歌单，不需要导入"));
+        return false;
+    }
+
+    IndependentDatabase *idb = independentDatabase(playlistId);
+    if (!idb) {
+        emit notice(QStringLiteral("独立歌单目录或数据库打不开，无法导入"));
+        return false;
+    }
+
+    /* 以磁盘上的当前内容为准：目录里新增或消失的文件先同步进独立库。 */
+    syncIndependent(playlistId, idb);
+    const QVector<TrackRecord> rows = idb->availableTracks();
+    const int unavailable = idb->unavailableCount();
+    if (rows.isEmpty() && unavailable > 0) {
+        emit notice(QStringLiteral("《%1》没有可导入的曲目").arg(p.name));
+        return false;
+    }
+
+    QVector<qint64> libraryIds;
+    libraryIds.reserve(rows.size());
+    QSet<qint64> seenLibraryIds;
+    int added = 0;
+    int reused = 0;
+    int duplicated = 0;
+    int failed = 0;
+
+    for (const TrackRecord &row : rows) {
+        if (!row.available)
+            continue;
+        bool matchedExisting = false;
+        const qint64 libraryId = m_library->importFileForPlaylistConversion(row.path, &matchedExisting);
+        if (libraryId <= 0) {
+            ++failed;
+            continue;
+        }
+        if (matchedExisting)
+            ++reused;
+        else
+            ++added;
+
+        /* 独立数据库文件保留；顺手把新的音乐库关联写回，之后重新作为独立歌单
+           打开时仍能显示音乐库里的元数据。 */
+        idb->setLibraryTrackId(row.id, libraryId);
+
+        if (seenLibraryIds.contains(libraryId)) {
+            ++duplicated;
+            continue;
+        }
+        seenLibraryIds.insert(libraryId);
+        libraryIds.append(libraryId);
+    }
+
+    if (!rows.isEmpty() && libraryIds.isEmpty()) {
+        emit notice(QStringLiteral("导入失败：《%1》的曲目都无法读取或识别").arg(p.name));
+        return false;
+    }
+
+    QString error;
+    if (!m_db->convertPlaylistToRegular(playlistId, libraryIds, &error)) {
+        emit notice(QStringLiteral("转换为常规歌单失败：%1")
+                        .arg(error.isEmpty() ? QStringLiteral("写入音乐库数据库出错") : error));
+        return false;
+    }
+
+    /* 歌单已经不再是独立歌单：拆掉内存里的独立来源对象，避免队列悬空。 */
+    IndependentDatabase *old = m_independent.take(playlistId);
+    if (old && m_playback)
+        m_playback->clearQueueForOrigin(static_cast<PlaybackOrigin *>(old));
+    delete old;
+
+    if (m_currentId == playlistId) {
+        m_currentIsIndependent = false;
+        m_currentFolder.clear();
+        m_currentUnavailableCount = 0;
+    }
+    m_library->reload();
+    reload();
+
+    QString message = QStringLiteral("《%1》已转为常规歌单：新增 %2 首，复用音乐库 %3 首")
+                          .arg(p.name).arg(added).arg(reused);
+    if (duplicated > 0)
+        message += QStringLiteral("，合并重复 %1 条").arg(duplicated);
+    if (failed > 0)
+        message += QStringLiteral("，%1 首无法读取").arg(failed);
+    if (unavailable > 0)
+        message += QStringLiteral("，%1 首不可用未导入").arg(unavailable);
+    emit notice(message);
+    return true;
+}
+
+bool PlaylistService::exportAsIndependent(qint64 playlistId, const QUrl &folder)
+{
+    if (!folder.isLocalFile()) {
+        emit notice(QStringLiteral("请选择有效的导出目录"));
+        return false;
+    }
+    const PlaylistRecord p = m_db->playlist(playlistId);
+    if (p.id <= 0 || p.independent) {
+        emit notice(QStringLiteral("只有常规歌单可以导出为独立歌单"));
+        return false;
+    }
+    const QString dirPath = QDir(folder.toLocalFile()).absolutePath();
+    if (!QDir().mkpath(dirPath)) {
+        emit notice(QStringLiteral("导出目录不存在或无法创建"));
+        return false;
+    }
+
+    const QVector<TrackRecord> tracks = m_db->playlistTracks(playlistId);
+    if (tracks.isEmpty()) {
+        emit notice(QStringLiteral("《%1》还没有曲目，无法导出").arg(p.name));
+        return false;
+    }
+
+    const QDir dir(dirPath);
+    const QString databaseName = QString::fromLatin1(IndependentDatabase::kDatabaseFileName);
+    const QString databaseLower = databaseName.toLower();
+    QSet<QString> usedNames;
+    const QStringList existing = dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System
+                                               | QDir::NoDotAndDotDot);
+    for (const QString &name : existing) {
+        const QString lower = name.toLower();
+        if (lower == databaseLower || lower.startsWith(databaseLower + QLatin1Char('-'))) {
+            emit notice(QStringLiteral("目标目录里已有独立歌单数据库，请换一个空目录或新目录"));
+            return false;
+        }
+        usedNames.insert(lower);
+    }
+
+    struct ExportItem {
+        TrackRecord track;
+        QString sourcePath;
+        QString destPath;
+        QString filename;
+    };
+    QVector<ExportItem> plan;
+    int missing = 0;
+    for (const TrackRecord &t : tracks) {
+        const QString sourcePath = firstExistingLibraryFile(m_db, t);
+        if (sourcePath.isEmpty()) {
+            ++missing;
+            continue;
+        }
+        const QString filename = uniqueExportFileName(t, sourcePath, usedNames);
+        usedNames.insert(filename.toLower());
+        ExportItem item;
+        item.track = t;
+        item.sourcePath = sourcePath;
+        item.destPath = dir.filePath(filename);
+        item.filename = filename;
+        plan.append(item);
+    }
+    if (plan.isEmpty()) {
+        emit notice(QStringLiteral("导出失败：《%1》的曲目源文件都不可用").arg(p.name));
+        return false;
+    }
+
+    QStringList copied;
+    auto rollbackFiles = [&copied, &dir, databaseName]() {
+        for (const QString &path : copied)
+            QFile::remove(path);
+        const QString dbPath = dir.filePath(databaseName);
+        for (const QString &suffix : {QString(), QStringLiteral("-wal"), QStringLiteral("-shm"), QStringLiteral("-journal")})
+            QFile::remove(dbPath + suffix);
+    };
+
+    for (const ExportItem &item : plan) {
+        if (!QFile::copy(item.sourcePath, item.destPath)) {
+            rollbackFiles();
+            emit notice(QStringLiteral("导出失败：无法复制《%1》")
+                            .arg(item.track.title.isEmpty() ? item.filename : item.track.title));
+            return false;
+        }
+        copied.append(item.destPath);
+    }
+
+    bool ok = true;
+    QString error;
+    {
+        IndependentDatabase output(0, dirPath);
+        if (!output.open(&error)) {
+            ok = false;
+        } else {
+            QVector<qint64> exportedIds;
+            exportedIds.reserve(plan.size());
+            for (const ExportItem &item : plan) {
+                TrackRecord rec = item.track;
+                rec.id = -1;
+                rec.path = item.destPath;
+                rec.contentHash.clear();
+                rec.coverUrl.clear();
+                rec.libraryId = -1;
+                rec.available = true;
+                rec.removed = false;
+                rec.fileSize = QFileInfo(item.destPath).size();
+                if (rec.addedAt <= 0)
+                    rec.addedAt = QDateTime::currentSecsSinceEpoch();
+
+                qint64 newId = -1;
+                if (!output.insertTrack(rec, &newId) || newId <= 0) {
+                    ok = false;
+                    break;
+                }
+                exportedIds.append(newId);
+
+                const QByteArray cover = m_db->coverFull(item.track.contentHash);
+                if (!cover.isEmpty()) {
+                    const QString mime = QMimeDatabase().mimeTypeForData(cover).name();
+                    if (!output.saveCover(item.filename, cover, mime)) {
+                        ok = false;
+                        break;
+                    }
+                }
+
+                QString format;
+                QString content;
+                if (m_db->lyricsOf(item.track.id, &format, &content) && !content.isEmpty()) {
+                    if (!output.saveLyrics(newId, format.isEmpty() ? QStringLiteral("lrc") : format, content)) {
+                        ok = false;
+                        break;
+                    }
+                }
+
+                const LoudnessRecord loud = m_db->trackLoudness(item.track.id);
+                if (loud.valid && !output.saveTrackLoudness(newId, loud)) {
+                    ok = false;
+                    break;
+                }
+                const double offset = m_db->gainOffset(item.track.id);
+                if (qAbs(offset) >= 0.001 && !output.setGainOffset(newId, offset)) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok && !output.saveTrackOrder(exportedIds)) {
+                ok = false;
+            }
+            if (ok) {
+                /* 导出的是一张自包含的独立歌单：把当前音乐库的均衡配置作为快照带走，
+                   不依赖接收方音乐库是否开启均衡。 */
+                LoudnessSettings snapshot = m_db->loudnessSettings();
+                snapshot.followGlobal = false;
+                if (!output.saveLoudnessSettings(snapshot))
+                    ok = false;
+            }
+            if (!ok && error.isEmpty())
+                error = output.lastError();
+            output.close();
+        }
+    }
+
+    if (!ok) {
+        rollbackFiles();
+        emit notice(QStringLiteral("导出失败：%1")
+                        .arg(error.isEmpty() ? QStringLiteral("写入独立歌单数据库出错") : error));
+        return false;
+    }
+
+    const QString nativePath = QDir::toNativeSeparators(dirPath);
+    QString message = QStringLiteral("已导出《%1》到 %2（%3 首曲目）")
+                          .arg(p.name, nativePath).arg(plan.size());
+    if (missing > 0)
+        message += QStringLiteral("，%1 首曲目源文件不可用未导出").arg(missing);
+    emit notice(message);
+    return true;
 }

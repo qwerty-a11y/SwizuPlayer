@@ -88,6 +88,15 @@ public:
         返回删除行数。只动数据库缓存，不碰目录里的音频文件。 */
     Q_INVOKABLE int cleanCurrentUnavailable();
 
+    /*! 把整张独立歌单导入为常规歌单：把目录里的可用音频按哈希导入/复用到音乐库，
+        按原顺序建立库内歌单引用，并移除独立歌单登记，歌单 id、名字与封面不变。
+        遇到哈希相同的条目以音乐库中的元数据为准；独立目录、音频、歌词与独立数据库
+        都原样保留。返回是否转换成功。 */
+    Q_INVOKABLE bool importIndependentAsRegular(qint64 playlistId);
+    /*! 把一张常规歌单按独立歌单的数据结构导出到指定目录：复制音乐库音频并生成
+        独立数据库；只在目标目录写入文件，不在播放器里新增歌单。返回是否成功。 */
+    Q_INVOKABLE bool exportAsIndependent(qint64 playlistId, const QUrl &folder);
+
     /*! 取某张独立歌单的数据库对象；需要时按主库登记的目录打开。不存在或目录没了返回空。 */
     IndependentDatabase *independentDatabase(qint64 playlistId);
     /*! 播放器恢复会话时按来源标识找回来源：library 或 independent:<歌单号> */

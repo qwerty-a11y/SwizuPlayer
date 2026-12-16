@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import SwizuPlayer
 
@@ -231,7 +232,6 @@ Item {
                             height: 26
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: !Playlists.currentIsSystem
 
                             IconGlyph {
                                 anchors.centerIn: parent
@@ -245,16 +245,34 @@ Item {
                                 anchors.fill: parent
                                 onClicked: function(mouse) {
                                     var p = mapToItem(null, mouse.x, mouse.y);
-                                    root.menuRequested([
-                                        { label: "编辑歌单", action: function() {
+                                    var items = [];
+                                    if (!Playlists.currentIsSystem) {
+                                        items.push({ label: "编辑歌单", action: function() {
                                             root.editRequested();
-                                        } },
-                                        { label: "删除歌单", danger: true, action: function() {
+                                        } });
+                                    }
+                                    if (Playlists.currentIsIndependent) {
+                                        /* 独立歌单可整体导入为常规歌单：曲目进音乐库，歌单原地转类型 */
+                                        items.push({ label: "导入为常规歌单", action: function() {
+                                            convertConfirm.message = "将把《" + Playlists.currentName + "》的曲目导入音乐库，并把这张歌单转换为常规歌单。独立歌单目录里的音频文件、歌词与独立数据库都会保留。";
+                                            convertConfirm.opened = true;
+                                        } });
+                                    } else {
+                                        /* 常规歌单可导出成独立歌单目录；只写文件，不自动添加歌单 */
+                                        items.push({ label: "导出为独立歌单…", action: function() {
+                                            exportFolderDialog.open();
+                                        } });
+                                    }
+                                    if (!Playlists.currentIsSystem) {
+                                        items.push({ label: "删除歌单", danger: true, action: function() {
                                             confirm.title = "删除歌单";
-                                            confirm.message = "《" + Playlists.currentName + "》将被删除，其中的曲目仍保留在音乐库。";
+                                            confirm.message = Playlists.currentIsIndependent
+                                                ? "《" + Playlists.currentName + "》将从播放器中移除；目录里的音频文件、歌词和独立数据库都会保留，不会被删除。"
+                                                : "《" + Playlists.currentName + "》将被删除，其中的曲目仍保留在音乐库。";
                                             confirm.opened = true;
-                                        } }
-                                    ], p.x, p.y);
+                                        } });
+                                    }
+                                    root.menuRequested(items, p.x, p.y);
                                 }
                             }
                         }
@@ -553,6 +571,22 @@ Item {
             Playlists.remove(root.playlistId);
             root.back();
         }
+    }
+
+    /* 独立歌单转常规歌单：导入曲目并原地改类型，不删目录与独立数据库 */
+    ConfirmDialog {
+        id: convertConfirm
+        title: "导入为常规歌单"
+        confirmText: "导入"
+        danger: false
+        onConfirmed: Playlists.importIndependentAsRegular(root.playlistId)
+    }
+
+    /* 常规歌单导出为独立歌单：选择目标目录，只写文件，不在播放器里新增歌单 */
+    FolderDialog {
+        id: exportFolderDialog
+        title: "选择导出为独立歌单的目录"
+        onAccepted: Playlists.exportAsIndependent(root.playlistId, selectedFolder)
     }
 
     /* 独立歌单清理数据库：二次确认后删除全部不可用缓存行 */

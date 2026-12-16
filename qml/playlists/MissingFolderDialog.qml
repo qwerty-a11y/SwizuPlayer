@@ -87,7 +87,7 @@ Item {
 
             Txt {
                 width: parent.width
-                text: "可以给它选择一个新的文件夹重新扫描；也可以删除这张独立歌单。删除只删歌单及其独立数据库，不删除音频文件。"
+                text: "可以给它选择一个新的文件夹重新扫描；也可以删除这张独立歌单。删除只会把歌单从播放器列表移除，不删除音频文件，也不删除目录里的独立数据库。"
                 font.pixelSize: Constants.fsSmall
                 color: Constants.inkFaint
                 wrapMode: Text.WordWrap

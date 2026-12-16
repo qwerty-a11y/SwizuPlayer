@@ -218,7 +218,8 @@ void LibraryService::setSearchFilter(const QString &text)
     reload();
 }
 
-qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bool *recognized)
+qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bool *recognized,
+                                      bool matchAnyHash)
 {
     if (wasDuplicate)
         *wasDuplicate = false;
@@ -243,7 +244,10 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
 
     /* 按内容哈希去重：同一首曲子换名换路径不会重复入库。
        哈希与时长都对上才算同一首，单看哈希会把等长片段的重新编码误判成重复 */
-    const qint64 existing = m_db->trackIdByHash(hash, meta.durationMs);
+    /* 普通导入按「哈希 + 时长」判重；独立歌单转常规时按需求只认哈希，
+       同哈希就直接以音乐库中那条记录的元数据为准。 */
+    const qint64 existing = matchAnyHash ? m_db->trackByHash(hash).id
+                                         : m_db->trackIdByHash(hash, meta.durationMs);
     if (existing > 0) {
         if (wasDuplicate)
             *wasDuplicate = true;
@@ -465,6 +469,23 @@ qint64 LibraryService::importFileToLibrary(const QString &path, bool *added)
     if (added)
         *added = !duplicate;
     reload();
+    return id;
+}
+
+qint64 LibraryService::importFileForPlaylistConversion(const QString &path, bool *matchedExisting)
+{
+    if (matchedExisting)
+        *matchedExisting = false;
+    if (path.isEmpty() || !QFileInfo(path).isFile())
+        return -1;
+
+    bool duplicate = false;
+    bool recognized = false;
+    const qint64 id = importOneFile(path, &duplicate, &recognized, true);
+    if (id <= 0)
+        return -1;
+    if (matchedExisting)
+        *matchedExisting = duplicate;
     return id;
 }
 

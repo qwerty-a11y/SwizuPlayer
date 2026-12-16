@@ -1358,6 +1358,75 @@ bool LibraryDatabase::setIndependentTrackCount(qint64 playlistId, int count)
     return q.exec();
 }
 
+bool LibraryDatabase::convertPlaylistToRegular(qint64 playlistId, const QVector<qint64> &trackIds,
+                                               QString *error)
+{
+    WriteLock writeLock(this);
+    auto fail = [this, error](const QString &message) {
+        setError(message);
+        if (error)
+            *error = message;
+        return false;
+    };
+
+    QSqlQuery check(db());
+    check.prepare(QStringLiteral(
+        "SELECT p.is_system, CASE WHEN ip.playlist_id IS NULL THEN 0 ELSE 1 END"
+        " FROM playlists p LEFT JOIN independent_playlists ip ON ip.playlist_id = p.id"
+        " WHERE p.id = ?"));
+    check.addBindValue(playlistId);
+    if (!check.exec() || !check.next())
+        return fail(QStringLiteral("歌单不存在"));
+    if (check.value(0).toInt() != 0 || check.value(1).toInt() == 0)
+        return fail(QStringLiteral("这不是一张可转换的独立歌单"));
+
+    QSqlDatabase conn = db();
+    if (!conn.transaction())
+        return fail(conn.lastError().text());
+
+    QSqlQuery clear(conn);
+    clear.prepare(QStringLiteral("DELETE FROM playlist_items WHERE playlist_id = ?"));
+    clear.addBindValue(playlistId);
+    if (!clear.exec()) {
+        const QString message = clear.lastError().text();
+        conn.rollback();
+        return fail(message);
+    }
+
+    QSqlQuery insert(conn);
+    insert.prepare(QStringLiteral(
+        "INSERT INTO playlist_items (playlist_id, track_id, position) VALUES (?, ?, ?)"));
+    for (int i = 0; i < trackIds.size(); ++i) {
+        insert.bindValue(0, playlistId);
+        insert.bindValue(1, trackIds.at(i));
+        insert.bindValue(2, i);
+        if (!insert.exec()) {
+            const QString message = insert.lastError().text();
+            conn.rollback();
+            return fail(message);
+        }
+    }
+
+    QSqlQuery detach(conn);
+    detach.prepare(QStringLiteral("DELETE FROM independent_playlists WHERE playlist_id = ?"));
+    detach.addBindValue(playlistId);
+    if (!detach.exec() || detach.numRowsAffected() <= 0) {
+        const QString message = detach.lastError().text().isEmpty()
+                                    ? QStringLiteral("移除独立歌单登记失败")
+                                    : detach.lastError().text();
+        conn.rollback();
+        return fail(message);
+    }
+
+    if (!conn.commit()) {
+        const QString message = conn.lastError().text();
+        conn.rollback();
+        return fail(message);
+    }
+    emit playlistsChanged();
+    return true;
+}
+
 /* ---------------------------------------------------------------- 路径清理 */
 
 bool LibraryDatabase::removeTrackPath(const QString &contentHash, const QString &path)

@@ -354,7 +354,6 @@ void LoudnessService::beginAnalysis(int contextId, const QVariantList &trackIds,
 
     m_analyzing = true;
     m_analyzeContext = contextId;
-    m_analyzeStore = s;
     m_analyzeLabel = label;
     m_total = todo.size();
     m_done = 0;
@@ -402,10 +401,12 @@ void LoudnessService::beginAnalysis(int contextId, const QVariantList &trackIds,
 
 void LoudnessService::applyMeasurements(const QVector<MeasureOutcome> &outcomes)
 {
-    LoudnessStore *s = m_analyzeStore;
     const int analyzedContext = m_analyzeContext;
     const QString analyzedLabel = m_analyzeLabel;
     const int attemptedTotal = m_total;
+    /* 测量可能跑了很久；结束时重新按上下文找存储，歌单已被删除或转换时
+       不再往已经销毁的对象里写结果。 */
+    LoudnessStore *s = storeFor(analyzedContext);
     int measured = 0;
     if (s) {
         for (const MeasureOutcome &o : outcomes) {
@@ -453,7 +454,7 @@ void LoudnessService::applyMeasurements(const QVector<MeasureOutcome> &outcomes)
     qInfo().noquote() << QStringLiteral("[loudness] 上下文 %1 测量完成 %2 首").arg(analyzedContext).arg(measured);
 
     /* 独立歌单的自动测算在 GUI 里给出一条明确的完成提醒 */
-    if (analyzedContext > 0) {
+    if (analyzedContext > 0 && s) {
         const QString who = analyzedLabel.isEmpty()
                                 ? QStringLiteral("独立歌单")
                                 : QStringLiteral("《%1》").arg(analyzedLabel);
@@ -531,10 +532,13 @@ QVariantMap LoudnessService::buildRow(const TrackRecord &t) const
 
 void LoudnessService::rebuildRows()
 {
+    const LoudnessStore *s = store();
     m_tracks = tracksFor(m_context);
     m_rows.clear();
     m_rows.reserve(m_tracks.size());
     m_clipCount = 0;
+    if (!s)
+        return;
     for (const TrackRecord &t : m_tracks) {
         const QVariantMap m = buildRow(t);
         if (m.value(QStringLiteral("clipped")).toBool())

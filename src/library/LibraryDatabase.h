@@ -151,6 +151,11 @@ public:
     bool markPlaylistIndependent(qint64 playlistId, const QString &folder);
     bool updateIndependentFolder(qint64 playlistId, const QString &folder);
     bool setIndependentTrackCount(qint64 playlistId, int count);
+    /*! 独立歌单转为常规歌单：一个事务里用给定的音乐库曲目（按顺序去重后的 id）
+        重写 playlist_items，并移除独立歌单登记。歌单 id、名字、封面保持不变；
+        源目录与独立数据库文件完全不动。 */
+    bool convertPlaylistToRegular(qint64 playlistId, const QVector<qint64> &trackIds,
+                                  QString *error = nullptr);
 
     /*! 改歌单的名字与封面。
 
