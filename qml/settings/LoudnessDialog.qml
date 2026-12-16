@@ -41,6 +41,7 @@ Item {
 
     function open() {
         detailIndex = -1;
+        fixedTargetInput.text = Loudness.fixedTargetDb.toFixed(1);
         opened = true;
     }
 
@@ -180,6 +181,203 @@ Item {
                     }
                 }
 
+            }
+
+            /* 调整选项：模式 / 固定目标 / 自动偏移。都作用于当前均衡上下文——
+               从音乐库打开改的是音乐库，从某张独立歌单打开改的是那张歌单自己的配置。 */
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Txt {
+                    text: "模式"
+                    font.pixelSize: Constants.fsSmall
+                    color: Constants.inkMuted
+                }
+
+                Segmented {
+                    options: ["关闭", "固定值", "自动"]
+                    currentIndex: Loudness.mode
+                    onActivated: function(i) {
+                        Loudness.mode = i;
+                        if (i === 1)
+                            fixedTargetInput.text = Loudness.fixedTargetDb.toFixed(1);
+                    }
+                }
+
+                Rectangle {
+                    visible: Loudness.mode === 1
+                    Layout.preferredWidth: 76
+                    Layout.preferredHeight: 30
+                    radius: Constants.radiusS + 2
+                    color: Constants.surfaceHigh
+                    border.width: 1
+                    border.color: fixedTargetInput.activeFocus ? Constants.accent : Constants.line
+
+                    TextInput {
+                        id: fixedTargetInput
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        verticalAlignment: TextInput.AlignVCenter
+                        horizontalAlignment: TextInput.AlignRight
+                        color: Constants.ink
+                        font.family: Constants.fontFamily
+                        font.pixelSize: Constants.fsSmall
+                        selectByMouse: true
+                        text: Loudness.fixedTargetDb.toFixed(1)
+                        onEditingFinished: {
+                            const v = parseFloat(text);
+                            if (!isNaN(v))
+                                Loudness.fixedTargetDb = v;
+                            text = Loudness.fixedTargetDb.toFixed(1);
+                        }
+                    }
+                }
+
+                Txt {
+                    visible: Loudness.mode === 1
+                    text: "LUFS"
+                    font.pixelSize: Constants.fsTiny
+                    color: Constants.inkFaint
+                }
+
+                Txt {
+                    visible: Loudness.mode === 1
+                    text: "常见 -16 ~ -14"
+                    font.pixelSize: Constants.fsTiny
+                    color: Constants.inkFaint
+                }
+
+                Txt {
+                    visible: Loudness.mode === 0
+                    text: "关闭后不叠加均衡增益，测量数据仍保留"
+                    font.pixelSize: Constants.fsTiny
+                    color: Constants.inkFaint
+                }
+
+                Item { Layout.fillWidth: true }
+            }
+
+            /* 自动模式：冻结上限 + 全局偏移，并显示当前生效目标与重新推算入口 */
+            RowLayout {
+                visible: Loudness.mode === 2
+                Layout.fillWidth: true
+                spacing: 8
+
+                Txt {
+                    text: "偏移"
+                    font.pixelSize: Constants.fsSmall
+                    color: Constants.inkMuted
+                }
+
+                Item {
+                    id: dialogDeltaSlider
+                    Layout.preferredWidth: 150
+                    Layout.preferredHeight: 22
+
+                    readonly property real span: 24
+                    readonly property real current: Loudness.globalDeltaDb
+                    readonly property real ratio: Math.max(0, Math.min(1, (current + 12) / span))
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 3
+                        radius: 1.5
+                        color: Constants.line
+
+                        Rectangle {
+                            width: parent.width * dialogDeltaSlider.ratio
+                            height: parent.height
+                            radius: parent.radius
+                            color: Constants.accent
+                        }
+                    }
+
+                    Rectangle {
+                        x: dialogDeltaSlider.ratio * (dialogDeltaSlider.width - width)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        height: 16
+                        radius: 8
+                        color: Constants.surface
+                        border.width: 2
+                        border.color: Constants.accent
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+
+                        function commit(x) {
+                            const r = Math.max(0, Math.min(1, x / width));
+                            const v = Math.round((-12 + r * dialogDeltaSlider.span) * 2) / 2;
+                            if (v !== Loudness.globalDeltaDb)
+                                Loudness.globalDeltaDb = v;
+                        }
+
+                        onPressed: function(mouse) { commit(mouse.x); }
+                        onPositionChanged: function(mouse) {
+                            if (pressed)
+                                commit(mouse.x);
+                        }
+                    }
+                }
+
+                Txt {
+                    Layout.preferredWidth: 58
+                    horizontalAlignment: Text.AlignRight
+                    readonly property real d: Loudness.globalDeltaDb
+                    text: (d >= 0 ? "+" : "") + d.toFixed(1) + " dB"
+                    font.pixelSize: Constants.fsSmall
+                    color: Constants.ink
+                }
+
+                Txt {
+                    text: "> 0 可能损失音质"
+                    font.pixelSize: Constants.fsTiny
+                    color: Loudness.globalDeltaDb > 0 ? Constants.danger : Constants.inkFaint
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Txt {
+                    text: "目标"
+                    font.pixelSize: Constants.fsSmall
+                    color: Constants.inkMuted
+                }
+
+                Txt {
+                    text: Loudness.hasUpper ? Loudness.targetDb.toFixed(1) + " LUFS" : "尚未推算"
+                    font.pixelSize: Constants.fsSmall
+                    color: Loudness.hasUpper ? Constants.ink : Constants.inkFaint
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: 76
+                    Layout.preferredHeight: 30
+                    radius: Constants.radiusS + 2
+                    color: recalcHover.hovered && !Loudness.analyzing ? Constants.surfaceHover : Constants.surfaceHigh
+                    border.width: 1
+                    border.color: Constants.line
+                    opacity: Loudness.analyzing ? 0.55 : 1.0
+
+                    Txt {
+                        anchors.centerIn: parent
+                        text: Loudness.analyzing ? Loudness.done + " / " + Loudness.total : "重新推算"
+                        font.pixelSize: Constants.fsSmall
+                        color: Constants.ink
+                    }
+
+                    HoverHandler { id: recalcHover; cursorShape: Qt.PointingHandCursor }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !Loudness.analyzing
+                        onClicked: Loudness.recomputeUpper()
+                    }
+                }
             }
 
             /* 排序方式 + 状态 */
