@@ -821,10 +821,9 @@ Item {
                     Txt {
                         width: parent.width
                         visible: Loudness.mode !== 0
-                        text: "主流在线音乐平台上的曲目普遍把峰值顶到 0 dBFS、"
-                            + "平均响度压到 -10 LUFS 以上，留给动态的余量很小。"
-                            + "要在不损失音质的前提下把整库拉到同一响度，目标只能落在这条线以下，"
-                            + "所以推荐值下的音量会比这些平台小。"
+                        text: "主流在线音乐平台上的音乐响度峰值普遍可达 0 dBFS、"
+                            + "平均响度在 -10 LUFS 以上，因此这些音乐的音量会明显较大，但相应的音质会降低。"
+                            + "本软件默认提供的固定响度值以及自动模式下计算的响度值以音质优先，为保护音质，音乐音量可能偏低。"
                         font.pixelSize: Constants.fsSmall
                         color: Constants.inkFaint
                         wrapMode: Text.WordWrap
