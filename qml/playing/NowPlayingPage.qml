@@ -21,10 +21,13 @@ Item {
     property var lines: []
 
     /* 底图取封面服务端做的多级降采样版本：一次缩到 16×16 会有方块感，
-       反复减半才既糊得均匀又不露格子 */
+       反复减半才既糊得均匀又不露格子。音乐库封面和独立歌单封面都支持
+       @blur 变体，后者之前漏在这里，导致独立歌单曲目直接铺出了原图。 */
     readonly property string backdropSource:
-        coverSource.indexOf("image://swizu-cover/") === 0 ? coverSource + "@blur"
-                                                          : coverSource
+        (coverSource.indexOf("image://swizu-cover/") === 0
+         || coverSource.indexOf("image://swizu-indep/") === 0)
+            ? coverSource + "@blur"
+            : coverSource
 
     /* 深色模式压黑，浅色模式提白。
 
