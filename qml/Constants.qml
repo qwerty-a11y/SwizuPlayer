@@ -36,9 +36,9 @@ QtObject {
     property int themeMode: 0                       // 0 深色 / 1 浅色 / 2 跟随系统 / 3 自定义
 
     readonly property color presetDarkBackground: "#0A0A0A"
-    readonly property color presetDarkForeground: "#F2F6FA"
+    readonly property color presetDarkForeground: "#0B92DB"
     readonly property color presetLightBackground: "#F2F4FA"
-    readonly property color presetLightForeground: "#131A26"
+    readonly property color presetLightForeground: "#0A7CC4"
 
     property color customBackgroundColor: presetDarkBackground
     property color customForegroundColor: presetDarkForeground
@@ -153,9 +153,9 @@ QtObject {
     readonly property string coverPlaceholder: "image://swizu-cover/"
 
     /* ── 派生色板 ───────────────────────────────
-       输入只有前景色与背景色。深色背景向亮处提面、浅色背景向白处提面，
-       文字逐级向背景混入得到次级/弱化文本；强调色沿用前景色相并提高饱和度，
-       警告色与辅助色由强调色旋转色相得到。 */
+       两个输入：前景色＝强调色本身，背景色＝底面。界面文字不取前景色，而是由
+       背景明暗推导出高对比墨色；表面由背景向亮/暗处提面，次级文本由墨色向背景
+       逐级混淡；辅助色、警告色、描边与遮罩都由强调色和底色继续推导。 */
     readonly property color backgroundSource: themeMode === 3
                                               ? customBackgroundColor
                                               : (presetDark ? presetDarkBackground : presetLightBackground)
@@ -174,7 +174,7 @@ QtObject {
     readonly property color surfaceHoverSolid: dark ? brighten(bgBase, 0.13) : shade(bgBase, 0.925)
 
     /* 自定义背景图打开时，侧栏、卡片与播放条改为半透明，让同一张底图透出来；
-       透明度只作用在颜色 alpha 上，不改任何前景色。 */
+       透明度只作用在颜色 alpha 上，不改任何文字或强调色。 */
     readonly property bool hasCustomBackdrop: themeMode === 3 && customBackgroundImage.length > 0
     readonly property color sidebar: hasCustomBackdrop ? withAlpha(sidebarSolid, dark ? 0.78 : 0.82) : sidebarSolid
     readonly property color surface: hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.82 : 0.84) : surfaceSolid
@@ -185,12 +185,13 @@ QtObject {
     readonly property color line: dark ? brighten(bgBase, 0.14) : shade(bgBase, 0.88)
     readonly property color lineSoft: dark ? brighten(bgBase, 0.075) : shade(bgBase, 0.96)
 
-    readonly property color ink: foregroundSource
+    /* 文字不跟强调色走：从背景明暗生成高对比墨色，再逐级混向背景。 */
+    readonly property color ink: dark ? brighten(bgBase, 0.94) : shade(bgBase, 0.075)
     readonly property color inkSoft: mix(ink, bgBase, dark ? 0.16 : 0.20)
     readonly property color inkMuted: mix(ink, bgBase, dark ? 0.38 : 0.32)
     readonly property color inkFaint: mix(ink, bgBase, dark ? 0.66 : 0.55)
 
-    /* 强调色相：优先跟随前景色；前景接近无彩色时跟随背景色，二者都灰则用 210°。 */
+    /* 前景色就是强调色；色相用于派生辅助色与警告色，接近无彩色时回退到背景色相。 */
     readonly property real accentHue: {
         var f = rgbToHsv(foregroundSource);
         var b = rgbToHsv(backgroundSource);
@@ -200,8 +201,8 @@ QtObject {
             return b.h;
         return 210;
     }
-    readonly property color accent: rgbFromHsv(accentHue, 0.82, dark ? 0.86 : 0.76)
-    readonly property color accentHover: rgbFromHsv(accentHue, 0.80, dark ? 0.96 : 0.88)
+    readonly property color accent: foregroundSource
+    readonly property color accentHover: brighten(accent, dark ? 0.26 : 0.20)
     readonly property color accentAlt: rgbFromHsv(accentHue - 45, 0.74, dark ? 0.74 : 0.64)
     readonly property color accentSoft: mix(bgBase, accent, dark ? 0.20 : 0.16)
 
@@ -209,19 +210,20 @@ QtObject {
     readonly property color danger: rgbFromHsv(dangerHue, 0.74, dark ? 0.86 : 0.76)
     readonly property color dangerHover: shade(danger, 0.84)
     readonly property color dangerSoft: mix(bgBase, danger, dark ? 0.22 : 0.14)
-    readonly property color dangerInk: mix(danger, accentInk, 0.45)
-
-    /* 在强调色/语义色实底上的文字与图标：取前景、背景中更亮的那个。 */
-    readonly property color accentInk: mix(backgroundSource, foregroundSource,
-                                          luminance(foregroundSource) >= luminance(backgroundSource) ? 1 : 0)
-    readonly property color dangerInkOn: accentInk
+    /* 实底上的文字与图标不再借用前景色：在由背景推导的亮/暗墨色中按底色亮度
+       自动挑选对比更高的一个。 */
+    readonly property color contrastLight: mix(bgBase, ink, luminance(ink) >= luminance(bgBase) ? 1 : 0)
+    readonly property color contrastDark: mix(bgBase, ink, luminance(ink) <= luminance(bgBase) ? 1 : 0)
+    readonly property color accentInk: mix(contrastLight, contrastDark, luminance(accent) > 0.55 ? 1 : 0)
+    readonly property color dangerInkOn: mix(contrastLight, contrastDark, luminance(danger) > 0.55 ? 1 : 0)
+    readonly property color dangerInk: mix(danger, dangerInkOn, 0.45)
 
     /* 遮罩、描边、图片叠层同样从背景/前景推导，不另写黑色或白色。 */
     readonly property color scrim: withAlpha(shade(backgroundSource, 0.06), dark ? 0.72 : 0.68)
     readonly property color scrimSoft: withAlpha(shade(backgroundSource, 0.06), 0.60)
     readonly property color scrimLight: withAlpha(shade(backgroundSource, 0.06), 0.40)
     readonly property color mediaTint: withAlpha(bgBase, dark ? 0.78 : 0.82)
-    readonly property color maskColor: withAlpha(accentInk, 1.0)
+    readonly property color maskColor: withAlpha(contrastLight, 1.0)
     readonly property color badgeBg: withAlpha(shade(backgroundSource, dark ? 0.35 : 0.12), dark ? 0.42 : 0.62)
 
     /* 桌面歌词的浮层 chrome 也跟随主题；歌词正文颜色仍是独立的用户偏好。 */
@@ -233,7 +235,7 @@ QtObject {
 
     /* 歌词取色板的彩色色块全部由强调色色相旋转得到，首项是亮色对比色。 */
     readonly property var lyricColorPresets: [
-        accentInk,
+        contrastLight,
         rgbFromHsv(accentHue, 0.78, 0.98),
         rgbFromHsv(accentHue + 198, 0.70, 0.98),
         rgbFromHsv(accentHue + 120, 0.62, 0.98),

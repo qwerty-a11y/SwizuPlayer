@@ -35,11 +35,11 @@ Window {
     readonly property int minNextFontSize: 14
     readonly property int maxFontSize: 96
     /* 用户没自选过歌词颜色时（服务端 alpha=0 哨兵），跟随主题推导：
-       当前句取强调色的亮阶，下一句取强调色上的对比亮色。 */
+       当前句取强调色的悬停亮阶，下一句取由背景推导的亮色墨色。 */
     readonly property color currentColor: DesktopLyrics.currentColor.a > 0.001
                                           ? DesktopLyrics.currentColor : Constants.accentHover
     readonly property color nextColor: DesktopLyrics.nextColor.a > 0.001
-                                       ? DesktopLyrics.nextColor : Constants.accentInk
+                                       ? DesktopLyrics.nextColor : Constants.contrastLight
     readonly property string lyricFontFamily: DesktopLyrics.fontFamily.length > 0
                                               ? DesktopLyrics.fontFamily : Constants.fontFamily
     readonly property real textOpacity: DesktopLyrics.opacity
@@ -192,7 +192,7 @@ Window {
     readonly property int primaryPixelSize: hint ? Math.max(16, Math.round(currentFontSize * 0.6))
                                                  : currentFontSize
     readonly property int secondaryPixelSize: nextFontSize
-    readonly property color primaryColor: root.hint ? Constants.accentInk : root.currentColor
+    readonly property color primaryColor: root.hint ? Constants.contrastLight : root.currentColor
     readonly property real primaryFillOpacity: root.textOpacity
                                                * (root.hint || root.waitingFirstLine ? 0.72 : 1.0)
     readonly property int primaryWeight: root.hint || root.waitingFirstLine ? Font.Normal : Font.Bold
@@ -1366,7 +1366,7 @@ Window {
                                     width: 20; height: 20; radius: 10
                                     color: modelData
                                     border.width: selected ? 2 : 1
-                                    border.color: selected ? Constants.accentInk : Constants.withAlpha(Constants.ink, 0.25)
+                                    border.color: selected ? Constants.contrastLight : Constants.withAlpha(Constants.ink, 0.25)
                                     scale: root.hoveredControl === "current" + index ? 1.15 : 1.0
                                     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
                                 }
@@ -1405,7 +1405,7 @@ Window {
                                     width: 20; height: 20; radius: 10
                                     color: modelData
                                     border.width: selected ? 2 : 1
-                                    border.color: selected ? Constants.accentInk : Constants.withAlpha(Constants.ink, 0.25)
+                                    border.color: selected ? Constants.contrastLight : Constants.withAlpha(Constants.ink, 0.25)
                                     scale: root.hoveredControl === "next" + index ? 1.15 : 1.0
                                     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
                                 }
@@ -1442,7 +1442,7 @@ Window {
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 x: opacitySlider.ratio * (parent.width - width)
-                                width: 12; height: 12; radius: 6; color: Constants.accentInk
+                                width: 12; height: 12; radius: 6; color: Constants.contrastLight
                                 border.width: (root.sliderDragging || root.hoveredControl === "opacity") ? 2 : 0
                                 border.color: Constants.accent
                             }
@@ -1463,11 +1463,11 @@ Window {
                                 width: 40; height: 22; radius: 11
                                 color: DesktopLyrics.showNextLine ? Constants.accent : Constants.inkFaint
                                 border.width: 1
-                                border.color: root.hoveredControl === "nextLine" ? Constants.accentInk : "transparent"
+                                border.color: root.hoveredControl === "nextLine" ? Constants.contrastLight : "transparent"
                                 Rectangle {
                                     y: 3
                                     x: DesktopLyrics.showNextLine ? parent.width - width - 3 : 3
-                                    width: 16; height: 16; radius: 8; color: Constants.accentInk
+                                    width: 16; height: 16; radius: 8; color: Constants.contrastLight
                                     Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                                 }
                             }
@@ -1589,7 +1589,7 @@ Window {
                             anchors.centerIn: parent
                             width: parent.width - 16
                             spacing: 6
-                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "实时预览"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: Constants.accentInk; opacity: 0.72 }
+                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "实时预览"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: Constants.contrastLight; opacity: 0.72 }
                             Text {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
@@ -1614,7 +1614,7 @@ Window {
                                 opacity: 0.78
                             }
                             Item { width: 1; height: 2 }
-                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: root.fontCandidate; elide: Text.ElideMiddle; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: Constants.accentInk; opacity: 0.62 }
+                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: root.fontCandidate; elide: Text.ElideMiddle; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: Constants.contrastLight; opacity: 0.62 }
                         }
                     }
                 }

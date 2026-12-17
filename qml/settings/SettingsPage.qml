@@ -528,7 +528,6 @@ Item {
                         visible: Constants.themeMode === 3
                         width: parent.width
                         title: "背景图"
-                        subtitle: "铺在整个应用底层；侧栏、卡片与播放条会半透明透出底图"
 
                         Row {
                             spacing: 10
@@ -597,7 +596,6 @@ Item {
                         visible: Constants.themeMode === 3
                         width: parent.width
                         title: "前景色"
-                        subtitle: "文字、图标的颜色；强调色沿用它的色相"
                         ThemeColorField {
                             value: Constants.customForegroundColor
                             onPicked: function(c) { root.setCustomForeground(c); }
@@ -608,7 +606,6 @@ Item {
                         visible: Constants.themeMode === 3
                         width: parent.width
                         title: "背景色"
-                        subtitle: "窗口、侧栏、卡片、分隔线与背景图薄纱都从它推导"
                         ThemeColorField {
                             value: Constants.customBackgroundColor
                             onPicked: function(c) { root.setCustomBackground(c); }
