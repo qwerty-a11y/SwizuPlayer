@@ -1023,6 +1023,7 @@ Window {
     component LyricColorField: ThemeColorField {
         width: 168
         height: 28
+        popupAbove: true
         surfaceColor: Constants.withAlpha(Constants.lyricsChromeInk, 0.09)
         surfaceHoverColor: Constants.withAlpha(Constants.lyricsChromeInk, 0.18)
         panelColor: Constants.lyricsChromeBg
