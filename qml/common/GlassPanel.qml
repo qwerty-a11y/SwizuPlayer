@@ -94,19 +94,29 @@ Rectangle {
         root.syncMask();
     }
 
-    Component.onCompleted: root.attachMask()
+    /* 异步 Loader 中的面板可能在窗口/蒙版尚未就绪时完成创建；延后一帧再试一次。 */
+    Component.onCompleted: { root.attachMask(); Qt.callLater(root.attachMask); }
     Component.onDestruction: if (root.maskShape) root.maskShape.destroy()
     onGlassActiveChanged: { root.attachMask(); if (root.maskShape) root.syncMask(); }
+    onVisibleChanged: { root.attachMask(); root.syncMask(); }
+    onParentChanged: root.attachMask()
     onWidthChanged: root.syncMask()
     onHeightChanged: root.syncMask()
     onRadiusChanged: root.syncMask()
-    onVisibleChanged: root.syncMask()
 
     /* mapToItem 不是响应式绑定，用轻量定时同步几何；只更新几个矩形坐标，不重算底图。 */
     Timer {
         interval: 16
         repeat: true
-        running: root.maskShape !== null && Constants.frostedSurfaceActive
+        running: root.maskShape !== null && Constants.frostedSurfaceActive && root.visible
         onTriggered: root.syncMask()
+    }
+
+    /* 兜底重试：已切到设置页等异步页面但形状尚未登记时，不让蒙版永久缺失。 */
+    Timer {
+        interval: 80
+        repeat: true
+        running: root.maskShape === null && Constants.frostedSurfaceActive && root.visible
+        onTriggered: root.attachMask()
     }
 }
