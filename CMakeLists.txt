@@ -241,7 +241,7 @@ qt_add_qml_module(appSwizuPlayer
         qml/common/ConfirmDialog.qml
         qml/common/AppScrollBar.qml
         qml/common/GlassPanel.qml
-        qml/common/GlassBackdrop.qml
+        qml/common/GlassMaskLayer.qml
 
         # 音乐库：曲目列表、分组、曲目编辑
         qml/library/LibraryPage.qml

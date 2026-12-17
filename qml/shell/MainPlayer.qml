@@ -59,6 +59,12 @@ Item {
     }
 
 
+    /* 全窗唯一的隐藏蒙版层：所有 GlassPanel 只在这里登记形状，蒙版随滚动实时移动。 */
+    GlassMaskLayer {
+        id: glassMask
+        anchors.fill: parent
+    }
+
     Rectangle {
         anchors.fill: parent
         /* 无底图的透明玻璃只让这层底色带 alpha，之上的文字、图标和图片始终不透明。 */
@@ -67,8 +73,8 @@ Item {
                : Constants.bgBase
     }
 
-    /* 自定义主题的背景图：始终作为清晰原图铺满。毛玻璃开启时，模糊只发生在各
-       GlassPanel 自己的范围内，窗口其余区域绝不模糊。 */
+    /* 自定义主题的背景图：始终作为清晰原图铺满。毛玻璃开启时，全窗只生成一张模糊
+       结果，由 MultiEffect 的蒙版限定到各卡片/边栏区域；其余区域显示清晰原图。 */
     Image {
         id: backdropSource
         anchors.fill: parent
@@ -81,11 +87,38 @@ Item {
         layer.enabled: true
     }
 
+    /* 卡片/边栏内部：模糊底图，半径可调；开关关闭或无蒙版区域不显示。 */
     MultiEffect {
+        id: frostedBackdrop
+        anchors.fill: parent
+        source: backdropSource
+        visible: Constants.hasCustomBackdrop && Constants.frostedSurfaceActive
+                 && Constants.customBackgroundOpacity > 0.001
+        opacity: Constants.customBackgroundOpacity
+        autoPaddingEnabled: false
+        blurEnabled: Constants.customBackgroundBlur > 0.001
+        blur: Math.min(1.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax)
+        blurMax: Constants.customBackgroundBlurQualityMax
+        blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
+        maskEnabled: true
+        maskSource: glassMask
+        maskThresholdMin: 0.5
+        maskSpreadAtMin: 1.0
+    }
+
+    /* 清晰底图：毛玻璃开启时只画在蒙版之外，避免与模糊层叠加双重曝光。 */
+    MultiEffect {
+        id: crispBackdrop
         anchors.fill: parent
         source: backdropSource
         visible: Constants.hasCustomBackdrop && Constants.customBackgroundOpacity > 0.001
         opacity: Constants.customBackgroundOpacity
+        autoPaddingEnabled: false
+        maskEnabled: Constants.frostedSurfaceActive
+        maskInverted: Constants.frostedSurfaceActive
+        maskSource: glassMask
+        maskThresholdMin: 0.5
+        maskSpreadAtMin: 1.0
     }
 
     Item {
