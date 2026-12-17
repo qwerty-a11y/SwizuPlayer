@@ -138,7 +138,7 @@ Item {
                         height: 32
                         width: tabLabel.implicitWidth + 30
                         radius: Constants.radiusS + 2
-                        color: active ? Constants.accent : Constants.surfaceHigh
+                        color: active ? Constants.accent : Constants.controlHigh
                         border.width: 1
                         border.color: active ? Constants.accent : Constants.line
 
@@ -166,8 +166,6 @@ Item {
                 height: playCard.height + 36
                 radius: Constants.radiusL
                 color: Constants.surface
-                border.width: 1
-                border.color: Constants.lineSoft
 
                 Column {
                     id: playCard
@@ -270,8 +268,6 @@ Item {
                 height: outCard.height + 36
                 radius: Constants.radiusL
                 color: Constants.surface
-                border.width: 1
-                border.color: Constants.lineSoft
 
                 Column {
                     id: outCard
@@ -297,7 +293,7 @@ Item {
                             width: 176
                             height: 32
                             radius: Constants.radiusS + 2
-                            color: Constants.surfaceHigh
+                            color: Constants.controlHigh
                             border.width: 1
                             border.color: Constants.line
 
@@ -393,8 +389,6 @@ Item {
                     height: pluginBody.height + 36
                     radius: Constants.radiusL
                     color: Constants.surface
-                    border.width: 1
-                    border.color: Constants.lineSoft
 
                     Column {
                         id: pluginBody
@@ -430,7 +424,7 @@ Item {
                                         width: 96
                                         height: 30
                                         radius: Constants.radiusS + 2
-                                        color: Constants.surfaceHigh
+                                        color: Constants.controlHigh
                                         border.width: 1
                                         border.color: specInput.activeFocus ? Constants.accent : Constants.line
 
@@ -475,7 +469,7 @@ Item {
                                         width: 200
                                         height: 30
                                         radius: Constants.radiusS + 2
-                                        color: Constants.surfaceHigh
+                                        color: Constants.controlHigh
                                         border.width: 1
                                         border.color: Constants.line
 
@@ -514,8 +508,6 @@ Item {
                 height: lookCard.height + 36
                 radius: Constants.radiusL
                 color: Constants.surface
-                border.width: 1
-                border.color: Constants.lineSoft
 
                 Column {
                     id: lookCard
@@ -562,7 +554,7 @@ Item {
 
                             Rectangle {
                                 width: 96; height: 52; radius: Constants.radiusM
-                                color: Constants.surfaceHigh
+                                color: Constants.controlHigh
                                 border.width: 1
                                 border.color: Constants.line
                                 clip: true
@@ -603,7 +595,7 @@ Item {
                                 visible: Constants.customBackgroundImage.length > 0
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 72; height: 32; radius: Constants.radiusS + 2
-                                color: imgClearHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                                color: imgClearHover.hovered ? Constants.controlHover : Constants.controlHigh
                                 border.width: 1
                                 border.color: Constants.line
 
@@ -706,8 +698,6 @@ Item {
                 height: storeCard.height + 36
                 radius: Constants.radiusL
                 color: Constants.surface
-                border.width: 1
-                border.color: Constants.lineSoft
 
                 Column {
                     id: storeCard
@@ -756,8 +746,6 @@ Item {
                 height: loudCard.height + 36
                 radius: Constants.radiusL
                 color: Constants.surface
-                border.width: 1
-                border.color: Constants.lineSoft
 
                 Column {
                     id: loudCard
@@ -806,7 +794,7 @@ Item {
                                 width: 76
                                 height: 30
                                 radius: Constants.radiusS + 2
-                                color: Constants.surfaceHigh
+                                color: Constants.controlHigh
                                 border.width: 1
                                 border.color: fixedInput.activeFocus ? Constants.accent : Constants.line
 
@@ -894,7 +882,7 @@ Item {
                                     width: 16
                                     height: 16
                                     radius: 8
-                                    color: Constants.surface
+                                    color: Constants.control
                                     border.width: 2
                                     border.color: Constants.accent
                                 }
@@ -970,7 +958,7 @@ Item {
                                 width: 76
                                 height: 30
                                 radius: Constants.radiusS + 2
-                                color: recalcHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                                color: recalcHover.hovered ? Constants.controlHover : Constants.controlHigh
                                 border.width: 1
                                 border.color: Constants.line
 
@@ -997,7 +985,7 @@ Item {
                                 width: 76
                                 height: 30
                                 radius: Constants.radiusS + 2
-                                color: detailHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                                color: detailHover.hovered ? Constants.controlHover : Constants.controlHigh
                                 border.width: 1
                                 border.color: Constants.line
 
@@ -1041,8 +1029,6 @@ Item {
                 height: checkCard.height + 36
                 radius: Constants.radiusL
                 color: Constants.surface
-                border.width: 1
-                border.color: Constants.lineSoft
 
                 Column {
                     id: checkCard
@@ -1110,8 +1096,6 @@ Item {
                 height: 84
                 radius: Constants.radiusL
                 color: Constants.surface
-                border.width: 1
-                border.color: Constants.lineSoft
 
                 Row {
                     anchors.fill: parent

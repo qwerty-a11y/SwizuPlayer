@@ -104,7 +104,7 @@ GlassPanel {
                     readonly property bool hovered: navHover.hovered
 
                     color: active
-                           ? Constants.surfaceHigh
+                           ? Constants.controlHigh
                            : (hovered ? Constants.surface
                                       : Constants.transparentOf(Constants.surface))
 
@@ -181,7 +181,7 @@ GlassPanel {
                 radius: 8
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                color: addHover.hovered ? Constants.surfaceHover : Constants.transparentOf(Constants.surfaceHover)
+                color: addHover.hovered ? Constants.controlHover : Constants.transparentOf(Constants.controlHover)
 
                 IconGlyph {
                     anchors.centerIn: parent
@@ -229,7 +229,7 @@ GlassPanel {
                 readonly property bool hovered: plHover.hovered
 
                 color: active
-                       ? Constants.surfaceHigh
+                       ? Constants.controlHigh
                        : (hovered ? Constants.surface
                                   : Constants.transparentOf(Constants.surface))
 
@@ -311,7 +311,7 @@ GlassPanel {
             readonly property bool hovered: settingsHover.hovered
 
             color: active
-                   ? Constants.surfaceHigh
+                   ? Constants.controlHigh
                    : (hovered ? Constants.surface
                               : Constants.transparentOf(Constants.surface))
 

@@ -180,7 +180,7 @@ Item {
                             height: 24
                             anchors.verticalCenter: parent.verticalCenter
                             radius: Constants.radiusS
-                            color: browseHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                            color: browseHover.hovered ? Constants.controlHover : Constants.controlHigh
 
                             Txt {
                                 anchors.centerIn: parent
@@ -207,7 +207,7 @@ Item {
                     width: 76
                     height: 34
                     radius: Constants.radiusS
-                    color: closeHover.hovered ? Constants.surfaceHover : "transparent"
+                    color: closeHover.hovered ? Constants.controlHover : "transparent"
                     border.width: 1
                     border.color: Constants.line
 

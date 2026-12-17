@@ -90,7 +90,7 @@ Item {
                         width: 108
                         height: 32
                         radius: Constants.radiusS + 2
-                        color: pickHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                        color: pickHover.hovered ? Constants.controlHover : Constants.controlHigh
                         border.width: 1
                         border.color: Constants.line
 
@@ -137,7 +137,7 @@ Item {
                         width: parent.width
                         height: 34
                         radius: Constants.radiusS + 2
-                        color: Constants.surfaceHigh
+                        color: Constants.controlHigh
                         border.width: 1
                         border.color: field.activeFocus ? Constants.accent : Constants.line
 
@@ -238,7 +238,7 @@ Item {
                     width: 88
                     height: 34
                     radius: Constants.radiusS + 2
-                    color: cancelHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                    color: cancelHover.hovered ? Constants.controlHover : Constants.controlHigh
                     border.width: 1
                     border.color: Constants.line
 
@@ -262,7 +262,7 @@ Item {
                     width: 100
                     height: 34
                     radius: Constants.radiusS + 2
-                    color: deleteHover.hovered ? Constants.dangerSoft : Constants.surfaceHigh
+                    color: deleteHover.hovered ? Constants.dangerSoft : Constants.controlHigh
                     border.width: 1
                     border.color: deleteHover.hovered ? Constants.danger : Constants.line
 
@@ -313,7 +313,7 @@ Item {
         width: btnLabel.implicitWidth + 28
         height: 32
         radius: Constants.radiusS + 2
-        color: btnHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+        color: btnHover.hovered ? Constants.controlHover : Constants.controlHigh
         border.width: 1
         border.color: Constants.line
 

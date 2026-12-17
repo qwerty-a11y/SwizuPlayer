@@ -20,8 +20,8 @@ Item {
 
     /*! 外观可替换：主设置页沿用全局主题令牌；桌面歌词的固定深色面板传入自己的中性
         黑灰白调色，其余取色逻辑、弹出层结构和交互完全共用。 */
-    property color surfaceColor: Constants.surfaceHigh
-    property color surfaceHoverColor: Constants.surfaceHover
+    property color surfaceColor: Constants.controlHigh
+    property color surfaceHoverColor: Constants.controlHover
     property color panelColor: Constants.surfaceSolid
     property color outlineColor: Constants.line
     property color accentColor: Constants.accent

@@ -46,7 +46,7 @@ Item {
         width: 188
         height: body.height + 12
         radius: Constants.radiusM
-        color: Constants.surfaceHigh
+        color: Constants.controlHigh
         border.width: 1
         border.color: Constants.line
 
@@ -65,8 +65,8 @@ Item {
                     height: 36
                     radius: Constants.radiusS
 
-                    color: (usable && itemHover.hovered) ? Constants.surfaceHover
-                                                         : Constants.transparentOf(Constants.surfaceHover)
+                    color: (usable && itemHover.hovered) ? Constants.controlHover
+                                                         : Constants.transparentOf(Constants.controlHover)
 
                     Txt {
                         anchors.left: parent.left

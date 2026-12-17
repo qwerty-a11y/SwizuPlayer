@@ -61,7 +61,7 @@ Item {
             width: 16
             height: 16
             radius: 8
-            color: Constants.surface
+            color: Constants.control
             border.width: 2
             border.color: Constants.accent
             scale: pointer.pressed ? 1.16 : pointer.containsMouse ? 1.06 : 1.0

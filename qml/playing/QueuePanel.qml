@@ -93,7 +93,7 @@ Item {
                     width: collectRow.width + 16
                     height: 24
                     radius: Constants.radiusS
-                    color: collectHover.hovered ? Constants.surfaceHover : "transparent"
+                    color: collectHover.hovered ? Constants.controlHover : "transparent"
 
                     Row {
                         id: collectRow
@@ -127,7 +127,7 @@ Item {
                     width: loudnessRow.width + 16
                     height: 24
                     radius: Constants.radiusS
-                    color: loudnessHover.hovered ? Constants.surfaceHover : "transparent"
+                    color: loudnessHover.hovered ? Constants.controlHover : "transparent"
 
                     Row {
                         id: loudnessRow
@@ -161,7 +161,7 @@ Item {
                     width: clearLabel.implicitWidth + 16
                     height: 24
                     radius: Constants.radiusS
-                    color: clearHover.hovered ? Constants.surfaceHover : "transparent"
+                    color: clearHover.hovered ? Constants.controlHover : "transparent"
 
                     Txt {
                         id: clearLabel
@@ -212,8 +212,8 @@ Item {
 
                 color: current
                        ? Constants.accentSoft
-                       : (rowHover.hovered ? Constants.surfaceHigh
-                                           : Constants.transparentOf(Constants.surfaceHigh))
+                       : (rowHover.hovered ? Constants.controlHigh
+                                           : Constants.transparentOf(Constants.controlHigh))
 
                 Behavior on color {
                     enabled: !Constants.suppressColorAnimation
@@ -278,7 +278,7 @@ Item {
                     Rectangle {
                         anchors.fill: parent
                         radius: Constants.radiusS
-                        color: removeHover.hovered ? Constants.surfaceHover : "transparent"
+                        color: removeHover.hovered ? Constants.controlHover : "transparent"
                     }
 
                     IconGlyph {

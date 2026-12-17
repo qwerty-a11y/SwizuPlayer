@@ -86,7 +86,7 @@ Item {
                     Layout.preferredWidth: 74
                     Layout.preferredHeight: 32
                     radius: Constants.radiusS + 2
-                    color: closeHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                    color: closeHover.hovered ? Constants.controlHover : Constants.controlHigh
                     border.width: 1
                     border.color: Constants.line
                     Txt { anchors.centerIn: parent; text: "关闭"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
@@ -104,7 +104,7 @@ Item {
                     Layout.preferredHeight: 36
                     Layout.preferredWidth: invTab.implicitWidth + 30
                     radius: Constants.radiusS + 2
-                    color: root.tab === 0 ? Constants.accent : Constants.surfaceHigh
+                    color: root.tab === 0 ? Constants.accent : Constants.controlHigh
                     border.width: 1
                     border.color: root.tab === 0 ? Constants.accent : Constants.line
                     Txt {
@@ -123,7 +123,7 @@ Item {
                     Layout.preferredHeight: 36
                     Layout.preferredWidth: validTab.implicitWidth + 30
                     radius: Constants.radiusS + 2
-                    color: root.tab === 1 ? Constants.accent : Constants.surfaceHigh
+                    color: root.tab === 1 ? Constants.accent : Constants.controlHigh
                     border.width: 1
                     border.color: root.tab === 1 ? Constants.accent : Constants.line
                     Txt {
@@ -177,7 +177,7 @@ Item {
                             Layout.preferredHeight: 32
                             Layout.preferredWidth: 142
                             radius: Constants.radiusS + 2
-                            color: pickFileHover.hovered && !root.busy ? Constants.surfaceHover : Constants.surfaceHigh
+                            color: pickFileHover.hovered && !root.busy ? Constants.controlHover : Constants.controlHigh
                             border.width: 1
                             border.color: Constants.line
                             enabled: !root.busy
@@ -190,7 +190,7 @@ Item {
                             Layout.preferredHeight: 32
                             Layout.preferredWidth: 142
                             radius: Constants.radiusS + 2
-                            color: pickFolderHover.hovered && !root.busy ? Constants.surfaceHover : Constants.surfaceHigh
+                            color: pickFolderHover.hovered && !root.busy ? Constants.controlHover : Constants.controlHigh
                             border.width: 1
                             border.color: Constants.line
                             enabled: !root.busy
@@ -203,7 +203,7 @@ Item {
                             Layout.preferredHeight: 32
                             Layout.preferredWidth: 92
                             radius: Constants.radiusS + 2
-                            color: recheck1Hover.hovered && !root.busy ? Constants.surfaceHover : Constants.surfaceHigh
+                            color: recheck1Hover.hovered && !root.busy ? Constants.controlHover : Constants.controlHigh
                             border.width: 1
                             border.color: Constants.line
                             opacity: root.busy ? 0.45 : 1.0
@@ -231,7 +231,7 @@ Item {
                             width: invalidList.width
                             height: 72
                             radius: Constants.radiusM
-                            color: picked ? Constants.accentSoft : Constants.surfaceHigh
+                            color: picked ? Constants.accentSoft : Constants.controlHigh
                             border.width: 1
                             border.color: picked ? Constants.accent : Constants.lineSoft
 
@@ -303,7 +303,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 70
                         radius: Constants.radiusM
-                        color: Constants.surfaceHigh
+                        color: Constants.controlHigh
                         Txt {
                             anchors.centerIn: parent
                             text: Health.checking ? "" : "没有完全缺失的曲目"
@@ -385,7 +385,7 @@ Item {
                             Layout.preferredHeight: 32
                             Layout.preferredWidth: 150
                             radius: Constants.radiusS + 2
-                            color: cleanAllHover.hovered && !root.busy ? Constants.surfaceHover : Constants.surfaceHigh
+                            color: cleanAllHover.hovered && !root.busy ? Constants.controlHover : Constants.controlHigh
                             border.width: 1
                             border.color: Constants.line
                             opacity: root.busy ? 0.45 : 1.0
@@ -397,7 +397,7 @@ Item {
                             Layout.preferredHeight: 32
                             Layout.preferredWidth: 92
                             radius: Constants.radiusS + 2
-                            color: recheck2Hover.hovered && !root.busy ? Constants.surfaceHover : Constants.surfaceHigh
+                            color: recheck2Hover.hovered && !root.busy ? Constants.controlHover : Constants.controlHigh
                             border.width: 1
                             border.color: Constants.line
                             opacity: root.busy ? 0.45 : 1.0
@@ -424,7 +424,7 @@ Item {
                             width: validList.width
                             height: bodyColumn.height + 24
                             radius: Constants.radiusM
-                            color: Constants.surfaceHigh
+                            color: Constants.controlHigh
                             border.width: 1
                             border.color: Constants.lineSoft
 
@@ -502,7 +502,7 @@ Item {
                                     width: 128
                                     height: 28
                                     radius: Constants.radiusS
-                                    color: fixPathHover.hovered ? Constants.surfaceHover : Constants.surface
+                                    color: fixPathHover.hovered ? Constants.controlHover : Constants.control
 
                                     Txt {
                                         anchors.centerIn: parent

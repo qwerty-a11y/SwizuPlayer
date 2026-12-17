@@ -23,7 +23,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: root.checked ? Constants.accent : Constants.surfaceHover
+        color: root.checked ? Constants.accent : Constants.controlHover
         border.width: 1
         border.color: root.checked ? "transparent" : Constants.line
         Behavior on color { ColorAnimation { duration: 140 } }

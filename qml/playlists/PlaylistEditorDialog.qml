@@ -192,7 +192,7 @@ Item {
                             width: pickLabel.width + 20
                             height: 30
                             radius: Constants.radiusS
-                            color: pickHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                            color: pickHover.hovered ? Constants.controlHover : Constants.controlHigh
 
                             Txt {
                                 id: pickLabel
@@ -215,7 +215,7 @@ Item {
                             width: resetLabel.width + 20
                             height: 30
                             radius: Constants.radiusS
-                            color: resetHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                            color: resetHover.hovered ? Constants.controlHover : Constants.controlHigh
                             visible: root.editing
 
                             Txt {
@@ -248,7 +248,7 @@ Item {
                 width: parent.width
                 height: 38
                 radius: Constants.radiusS
-                color: Constants.surfaceHigh
+                color: Constants.controlHigh
                 border.width: 1
                 border.color: nameInput.activeFocus ? Constants.accent : Constants.lineSoft
 
@@ -334,7 +334,7 @@ Item {
                     width: 76
                     height: 34
                     radius: Constants.radiusS
-                    color: cancelHover.hovered ? Constants.surfaceHover : "transparent"
+                    color: cancelHover.hovered ? Constants.controlHover : "transparent"
                     border.width: 1
                     border.color: Constants.line
 

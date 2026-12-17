@@ -76,7 +76,7 @@ Item {
                         width: 148
                         height: 38
                         radius: Constants.radiusM
-                        color: indepHover.hovered ? Constants.surfaceHigh : Constants.transparentOf(Constants.surfaceHigh)
+                        color: indepHover.hovered ? Constants.controlHover : Constants.controlHigh
                         border.width: 1
                         border.color: Constants.line
 
@@ -110,7 +110,7 @@ Item {
                         width: 148
                         height: 38
                         radius: Constants.radiusM
-                        color: importHover.hovered ? Constants.surfaceHigh : Constants.transparentOf(Constants.surfaceHigh)
+                        color: importHover.hovered ? Constants.controlHover : Constants.controlHigh
                         border.width: 1
                         border.color: Constants.line
 
@@ -201,14 +201,12 @@ Item {
                         width: root.cardWidth
                         height: root.cardWidth + 54
                         radius: Constants.radiusL
-                        color: gridHover.hovered ? Constants.surfaceHigh : Constants.surface
+                        color: gridHover.hovered ? Constants.surfaceHover : Constants.surface
 
                         Behavior on color {
                             enabled: !Constants.suppressColorAnimation
                             ColorAnimation { duration: 130 }
                         }
-                        border.width: 1
-                        border.color: gridHover.hovered ? Constants.line : Constants.lineSoft
 
                         MouseArea {
                             anchors.fill: parent

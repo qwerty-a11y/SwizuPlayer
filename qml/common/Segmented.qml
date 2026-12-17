@@ -36,7 +36,7 @@ Item {
         y: root.pad
         x: root.pad + segW * Math.max(0, Math.min(root.options.length - 1, root.currentIndex))
         radius: Constants.radiusS + 2
-        color: Constants.surface
+        color: Constants.control
         Behavior on x { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
     }
 

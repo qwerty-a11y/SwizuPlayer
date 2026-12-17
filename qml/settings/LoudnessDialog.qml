@@ -153,7 +153,7 @@ Item {
                     Layout.preferredWidth: 28
                     Layout.preferredHeight: 28
                     radius: 14
-                    color: closeHover.hovered ? Constants.surfaceHover : "transparent"
+                    color: closeHover.hovered ? Constants.controlHover : "transparent"
 
                     IconGlyph {
                         anchors.centerIn: parent
@@ -196,7 +196,7 @@ Item {
                     Layout.preferredWidth: 20
                     Layout.preferredHeight: 20
                     radius: 10
-                    color: helpHover.hovered ? Constants.surfaceHover : "transparent"
+                    color: helpHover.hovered ? Constants.controlHover : "transparent"
 
                     IconGlyph {
                         anchors.centerIn: parent
@@ -248,7 +248,7 @@ Item {
                     Layout.preferredWidth: 76
                     Layout.preferredHeight: 30
                     radius: Constants.radiusS + 2
-                    color: Constants.surfaceHigh
+                    color: Constants.controlHigh
                     border.width: 1
                     border.color: fixedTargetInput.activeFocus ? Constants.accent : Constants.line
 
@@ -340,7 +340,7 @@ Item {
                         width: 16
                         height: 16
                         radius: 8
-                        color: Constants.surface
+                        color: Constants.control
                         border.width: 2
                         border.color: Constants.accent
                     }
@@ -397,7 +397,7 @@ Item {
                     Layout.preferredWidth: 76
                     Layout.preferredHeight: 30
                     radius: Constants.radiusS + 2
-                    color: recalcHover.hovered && !Loudness.analyzing ? Constants.surfaceHover : Constants.surfaceHigh
+                    color: recalcHover.hovered && !Loudness.analyzing ? Constants.controlHover : Constants.controlHigh
                     border.width: 1
                     border.color: Constants.line
                     opacity: Loudness.analyzing ? 0.55 : 1.0
@@ -508,8 +508,8 @@ Item {
                         radius: Constants.radiusS
                         color: modelData.clipped
                                ? Qt.rgba(Constants.danger.r, Constants.danger.g, Constants.danger.b, 0.12)
-                               : (expanded ? Constants.surfaceHigh
-                                           : (rowHover.hovered ? Constants.surfaceHigh : "transparent"))
+                               : (expanded ? Constants.controlHigh
+                                           : (rowHover.hovered ? Constants.controlHigh : "transparent"))
 
                         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
 
@@ -578,7 +578,7 @@ Item {
                                 Layout.preferredWidth: 24
                                 Layout.preferredHeight: 24
                                 radius: 12
-                                color: auditionHover.hovered ? Constants.surfaceHover : "transparent"
+                                color: auditionHover.hovered ? Constants.controlHover : "transparent"
 
                                 /* 正在试听的就是这一首时，按钮变成中止 */
                                 readonly property bool auditioning:
@@ -700,7 +700,7 @@ Item {
                     Layout.preferredHeight: 32
                     radius: Constants.radiusS + 2
                     opacity: root.adjustedCount > 0 ? 1.0 : 0.45
-                    color: revertHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                    color: revertHover.hovered ? Constants.controlHover : Constants.controlHigh
                     border.width: 1
                     border.color: Constants.line
 
@@ -726,7 +726,7 @@ Item {
                     Layout.preferredWidth: 78
                     Layout.preferredHeight: 32
                     radius: Constants.radiusS + 2
-                    color: cancelHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                    color: cancelHover.hovered ? Constants.controlHover : Constants.controlHigh
                     border.width: 1
                     border.color: Constants.line
 
@@ -759,7 +759,7 @@ Item {
         width: 360
         height: helpColumn.height + 32
         radius: Constants.radiusM
-        color: Constants.surface
+        color: Constants.control
         border.width: 1
         border.color: Constants.line
 
@@ -844,7 +844,7 @@ Item {
             width: Math.min(880, root.width - 80)
             height: 340
             radius: Constants.radiusL
-            color: Constants.surface
+            color: Constants.control
             border.width: 1
             border.color: Constants.line
 
@@ -1039,7 +1039,7 @@ Item {
                             width: 14
                             height: 14
                             radius: 7
-                            color: Constants.surface
+                            color: Constants.control
                             border.width: 2
                             border.color: Constants.accent
                         }
@@ -1072,7 +1072,7 @@ Item {
                         Layout.preferredWidth: 58
                         Layout.preferredHeight: 24
                         radius: Constants.radiusS + 2
-                        color: Constants.surfaceHigh
+                        color: Constants.controlHigh
                         border.width: 1
                         border.color: gainInput.activeFocus ? Constants.accent : Constants.line
 
@@ -1122,7 +1122,7 @@ Item {
                         Layout.preferredWidth: 92
                         Layout.preferredHeight: 30
                         radius: Constants.radiusS + 2
-                        color: resetHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                        color: resetHover.hovered ? Constants.controlHover : Constants.controlHigh
                         border.width: 1
                         border.color: Constants.line
 
@@ -1144,7 +1144,7 @@ Item {
                         Layout.preferredWidth: 78
                         Layout.preferredHeight: 30
                         radius: Constants.radiusS + 2
-                        color: detailAuditionHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                        color: detailAuditionHover.hovered ? Constants.controlHover : Constants.controlHigh
                         border.width: 1
                         border.color: Constants.line
 
@@ -1192,7 +1192,7 @@ Item {
                         Layout.preferredWidth: 78
                         Layout.preferredHeight: 30
                         radius: Constants.radiusS + 2
-                        color: detailCancelHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                        color: detailCancelHover.hovered ? Constants.controlHover : Constants.controlHigh
                         border.width: 1
                         border.color: Constants.line
 

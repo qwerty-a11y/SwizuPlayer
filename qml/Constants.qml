@@ -84,8 +84,9 @@ QtObject {
 
     /* ── 颜色推导工具 ─────────────────────────── */
     function clamp01(v) { return Math.max(0, Math.min(1, v)); }
-    /*! 无底图玻璃表面的 alpha：滑块变低时迅速回到较低的玻璃下限而不是消失，
-        滑块接近 100% 时平滑升向实色，避免在 99%→100% 突然跳成完全实色。 */
+    /*! 无底图玻璃表面的 alpha：滑块变低时回到保底玻璃下限而不是消失；下限需兼顾
+        深色墨/浅色墨在任意背后画面上的对比度。滑块接近 100% 时平滑升向实色，
+        避免在 99%→100% 突然跳成完全实色。 */
     function frostedSurfaceAlpha(minimum) {
         var p = clamp01(customBackgroundOpacity);
         return minimum + (1 - minimum) * p * p * p;
@@ -216,7 +217,7 @@ QtObject {
         if (frostedSurfaceActive)
             return withAlpha(sidebarSolid, dark ? 0.50 : 0.58)
         if (frostedWindowClear)
-            return withAlpha(sidebarSolid, frostedSurfaceAlpha(dark ? 0.22 : 0.30))
+            return withAlpha(sidebarSolid, frostedSurfaceAlpha(dark ? 0.60 : 0.62))
         return hasCustomBackdrop ? withAlpha(sidebarSolid, dark ? 0.78 : 0.82) : sidebarSolid
     }
     /* 底部播放栏是另一块独立的玻璃边栏：比左侧栏更实一些，用来区分上下层次。 */
@@ -224,30 +225,36 @@ QtObject {
         if (frostedSurfaceActive)
             return withAlpha(surfaceSolid, dark ? 0.72 : 0.80)
         if (frostedWindowClear)
-            return withAlpha(surfaceSolid, frostedSurfaceAlpha(dark ? 0.38 : 0.46))
+            return withAlpha(surfaceSolid, frostedSurfaceAlpha(dark ? 0.70 : 0.72))
         return hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.86 : 0.88) : surfaceSolid
     }
     readonly property color surface: {
         if (frostedSurfaceActive)
             return withAlpha(surfaceSolid, dark ? 0.64 : 0.72)
         if (frostedWindowClear)
-            return withAlpha(surfaceSolid, frostedSurfaceAlpha(dark ? 0.34 : 0.42))
+            return withAlpha(surfaceSolid, frostedSurfaceAlpha(dark ? 0.66 : 0.68))
         return hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.82 : 0.84) : surfaceSolid
     }
     readonly property color surfaceHigh: {
         if (frostedSurfaceActive)
             return withAlpha(surfaceHighSolid, dark ? 0.58 : 0.66)
         if (frostedWindowClear)
-            return withAlpha(surfaceHighSolid, frostedSurfaceAlpha(dark ? 0.28 : 0.36))
+            return withAlpha(surfaceHighSolid, frostedSurfaceAlpha(dark ? 0.62 : 0.64))
         return hasCustomBackdrop ? withAlpha(surfaceHighSolid, dark ? 0.78 : 0.80) : surfaceHighSolid
     }
     readonly property color surfaceHover: {
         if (frostedSurfaceActive)
             return withAlpha(surfaceHoverSolid, dark ? 0.74 : 0.80)
         if (frostedWindowClear)
-            return withAlpha(surfaceHoverSolid, frostedSurfaceAlpha(dark ? 0.42 : 0.50))
+            return withAlpha(surfaceHoverSolid, frostedSurfaceAlpha(dark ? 0.74 : 0.76))
         return hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid
     }
+    /* 按钮、分段指示器、滑块旋钮等交互控件永远使用实色令牌，不参与玻璃透明；
+       只有大卡片、遮罩面板与边栏才使用会透出背景的 surface*。 */
+    readonly property bool solidControls: hasCustomBackdrop || frostedWindowClear
+    readonly property color control: solidControls ? surfaceSolid : surface
+    readonly property color controlHigh: solidControls ? surfaceHighSolid : surfaceHigh
+    readonly property color controlHover: solidControls ? surfaceHoverSolid : surfaceHover
     /* 原生窗口模糊状态键：底色、开关、透明度和半径变化时通知原生后端更新。 */
     readonly property string nativeEffectKey: [themeMode, customFrostedEnabled, hasCustomBackdrop,
                                                 customBackgroundOpacity, customBackgroundBlur,

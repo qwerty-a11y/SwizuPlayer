@@ -92,7 +92,6 @@ Item {
     Item {
         id: body
         anchors.fill: parent
-        anchors.topMargin: root.titleBarHeight
 
         SideBar {
             id: sideBar
@@ -125,6 +124,7 @@ Item {
             anchors.left: sideBar.right
             anchors.right: parent.right
             anchors.top: parent.top
+            anchors.topMargin: root.titleBarHeight
             anchors.bottom: parent.bottom
 
             Loader {
@@ -217,7 +217,8 @@ Item {
         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
     }
 
-    /* 透明自绘标题栏盖在内容之上，背景层仍铺满整个窗口，包括这条标题栏。 */
+    /* 透明自绘标题栏直接浮在界面之上：左侧叠在侧栏玻璃上，右侧叠在内容背景上，
+       没有独立底色与分隔线，整窗像一块连续的表面。 */
     WindowTitleBar {
         id: windowTitleBar
         anchors.left: parent.left

@@ -62,7 +62,7 @@ Item {
                 Layout.preferredHeight: 38
                 Layout.alignment: Qt.AlignVCenter
                 radius: Constants.radiusM
-                color: Constants.surface
+                color: Constants.control
                 border.width: 1
                 border.color: searchInput.activeFocus ? Constants.accent : Constants.lineSoft
 
@@ -132,7 +132,7 @@ Item {
                 Layout.preferredHeight: 32
                 Layout.alignment: Qt.AlignVCenter
                 radius: Constants.radiusS + 2
-                color: folderHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                color: folderHover.hovered ? Constants.controlHover : Constants.controlHigh
                 border.width: 1
                 border.color: Constants.line
 
@@ -158,7 +158,7 @@ Item {
                 radius: Constants.radiusS + 2
                 color: table.selectionMode
                        ? (multiHover.hovered ? Constants.accentHover : Constants.accent)
-                       : (multiHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh)
+                       : (multiHover.hovered ? Constants.controlHover : Constants.controlHigh)
                 border.width: table.selectionMode ? 0 : 1
                 border.color: Constants.line
 
@@ -196,7 +196,7 @@ Item {
                 Layout.preferredHeight: 30
                 Layout.alignment: Qt.AlignVCenter
                 radius: Constants.radiusS + 2
-                color: backHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                color: backHover.hovered ? Constants.controlHover : Constants.controlHigh
                 border.width: 1
                 border.color: Constants.line
 
@@ -257,7 +257,7 @@ Item {
                 width: 78
                 height: 30
                 radius: Constants.radiusS + 2
-                color: selAllHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                color: selAllHover.hovered ? Constants.controlHover : Constants.controlHigh
                 border.width: 1
                 border.color: Constants.line
 
@@ -279,7 +279,7 @@ Item {
                 width: 78
                 height: 30
                 radius: Constants.radiusS + 2
-                color: selNoneHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                color: selNoneHover.hovered ? Constants.controlHover : Constants.controlHigh
                 border.width: 1
                 border.color: Constants.line
 
@@ -302,7 +302,7 @@ Item {
                 width: 92
                 height: 30
                 radius: Constants.radiusS + 2
-                color: refreshHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                color: refreshHover.hovered ? Constants.controlHover : Constants.controlHigh
                 border.width: 1
                 border.color: Constants.line
 
@@ -328,7 +328,7 @@ Item {
                 width: 88
                 height: 30
                 radius: Constants.radiusS + 2
-                color: addToHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                color: addToHover.hovered ? Constants.controlHover : Constants.controlHigh
                 border.width: 1
                 border.color: Constants.line
 

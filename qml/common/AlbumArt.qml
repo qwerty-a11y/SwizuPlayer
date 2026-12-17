@@ -24,7 +24,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: root.radius
-        color: Constants.surfaceHigh
+        color: Constants.controlHigh
     }
 
     Image {

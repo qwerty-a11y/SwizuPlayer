@@ -121,7 +121,7 @@ GlassPanel {
                             width: 14
                             height: 14
                             radius: 7
-                            color: Constants.surface
+                            color: Constants.control
 
                             IconGlyph {
                                 anchors.centerIn: parent

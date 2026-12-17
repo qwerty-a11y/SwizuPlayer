@@ -39,9 +39,7 @@ Item {
                 anchors.bottomMargin: 4
                 anchors.rightMargin: 8
                 radius: Constants.radiusM
-                color: cardHover.hovered ? Constants.surfaceHigh : Constants.surface
-                border.width: 1
-                border.color: Constants.lineSoft
+                color: cardHover.hovered ? Constants.surfaceHover : Constants.surface
 
                 Row {
                     anchors.fill: parent

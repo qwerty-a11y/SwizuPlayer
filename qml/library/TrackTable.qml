@@ -217,8 +217,8 @@ Item {
 
                     color: picked ? Constants.accentSoft
                     : (isCurrent ? Constants.accentSoft
-                        : (hovered ? Constants.surfaceHigh
-                            : Constants.transparentOf(Constants.surfaceHigh)))
+                        : (hovered ? Constants.controlHigh
+                            : Constants.transparentOf(Constants.controlHigh)))
 
                     Behavior on color {
                         enabled: !Constants.suppressColorAnimation

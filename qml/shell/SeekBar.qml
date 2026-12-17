@@ -7,7 +7,7 @@ Item {
 
     property real value: 0
     property color activeColor: Constants.accent
-    property color railColor: Constants.surfaceHover
+    property color railColor: Constants.controlHover
     property bool hovered: hoverHandler.hovered
     property bool dragging: mouseArea.pressed
 

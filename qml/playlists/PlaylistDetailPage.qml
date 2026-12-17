@@ -86,7 +86,7 @@ Item {
                 width: 74
                 height: 30
                 radius: Constants.radiusS + 2
-                color: selectHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                color: selectHover.hovered ? Constants.controlHover : Constants.controlHigh
                 border.width: 1
                 border.color: Constants.line
 
@@ -121,7 +121,7 @@ Item {
                 width: 74
                 height: 30
                 radius: Constants.radiusS + 2
-                color: reorderHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                color: reorderHover.hovered ? Constants.controlHover : Constants.controlHigh
                 border.width: 1
                 border.color: root.reorderMode ? Constants.accent : Constants.line
 
@@ -155,7 +155,7 @@ Item {
                 width: 92
                 height: 30
                 radius: Constants.radiusS + 2
-                color: loudHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                color: loudHover.hovered ? Constants.controlHover : Constants.controlHigh
                 border.width: 1
                 border.color: Constants.line
 
@@ -357,7 +357,7 @@ Item {
             Layout.preferredHeight: root.reorderMode ? 44 : 0
             visible: height > 0
             radius: Constants.radiusM
-            color: Constants.surfaceHigh
+            color: Constants.controlHigh
             border.width: 1
             border.color: Constants.line
             clip: true
@@ -390,7 +390,7 @@ Item {
             Layout.preferredHeight: root.selectionMode ? 52 : 0
             visible: height > 0
             radius: Constants.radiusM
-            color: Constants.surfaceHigh
+            color: Constants.controlHigh
             border.width: 1
             border.color: Constants.line
             clip: true
@@ -416,7 +416,7 @@ Item {
                     Layout.preferredWidth: 74
                     Layout.preferredHeight: 30
                     radius: Constants.radiusS + 2
-                    color: allSelHover.hovered ? Constants.surfaceHover : Constants.surface
+                    color: allSelHover.hovered ? Constants.controlHover : Constants.control
                     border.width: 1
                     border.color: Constants.line
 
@@ -438,7 +438,7 @@ Item {
                     Layout.preferredWidth: 88
                     Layout.preferredHeight: 30
                     radius: Constants.radiusS + 2
-                    color: batchAddHover.hovered ? Constants.surfaceHover : Constants.surface
+                    color: batchAddHover.hovered ? Constants.controlHover : Constants.control
                     border.width: 1
                     border.color: Constants.line
                     enabled: trackTable.selectedCount > 0
@@ -464,7 +464,7 @@ Item {
                     radius: Constants.radiusS + 2
                     color: trackTable.selectedCount > 0
                            ? (batchDelHover.hovered ? Constants.dangerHover : Constants.danger)
-                           : Constants.surfaceHigh
+                           : Constants.controlHigh
                     border.width: 1
                     border.color: trackTable.selectedCount > 0 ? "transparent" : Constants.line
 

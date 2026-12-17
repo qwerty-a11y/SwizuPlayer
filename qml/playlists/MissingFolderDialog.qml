@@ -69,7 +69,7 @@ Item {
                 width: parent.width
                 height: 44
                 radius: Constants.radiusS
-                color: Constants.surfaceHigh
+                color: Constants.controlHigh
                 border.width: 1
                 border.color: Constants.lineSoft
 
@@ -147,7 +147,7 @@ Item {
                     width: 88
                     height: 36
                     radius: Constants.radiusS + 2
-                    color: laterHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                    color: laterHover.hovered ? Constants.controlHover : Constants.controlHigh
                     border.width: 1
                     border.color: Constants.line
 

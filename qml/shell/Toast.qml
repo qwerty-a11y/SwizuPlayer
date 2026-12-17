@@ -21,7 +21,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Constants.radiusM
-        color: Constants.surfaceHigh
+        color: Constants.controlHigh
         border.width: 1
         border.color: Constants.line
     }

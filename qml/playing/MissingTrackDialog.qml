@@ -114,7 +114,7 @@ Item {
                     width: 88
                     height: 36
                     radius: Constants.radiusS + 2
-                    color: skipHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                    color: skipHover.hovered ? Constants.controlHover : Constants.controlHigh
                     border.width: 1
                     border.color: Constants.line
 
@@ -138,7 +138,7 @@ Item {
                     width: 88
                     height: 36
                     radius: Constants.radiusS + 2
-                    color: pauseHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                    color: pauseHover.hovered ? Constants.controlHover : Constants.controlHigh
                     border.width: 1
                     border.color: Constants.line
 

@@ -88,7 +88,7 @@ Item {
                     width: list.width
                     height: visible ? 52 : 0
                     radius: Constants.radiusS
-                    color: rowHover.hovered ? Constants.surfaceHover : "transparent"
+                    color: rowHover.hovered ? Constants.controlHover : "transparent"
 
                     Row {
                         anchors.fill: parent
@@ -140,7 +140,7 @@ Item {
                 width: parent.width
                 height: 44
                 radius: Constants.radiusS
-                color: newHover.hovered ? Constants.surfaceHover : "transparent"
+                color: newHover.hovered ? Constants.controlHover : "transparent"
 
                 Row {
                     anchors.fill: parent
@@ -153,7 +153,7 @@ Item {
                         height: 40
                         radius: Constants.radiusS
                         anchors.verticalCenter: parent.verticalCenter
-                        color: newHover.hovered ? Constants.accentSoft : Constants.surfaceHigh
+                        color: newHover.hovered ? Constants.accentSoft : Constants.controlHigh
 
                         IconGlyph {
                             anchors.centerIn: parent
