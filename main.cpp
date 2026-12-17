@@ -1,5 +1,6 @@
 #include <QGuiApplication>
 #include <QQuickWindow>
+#include <QSGRendererInterface>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QDebug>
@@ -18,6 +19,10 @@ int main(int argc, char *argv[])
 
     /* 无底图透明玻璃需要带 alpha 的交换链；由 Qt 自己合成半透明背景。 */
     QQuickWindow::setDefaultAlphaBuffer(true);
+    /* Windows 的 DWM 背后模糊只对真正带 alpha 的 OpenGL/GDI 合成表面生效；
+       默认 D3D11 RHI 交换链在 Win10 上按不透明模式呈现，QML 中的 alpha 只会被
+       合成为纯色。固定使用 OpenGL RHI，窗口本身仍是 Qt 渲染，不涉及抓屏。 */
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SwizuPlayer"));
     app.setOrganizationName(QStringLiteral("Swizu"));

@@ -15,8 +15,10 @@ Window {
     minimumHeight: Math.min(Constants.minimumHeight, fitHeight)
     visible: true
     title: "Swizu Player"
-    /* 无底图透明玻璃：由 Qt 合成带 alpha 的根背景；不改变窗口内任何内容的透明度。 */
-    color: Constants.frostedWindowClear ? "transparent" : Constants.bgBase
+    /* 必须从第一帧起就是透明 clear color，Qt 的 D3D 交换链才会按 alpha 模式创建；
+       若启动时用不透明颜色、之后再切 transparent，RHI 已创建的表面仍是不透明的。
+       普通界面的不透明背景由 MainPlayer 内最底层 Rectangle 负责铺满。 */
+    color: "transparent"
     /* 桌面歌词是独立顶层窗口，关主窗口时要连同它一起结束进程，不能留下无主悬浮窗 */
     onClosing: Qt.quit()
 

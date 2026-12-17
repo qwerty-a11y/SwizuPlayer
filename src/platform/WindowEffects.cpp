@@ -76,7 +76,10 @@ void WindowEffects::applyAcrylic(QObject *windowObject, bool enabled,
         policy.gradientColor = 0u;   /* 透明：不覆盖 QML 的自定义背景色 */
     }
     CompositionData data{19u, &policy, sizeof(policy)};
-    if (!setter(hwnd, &data))
+    const BOOL ok = setter(hwnd, &data);
+    if (!ok)
         qWarning() << "[glass] SetWindowCompositionAttribute BlurBehind failed";
+    else if (qEnvironmentVariableIsSet("SWIZU_GLASS_LOG"))
+        qInfo() << "[glass] Win10 BlurBehind enabled hwnd=" << hwnd;
 #endif
 }
