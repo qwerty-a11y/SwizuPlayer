@@ -3,19 +3,14 @@ import QtQuick.Effects
 import SwizuPlayer
 
 /*! 单个玻璃面板身后的模糊底图。
-    从主窗口的原图纹理中截取面板所在的实际区域，按毛玻璃模糊半径处理，再铺上
-    面板自己的半透明底色。依赖全局背景原图而不是屏幕截图，因此滑块变化时能
-    实时重算，且窗口本身始终保持不透明。 */
+    模糊只在 MainPlayer 的全窗纹理上计算一次；这里仅按面板在窗口中的位置，从同一份
+    模糊结果中裁出对应区域，再做圆角遮罩和面板着色。各卡片共享同一坐标空间，
+    边界两侧的底图连续衔接，不会再各自独立模糊产生接缝或错位。 */
 Item {
     id: root
 
     property real radius: 0
     property color tint: Constants.surface
-    /* 常规范围直接按 blurMax 提质量；超过 48 px 后锁定 blurMax 和采样数，
-       改用 blurMultiplier 拉大半径，以少量清晰度换明显更低的 GPU 开销。 */
-    readonly property real blurRatio: Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax
-    readonly property real qualityBlur: Math.min(1.0, blurRatio)
-    readonly property real coarseMultiplier: Math.max(0.0, blurRatio - 1.0)
 
     Rectangle {
         anchors.fill: parent
@@ -24,15 +19,15 @@ Item {
     }
 
     ShaderEffectSource {
-        id: artRegion
+        id: blurredRegion
         anchors.fill: parent
         visible: false
-        sourceItem: Constants.backdropSourceItem
+        sourceItem: Constants.backdropBlurItem
         sourceRect: {
-            const art = Constants.backdropSourceItem;
-            if (!art || root.width <= 0 || root.height <= 0)
+            const blurred = Constants.backdropBlurItem;
+            if (!blurred || root.width <= 0 || root.height <= 0)
                 return Qt.rect(0, 0, 1, 1);
-            const p = root.mapToItem(art, 0, 0);
+            const p = root.mapToItem(blurred, 0, 0);
             return Qt.rect(Math.round(p.x), Math.round(p.y),
                            Math.max(1, Math.round(root.width)),
                            Math.max(1, Math.round(root.height)));
@@ -50,15 +45,11 @@ Item {
         layer.enabled: true
     }
 
+    /* 只做圆角遮罩，不再对每个面板重复执行卷积。 */
     MultiEffect {
         anchors.fill: parent
-        source: artRegion
-        opacity: Constants.customBackgroundOpacity
+        source: blurredRegion
         autoPaddingEnabled: false
-        blurEnabled: Constants.customBackgroundBlur > 0.001
-        blur: root.qualityBlur
-        blurMax: Constants.customBackgroundBlurQualityMax
-        blurMultiplier: root.coarseMultiplier
         maskEnabled: true
         maskSource: maskShape
     }

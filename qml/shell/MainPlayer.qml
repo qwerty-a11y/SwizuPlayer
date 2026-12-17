@@ -56,9 +56,25 @@ Item {
                                          || String(savedFrosted).toLowerCase() === "true"
                                          || String(savedFrosted) === "1";
         Constants.backdropSourceItem = backdropSource;
+        Constants.backdropBlurItem = sharedBackdropBlur;
         Constants.themeMode = Ui.value("themeMode", 0);
     }
 
+
+    /* 全窗只计算一次的模糊底图；它先绘制并被下面的不透明底色层盖住，卡片只按位置
+       从这一张共享结果中裁取，因此各面板的底图处于同一坐标空间、彼此连续。 */
+    MultiEffect {
+        id: sharedBackdropBlur
+        anchors.fill: parent
+        source: backdropSource
+        visible: Constants.frostedSurfaceActive && Constants.customBackgroundOpacity > 0.001
+        opacity: Constants.customBackgroundOpacity
+        autoPaddingEnabled: false
+        blurEnabled: Constants.customBackgroundBlur > 0.001
+        blur: Math.min(1.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax)
+        blurMax: Constants.customBackgroundBlurQualityMax
+        blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
+    }
 
     Rectangle {
         anchors.fill: parent

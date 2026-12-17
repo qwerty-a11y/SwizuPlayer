@@ -55,6 +55,8 @@ QtObject {
     property real customBackgroundOpacity: 1.0
     /*! 主窗口的原始背景图项引用，供各 GlassBackdrop 截取身后面板的底图区域。 */
     property var backdropSourceItem: null
+    /*! 全窗仅计算一次的毛玻璃结果；所有卡片/边栏都从这同一张纹理按自身位置取样。 */
+    property var backdropBlurItem: null
 
     /*! 主题切换期间临时关掉颜色过渡。
         否则正在高亮的元素会从旧主题色渐变到新主题色，
