@@ -56,7 +56,7 @@ Item {
                                          || String(savedFrosted).toLowerCase() === "true"
                                          || String(savedFrosted) === "1";
         Constants.backdropSourceItem = backdropSource;
-        Constants.backdropBlurItem = sharedBackdropBlur;
+        Constants.backdropBlurItem = sharedBlurSnapshot;
         Constants.themeMode = Ui.value("themeMode", 0);
     }
 
@@ -74,6 +74,17 @@ Item {
         blur: Math.min(1.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax)
         blurMax: Constants.customBackgroundBlurQualityMax
         blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
+    }
+
+    /* 把全窗模糊结果固化成一张共享纹理：所有玻璃面板都是它的采样消费者，
+       而不是各自再创建一个捕捉器。 */
+    ShaderEffectSource {
+        id: sharedBlurSnapshot
+        anchors.fill: parent
+        sourceItem: sharedBackdropBlur
+        sourceRect: Qt.rect(0, 0, width, height)
+        live: true
+        recursive: false
     }
 
     Rectangle {
