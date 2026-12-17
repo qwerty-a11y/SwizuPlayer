@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import SwizuPlayer
 
@@ -498,7 +497,6 @@ Item {
                     spacing: 2
                     model: root.rows
                     boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: AppScrollBar {}
 
                     delegate: Rectangle {
                         id: rowItem

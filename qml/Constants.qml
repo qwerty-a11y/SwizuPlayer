@@ -201,8 +201,8 @@ QtObject {
     readonly property bool hasCustomBackdrop: themeMode === 3 && customBackgroundImage.length > 0
     /* 有底图 + 毛玻璃：窗口保持不透明，各表面降低一点底色浓度给玻璃透出空间。 */
     readonly property bool frostedSurfaceActive: themeMode === 3 && customFrostedEnabled && hasCustomBackdrop
-    /* 无底图 + 透明玻璃：仅根背景底色与表面底色带 alpha，由 Qt 透明窗口直接透出
-       后面的界面；没有任何逐帧采集或原生模糊，文字/图片内容保持完全不透明。
+    /* 无底图 + DWM 毛玻璃：只有最底层背景底色跟随不透明度且可到 0%；侧栏、卡片、
+       播放栏固定保留最低透明度，不随背景滑到 0 而消失；文字/图片始终不透明。
        不透明度到 100% 时退回普通不透明窗口，所以这里只覆盖小于 100% 的区间。 */
     readonly property bool frostedWindowClear: themeMode === 3 && customFrostedEnabled
                                                && !hasCustomBackdrop && customBackgroundOpacity < 0.999
@@ -210,7 +210,7 @@ QtObject {
         if (frostedSurfaceActive)
             return withAlpha(sidebarSolid, dark ? 0.50 : 0.58)
         if (frostedWindowClear)
-            return withAlpha(sidebarSolid, (dark ? 0.52 : 0.58) * customBackgroundOpacity)
+            return withAlpha(sidebarSolid, dark ? 0.52 : 0.58)
         return hasCustomBackdrop ? withAlpha(sidebarSolid, dark ? 0.78 : 0.82) : sidebarSolid
     }
     /* 底部播放栏是另一块独立的玻璃边栏：比左侧栏更实一些，用来区分上下层次。 */
@@ -218,28 +218,28 @@ QtObject {
         if (frostedSurfaceActive)
             return withAlpha(surfaceSolid, dark ? 0.72 : 0.80)
         if (frostedWindowClear)
-            return withAlpha(surfaceSolid, (dark ? 0.72 : 0.80) * customBackgroundOpacity)
+            return withAlpha(surfaceSolid, dark ? 0.72 : 0.80)
         return hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.86 : 0.88) : surfaceSolid
     }
     readonly property color surface: {
         if (frostedSurfaceActive)
             return withAlpha(surfaceSolid, dark ? 0.64 : 0.72)
         if (frostedWindowClear)
-            return withAlpha(surfaceSolid, (dark ? 0.72 : 0.78) * customBackgroundOpacity)
+            return withAlpha(surfaceSolid, dark ? 0.72 : 0.78)
         return hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.82 : 0.84) : surfaceSolid
     }
     readonly property color surfaceHigh: {
         if (frostedSurfaceActive)
             return withAlpha(surfaceHighSolid, dark ? 0.58 : 0.66)
         if (frostedWindowClear)
-            return withAlpha(surfaceHighSolid, (dark ? 0.62 : 0.70) * customBackgroundOpacity)
+            return withAlpha(surfaceHighSolid, dark ? 0.62 : 0.70)
         return hasCustomBackdrop ? withAlpha(surfaceHighSolid, dark ? 0.78 : 0.80) : surfaceHighSolid
     }
     readonly property color surfaceHover: {
         if (frostedSurfaceActive)
             return withAlpha(surfaceHoverSolid, dark ? 0.74 : 0.80)
         if (frostedWindowClear)
-            return withAlpha(surfaceHoverSolid, (dark ? 0.78 : 0.84) * customBackgroundOpacity)
+            return withAlpha(surfaceHoverSolid, dark ? 0.78 : 0.84)
         return hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid
     }
     /* 原生窗口模糊状态键：底色、开关、透明度和半径变化时通知原生后端更新。 */

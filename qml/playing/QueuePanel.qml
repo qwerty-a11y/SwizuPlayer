@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import SwizuPlayer
 
 /*! 当前播放队列浮层。点击面板外部关闭。 */
@@ -199,7 +198,6 @@ Item {
             clip: true
             spacing: 2
             model: Playback.queue
-            ScrollBar.vertical: AppScrollBar {}
 
             delegate: Rectangle {
                 id: rowItem
