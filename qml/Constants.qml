@@ -53,6 +53,8 @@ QtObject {
     property real customBackgroundBlur: 0
     /*! 底图强度（有底图）或窗口整体不透明度（无底图的毛玻璃），0～1。 */
     property real customBackgroundOpacity: 1.0
+    /*! 原始背景图项引用；各 GlassBackdrop 只按自身位置截取局部区域做模糊。 */
+    property var backdropSourceItem: null
 
     /*! 主题切换期间临时关掉颜色过渡。
         否则正在高亮的元素会从旧主题色渐变到新主题色，

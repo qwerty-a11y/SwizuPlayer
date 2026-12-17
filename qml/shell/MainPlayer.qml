@@ -55,6 +55,7 @@ Item {
         Constants.customFrostedEnabled = savedFrosted === true || savedFrosted === 1
                                          || String(savedFrosted).toLowerCase() === "true"
                                          || String(savedFrosted) === "1";
+        Constants.backdropSourceItem = backdropSource;
         Constants.themeMode = Ui.value("themeMode", 0);
     }
 
@@ -67,9 +68,8 @@ Item {
                : Constants.bgBase
     }
 
-    /* 自定义主题的背景图：原比例裁切铺满。未开启毛玻璃时只由不透明度控制与底色的
-       混合；开启毛玻璃时整张底图只做一次 MultiEffect 模糊，所有半透明卡片和边栏
-       都直接透出这张唯一的底图，不再复制或单独渲染背景。 */
+    /* 自定义主题的背景图：始终作为清晰原图铺满。毛玻璃开启时，模糊只发生在各
+       GlassPanel 自己的范围内，窗口其余区域绝不模糊。 */
     Image {
         id: backdropSource
         anchors.fill: parent
@@ -87,11 +87,6 @@ Item {
         source: backdropSource
         visible: Constants.hasCustomBackdrop && Constants.customBackgroundOpacity > 0.001
         opacity: Constants.customBackgroundOpacity
-        autoPaddingEnabled: false
-        blurEnabled: Constants.frostedSurfaceActive && Constants.customBackgroundBlur > 0.001
-        blur: Math.min(1.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax)
-        blurMax: Constants.customBackgroundBlurQualityMax
-        blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
     }
 
     Item {
