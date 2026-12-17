@@ -55,7 +55,6 @@ Item {
         Constants.customFrostedEnabled = savedFrosted === true || savedFrosted === 1
                                          || String(savedFrosted).toLowerCase() === "true"
                                          || String(savedFrosted) === "1";
-        Constants.backdropSourceItem = backdropSource;
         Constants.themeMode = Ui.value("themeMode", 0);
     }
 

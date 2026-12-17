@@ -1,24 +1,23 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Window
 import SwizuPlayer
 
 /*! 毛玻璃卡片/边栏身后的局部模糊底图。
-    每个面板拥有独立的背景 Image 对象，再从中只截取本面板覆盖的窗口区域；
-    不共享可捕捉的图元，避免多个 ShaderEffectSource 争用同一底层纹理而串用内容。
-    只有组件自身区域被模糊，窗口其它部分始终使用清晰原图。 */
+    所有坐标和源图都在实例内部：每个面板拥有自己的背景 Image，通过自身在窗口中的
+    实时位置截取对应的窗口区域。不引用任何全局图元对象，多个面板之间不共享捕捉源。 */
 Item {
     id: root
 
     property real radius: 0
     property color tint: Constants.surface
 
-    readonly property var host: Constants.backdropSourceItem
-    readonly property point hostOrigin: {
-        if (!host)
-            return Qt.point(0, 0);
-        const p = root.mapToItem(host, 0, 0);
+    readonly property point windowPos: {
+        const p = root.mapToItem(null, 0, 0);
         return Qt.point(Math.round(p.x), Math.round(p.y));
     }
+    readonly property real windowWidth: Window.window ? Window.window.width : root.width
+    readonly property real windowHeight: Window.window ? Window.window.height : root.height
 
     Rectangle {
         anchors.fill: parent
@@ -26,17 +25,17 @@ Item {
         color: Constants.bgBase
     }
 
-    /* 独立对象：与窗口背景同尺寸、同排版，平移后与主窗口背景完全重合。 */
+    /* 每个实例独有的 Image：与窗口同尺寸、同排版，偏移后与最终窗口坐标对齐。 */
     Image {
         id: localArt
-        x: -root.hostOrigin.x
-        y: -root.hostOrigin.y
-        width: root.host ? root.host.width : 1
-        height: root.host ? root.host.height : 1
+        x: -root.windowPos.x
+        y: -root.windowPos.y
+        width: root.windowWidth
+        height: root.windowHeight
         source: Constants.customBackgroundImage
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        cache: true
+        cache: false
         smooth: true
         visible: false
         layer.enabled: true
@@ -47,7 +46,7 @@ Item {
         anchors.fill: parent
         visible: false
         sourceItem: localArt
-        sourceRect: Qt.rect(root.hostOrigin.x, root.hostOrigin.y,
+        sourceRect: Qt.rect(root.windowPos.x, root.windowPos.y,
                             Math.max(1, Math.round(root.width)),
                             Math.max(1, Math.round(root.height)))
         live: true
