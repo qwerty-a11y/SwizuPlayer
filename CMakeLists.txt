@@ -85,6 +85,8 @@ qt_add_executable(appSwizuPlayer
     src/services/LoudnessService.cpp
     src/services/LyricsService.h
     src/services/LyricsService.cpp
+    src/services/DesktopLyricsService.h
+    src/services/DesktopLyricsService.cpp
     src/services/PluginService.h
     src/services/PluginService.cpp
     src/library/LibraryDatabase.cpp
@@ -254,6 +256,7 @@ qt_add_qml_module(appSwizuPlayer
         qml/playing/NowPlayingPage.qml
         qml/playing/QueuePanel.qml
         qml/playing/MissingTrackDialog.qml
+        qml/playing/DesktopLyricsWindow.qml
 
         # 设置：设置页、音量均衡、设置项控件
         qml/settings/SettingsPage.qml

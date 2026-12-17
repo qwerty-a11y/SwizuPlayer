@@ -66,6 +66,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("Playback"), controller.playback());
     engine.rootContext()->setContextProperty(QStringLiteral("Loudness"), controller.loudness());
     engine.rootContext()->setContextProperty(QStringLiteral("Lyrics"), controller.lyrics());
+    engine.rootContext()->setContextProperty(QStringLiteral("DesktopLyrics"), controller.desktopLyrics());
     engine.rootContext()->setContextProperty(QStringLiteral("Plugins"), controller.plugins());
     engine.rootContext()->setContextProperty(QStringLiteral("Settings"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("Ui"), controller.settings());

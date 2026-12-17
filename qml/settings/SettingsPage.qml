@@ -495,6 +495,167 @@ Item {
                             onActivated: function(i) { root.density = i; Ui.setValue("density", i); }
                         }
                     }
+
+                    Rectangle { width: parent.width; height: 1; color: Constants.lineSoft }
+
+                    /* ── 桌面歌词 ── */
+                    SettingRow {
+                        width: parent.width
+                        title: "桌面歌词"
+                        subtitle: "独立置顶悬浮窗，主窗口最小化后仍然显示；播放条右侧歌词图标也可开关"
+
+                        ToggleSwitch {
+                            checked: DesktopLyrics.enabled
+                            onToggled: function(v) { DesktopLyrics.enabled = v; }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: DesktopLyrics.enabled
+                        width: parent.width
+                        title: "锁定歌词窗口"
+                        subtitle: DesktopLyrics.locked
+                                  ? "已锁定：鼠标穿透歌词，只能在这里或播放条歌词图标右键菜单解锁"
+                                  : "锁定后鼠标穿透歌词，不能拖动或点击；解锁后可拖动浮窗、使用悬停工具条"
+
+                        ToggleSwitch {
+                            checked: DesktopLyrics.locked
+                            onToggled: function(v) { DesktopLyrics.locked = v; }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: DesktopLyrics.enabled
+                        width: parent.width
+                        title: "字号"
+                        subtitle: "也可以把鼠标移到歌词上按 Ctrl + 滚轮调节"
+
+                        Row {
+                            spacing: 8
+
+                            Rectangle {
+                                width: 30; height: 30; radius: Constants.radiusS + 2
+                                color: dlFontDecHover.hovered && DesktopLyrics.fontSize > 24 ? Constants.surfaceHover : Constants.surfaceHigh
+                                border.width: 1; border.color: Constants.line
+                                opacity: DesktopLyrics.fontSize > 24 ? 1 : 0.4
+
+                                IconGlyph { anchors.centerIn: parent; name: "remove"; size: 15; color: Constants.ink }
+                                HoverHandler { id: dlFontDecHover; enabled: DesktopLyrics.fontSize > 24; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: DesktopLyrics.fontSize > 24
+                                    onClicked: DesktopLyrics.setFontSize(DesktopLyrics.fontSize - 2)
+                                }
+                            }
+                            Txt {
+                                width: 56; height: 30
+                                horizontalAlignment: Text.AlignHCenter
+                                text: DesktopLyrics.fontSize + " px"
+                                font.pixelSize: Constants.fsSmall
+                            }
+                            Rectangle {
+                                width: 30; height: 30; radius: Constants.radiusS + 2
+                                color: dlFontIncHover.hovered && DesktopLyrics.fontSize < 96 ? Constants.surfaceHover : Constants.surfaceHigh
+                                border.width: 1; border.color: Constants.line
+                                opacity: DesktopLyrics.fontSize < 96 ? 1 : 0.4
+
+                                IconGlyph { anchors.centerIn: parent; name: "add"; size: 15; color: Constants.ink }
+                                HoverHandler { id: dlFontIncHover; enabled: DesktopLyrics.fontSize < 96; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: DesktopLyrics.fontSize < 96
+                                    onClicked: DesktopLyrics.setFontSize(DesktopLyrics.fontSize + 2)
+                                }
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: DesktopLyrics.enabled
+                        width: parent.width
+                        title: "歌词颜色"
+                        subtitle: "当前句的高亮色；下一句用同一种颜色淡化显示"
+
+                        Row {
+                            spacing: 9
+
+                            Repeater {
+                                model: ["#FFFFFF", "#38BDF8", "#FDE047", "#F9A8D4", "#86EFAC", "#FB923C"]
+
+                                delegate: Item {
+                                    width: 24; height: 28
+                                    readonly property color swatchColor: modelData
+                                    readonly property bool selected: root.isCurrentLyricColor(swatchColor)
+
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 22; height: 22; radius: 11
+                                        color: swatchColor
+                                        border.width: selected ? 2 : 1
+                                        border.color: selected ? Constants.accent : Constants.line
+                                        scale: swatchHover.hovered ? 1.12 : 1.0
+                                        Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+                                    }
+                                    HoverHandler { id: swatchHover; cursorShape: Qt.PointingHandCursor }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: DesktopLyrics.color = swatchColor
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 68; height: 28; radius: Constants.radiusS + 2
+                                color: dlColorHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                                border.width: 1; border.color: Constants.line
+                                Txt { anchors.centerIn: parent; text: "自定义…"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
+                                HoverHandler { id: dlColorHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        lyricsColorDialog.selectedColor = DesktopLyrics.color;
+                                        lyricsColorDialog.open();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: DesktopLyrics.enabled
+                        width: parent.width
+                        title: "不透明度"
+
+                        Row {
+                            spacing: 10
+
+                            SeekBar {
+                                width: 150; height: 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                value: (DesktopLyrics.opacity - 0.2) / 0.8
+                                onScrubbed: function(ratio) { DesktopLyrics.opacity = 0.2 + ratio * 0.8 }
+                            }
+                            Txt {
+                                width: 42; height: 20
+                                horizontalAlignment: Text.AlignRight
+                                text: Math.round(DesktopLyrics.opacity * 100) + "%"
+                                font.pixelSize: Constants.fsSmall
+                                color: Constants.inkMuted
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: DesktopLyrics.enabled
+                        width: parent.width
+                        title: "显示下一句"
+                        subtitle: "在当前句下方淡色预览下一句；关闭后只显示当前句"
+
+                        ToggleSwitch {
+                            checked: DesktopLyrics.showNextLine
+                            onToggled: function(v) { DesktopLyrics.showNextLine = v; }
+                        }
+                    }
                 }
             }
 
@@ -944,5 +1105,16 @@ Item {
         title: "选择文件"
         fileMode: FileDialog.OpenFile
         onAccepted: Plugins.setSettingFromUrl(pluginId, settingKey, selectedFile)
+    }
+
+    ColorDialog {
+        id: lyricsColorDialog
+        title: "选择桌面歌词颜色"
+        onAccepted: DesktopLyrics.color = selectedColor
+    }
+
+    function isCurrentLyricColor(c) {
+        const cur = DesktopLyrics.color;
+        return Math.abs(cur.r - c.r) < 0.002 && Math.abs(cur.g - c.g) < 0.002 && Math.abs(cur.b - c.b) < 0.002;
     }
 }

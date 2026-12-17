@@ -16,6 +16,8 @@ Window {
     visible: true
     title: "Swizu Player"
     color: Constants.bgBase
+    /* 桌面歌词是独立顶层窗口，关主窗口时要连同它一起结束进程，不能留下无主悬浮窗 */
+    onClosing: Qt.quit()
 
     MainPlayer {
         anchors.fill: parent

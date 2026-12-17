@@ -9,6 +9,10 @@ Rectangle {
     signal queueRequested()
     /*! 点击封面：请求打开正在播放页面 */
     signal coverRequested()
+    /*! 右键歌单/歌词等按钮时请求打开全局上下文菜单 */
+    signal menuRequested(var items, real sceneX, real sceneY)
+    /*! 从桌面歌词右键菜单进入设置页的外观分区 */
+    signal lyricsSettingsRequested()
 
     readonly property bool hasTrack: Player.sourceFile.length > 0
 
@@ -213,7 +217,7 @@ Rectangle {
 
         /* 右：音量与格式 */
         Item {
-            Layout.preferredWidth: 268
+            Layout.preferredWidth: 300
             Layout.fillHeight: true
 
             RowLayout {
@@ -280,6 +284,35 @@ Rectangle {
                     }
                 }
 
+                /* 桌面歌词：左键开关，右键弹出锁定 / 字号 / 关闭（锁定后可从这里解锁） */
+                Item {
+                    Layout.preferredWidth: 26
+                    Layout.preferredHeight: 26
+
+                    IconGlyph {
+                        anchors.centerIn: parent
+                        name: "subtitles"
+                        size: 19
+                        color: DesktopLyrics.enabled
+                               ? Constants.accent
+                               : (lyricsHover.hovered ? Constants.ink : Constants.inkMuted)
+                    }
+
+                    HoverHandler { id: lyricsHover; cursorShape: Qt.PointingHandCursor }
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: function(mouse) {
+                            if (mouse.button === Qt.RightButton) {
+                                var p = mapToItem(null, mouse.x, mouse.y);
+                                root.menuRequested(root.desktopLyricsMenu(), p.x, p.y);
+                            } else {
+                                DesktopLyrics.enabled = !DesktopLyrics.enabled;
+                            }
+                        }
+                    }
+                }
+
                 Txt {
                     text: Player.outputSampleRate > 0
                           ? (Player.outputSampleRate / 1000).toFixed(1) + "k/" + Player.outputBitDepth + "bit"
@@ -297,5 +330,24 @@ Rectangle {
         var m = Math.floor(total / 60);
         var s = total % 60;
         return m + ":" + (s < 10 ? "0" : "") + s;
+    }
+
+    function desktopLyricsMenu() {
+        var items = [];
+        if (!DesktopLyrics.enabled) {
+            items.push({ label: "开启桌面歌词", action: function() { DesktopLyrics.enabled = true; } });
+            return items;
+        }
+        items.push({ label: DesktopLyrics.locked ? "解锁桌面歌词" : "锁定桌面歌词（鼠标穿透）",
+                     action: function() { DesktopLyrics.locked = !DesktopLyrics.locked; } });
+        items.push({ label: "减小字号",
+                     enabled: DesktopLyrics.fontSize > 24,
+                     action: function() { DesktopLyrics.setFontSize(DesktopLyrics.fontSize - 2); } });
+        items.push({ label: "增大字号",
+                     enabled: DesktopLyrics.fontSize < 96,
+                     action: function() { DesktopLyrics.setFontSize(DesktopLyrics.fontSize + 2); } });
+        items.push({ label: "桌面歌词设置…", action: function() { root.lyricsSettingsRequested(); } });
+        items.push({ label: "关闭桌面歌词", danger: true, action: function() { DesktopLyrics.enabled = false; } });
+        return items;
     }
 }

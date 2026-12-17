@@ -7,6 +7,7 @@
 #include "services/LibraryService.h"
 #include "services/LoudnessService.h"
 #include "services/LyricsService.h"
+#include "services/DesktopLyricsService.h"
 #include "services/PlaybackService.h"
 #include "services/PlaylistService.h"
 #include "services/PluginService.h"
@@ -27,6 +28,7 @@ class AppController : public QObject
     Q_PROPERTY(PlaybackService *playback READ playback CONSTANT)
     Q_PROPERTY(LoudnessService *loudness READ loudness CONSTANT)
     Q_PROPERTY(LyricsService *lyrics READ lyrics CONSTANT)
+    Q_PROPERTY(DesktopLyricsService *desktopLyrics READ desktopLyrics CONSTANT)
     Q_PROPERTY(PluginService *plugins READ plugins CONSTANT)
     Q_PROPERTY(UiSettings *settings READ settings CONSTANT)
     Q_PROPERTY(AudioPlayer *player READ player CONSTANT)
@@ -41,6 +43,7 @@ public:
     PlaybackService *playback() { return &m_playback; }
     LoudnessService *loudness() { return &m_loudness; }
     LyricsService *lyrics() { return &m_lyrics; }
+    DesktopLyricsService *desktopLyrics() { return &m_desktopLyrics; }
     PluginService *plugins() { return &m_plugins; }
     UiSettings *settings() { return &m_settings; }
     AudioPlayer *player() const { return m_player; }
@@ -69,6 +72,7 @@ private:
     PlaybackService m_playback;
     LoudnessService m_loudness;
     LyricsService m_lyrics;
+    DesktopLyricsService m_desktopLyrics;
     PluginService m_plugins;
     LibraryHealthService m_health;
 

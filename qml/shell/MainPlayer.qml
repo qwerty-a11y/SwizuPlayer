@@ -14,6 +14,8 @@ Item {
     property int openPlaylistId: -1
 
     readonly property bool detailOpen: openPlaylistId >= 0
+    /*! 跨页跳转到设置页某个分区时暂存页码，等 Loader 加载完成后应用 */
+    property int pendingSettingsTab: -1
 
     function isPage(p) {
         return root.currentPage === p && !root.detailOpen;
@@ -36,6 +38,20 @@ Item {
         nowPlaying.opened = true;
         if (nowPlaying.item)
             nowPlaying.item.opened = true;
+    }
+
+    /*! 打开设置页并定位到指定分区（桌面歌词右键菜单的「桌面歌词设置…」用）。
+        设置页是 Loader 按需加载的：已加载就直接切页，未加载则记下目标等 onLoaded 应用。 */
+    function openSettingsTab(tab) {
+        root.currentPage = 2;
+        root.openPlaylistId = -1;
+        Loudness.activate(0);
+        if (settingsLoader.item) {
+            settingsLoader.item.currentTab = tab;
+            root.pendingSettingsTab = -1;
+        } else {
+            root.pendingSettingsTab = tab;
+        }
     }
 
     Component.onCompleted: {
@@ -147,9 +163,16 @@ Item {
             }
 
             Loader {
+                id: settingsLoader
                 anchors.fill: parent
                 active: root.isPage(2)
                 asynchronous: true
+                onLoaded: {
+                    if (root.pendingSettingsTab >= 0) {
+                        item.currentTab = root.pendingSettingsTab;
+                        root.pendingSettingsTab = -1;
+                    }
+                }
                 sourceComponent: Component {
                     SettingsPage {
                         onLoudnessRequested: { Loudness.activate(0); loudnessDialog.open(); }
@@ -171,6 +194,9 @@ Item {
         onQueueRequested: queuePanel.opened = !queuePanel.opened
         /* 播放条那块封面是同一个开关：开着时走页面的收起动画，不直接销毁 Loader */
         onCoverRequested: root.toggleNowPlaying()
+        /* 播放条「词」按钮右键菜单，复用全局上下文菜单 */
+        onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
+        onLyricsSettingsRequested: root.openSettingsTab(2)
     }
 
     /* 正在播放：封面大图 + 歌词。关掉时整个界面树一并销毁，
@@ -329,6 +355,11 @@ Item {
     /* 音乐库文件检查结果 */
     LibraryHealthDialog {
         id: healthDialog
+    }
+
+    /* 桌面歌词悬浮窗：置顶透明窗口，显示状态由 DesktopLyrics 持久化管理 */
+    DesktopLyricsWindow {
+        id: desktopLyrics
     }
 
     /* 一次性结果提示 */
