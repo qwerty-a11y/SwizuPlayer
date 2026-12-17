@@ -217,7 +217,7 @@ QtObject {
                                                && !hasCustomBackdrop && customBackgroundOpacity < 0.999
     readonly property color sidebar: {
         if (frostedSurfaceActive)
-            return withAlpha(sidebarSolid, dark ? 0.50 : 0.58)
+            return withAlpha(sidebarSolid, dark ? 0.56 : 0.36)
         if (frostedWindowClear)
             return withAlpha(sidebarSolid, frostedSurfaceAlpha(dark ? 0.60 : 0.62))
         return hasCustomBackdrop ? withAlpha(sidebarSolid, dark ? 0.78 : 0.82) : sidebarSolid
@@ -225,28 +225,28 @@ QtObject {
     /* 底部播放栏是另一块独立的玻璃边栏：比左侧栏更实一些，用来区分上下层次。 */
     readonly property color playerBar: {
         if (frostedSurfaceActive)
-            return withAlpha(surfaceSolid, dark ? 0.72 : 0.80)
+            return withAlpha(surfaceSolid, dark ? 0.68 : 0.48)
         if (frostedWindowClear)
             return withAlpha(surfaceSolid, frostedSurfaceAlpha(dark ? 0.70 : 0.72))
         return hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.86 : 0.88) : surfaceSolid
     }
     readonly property color surface: {
         if (frostedSurfaceActive)
-            return withAlpha(surfaceSolid, dark ? 0.64 : 0.72)
+            return withAlpha(surfaceSolid, dark ? 0.60 : 0.42)
         if (frostedWindowClear)
             return withAlpha(surfaceSolid, frostedSurfaceAlpha(dark ? 0.66 : 0.68))
         return hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.82 : 0.84) : surfaceSolid
     }
     readonly property color surfaceHigh: {
         if (frostedSurfaceActive)
-            return withAlpha(surfaceHighSolid, dark ? 0.58 : 0.66)
+            return withAlpha(surfaceHighSolid, dark ? 0.54 : 0.36)
         if (frostedWindowClear)
             return withAlpha(surfaceHighSolid, frostedSurfaceAlpha(dark ? 0.62 : 0.64))
         return hasCustomBackdrop ? withAlpha(surfaceHighSolid, dark ? 0.78 : 0.80) : surfaceHighSolid
     }
     readonly property color surfaceHover: {
         if (frostedSurfaceActive)
-            return withAlpha(surfaceHoverSolid, dark ? 0.74 : 0.80)
+            return withAlpha(surfaceHoverSolid, dark ? 0.68 : 0.50)
         if (frostedWindowClear)
             return withAlpha(surfaceHoverSolid, frostedSurfaceAlpha(dark ? 0.74 : 0.76))
         return hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid

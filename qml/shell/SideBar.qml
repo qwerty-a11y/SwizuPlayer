@@ -26,14 +26,6 @@ GlassPanel {
        + 底部 间隙 12 + 分隔线 1 + 间隙 6 + 设置入口 46 */
     readonly property real chromeHeight: 291
 
-    Rectangle {
-        width: 1
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        color: Constants.lineSoft
-    }
-
     Column {
         id: shell
         anchors.fill: parent
