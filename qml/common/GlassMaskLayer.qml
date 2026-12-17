@@ -21,4 +21,10 @@ Item {
         ++shapeCount;
         return shapeComponent.createObject(root, { "opacity": 0 });
     }
+
+    /* 动态子项移动/显隐后强制重录蒙版纹理。只重建这张小型 alpha 蒙版，不重算底图模糊。 */
+    function invalidate() {
+        layer.enabled = false;
+        layer.enabled = true;
+    }
 }

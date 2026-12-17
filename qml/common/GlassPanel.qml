@@ -9,6 +9,8 @@ Rectangle {
     id: root
 
     property var maskShape: null
+    property var maskLayer: null
+    property string maskSignature: ""
     readonly property bool glassActive: Constants.frostedSurfaceActive && root.width > 0 && root.height > 0
 
     function locateLayer(node) {
@@ -44,7 +46,7 @@ Rectangle {
         if (!shape)
             return;
         if (!Constants.frostedSurfaceActive || !root.effectivelyVisible() || root.width <= 0 || root.height <= 0) {
-            shape.opacity = 0;
+            if (shape.opacity !== 0) { shape.opacity = 0; root.maskSignature = ""; if (root.maskLayer) root.maskLayer.invalidate(); }
             return;
         }
         const origin = root.mapToItem(null, 0, 0);
@@ -70,7 +72,7 @@ Rectangle {
             r = Qt.rect(x1, y1, Math.max(0, x2 - x1), Math.max(0, y2 - y1));
         }
         if (r.width < 1 || r.height < 1) {
-            shape.opacity = 0;
+            if (shape.opacity !== 0) { shape.opacity = 0; root.maskSignature = ""; if (root.maskLayer) root.maskLayer.invalidate(); }
             return;
         }
         shape.x = Math.round(r.x);
@@ -79,6 +81,12 @@ Rectangle {
         shape.height = Math.round(r.height);
         shape.radius = root.radius;
         shape.opacity = 1;
+        const sig = [shape.x, shape.y, shape.width, shape.height, shape.radius, shape.opacity].join(",");
+        if (sig !== root.maskSignature) {
+            root.maskSignature = sig;
+            if (root.maskLayer)
+                root.maskLayer.invalidate();
+        }
     }
 
     function attachMask() {
@@ -91,6 +99,7 @@ Rectangle {
         if (!layer)
             return;
         root.maskShape = layer.createShape();
+        root.maskLayer = layer;
         root.syncMask();
     }
 
@@ -103,6 +112,8 @@ Rectangle {
     onWidthChanged: root.syncMask()
     onHeightChanged: root.syncMask()
     onRadiusChanged: root.syncMask()
+    onXChanged: root.syncMask()
+    onYChanged: root.syncMask()
 
     /* mapToItem 不是响应式绑定，用轻量定时同步几何；只更新几个矩形坐标，不重算底图。 */
     Timer {
