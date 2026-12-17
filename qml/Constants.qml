@@ -242,6 +242,10 @@ QtObject {
             return withAlpha(surfaceHoverSolid, (dark ? 0.78 : 0.84) * customBackgroundOpacity)
         return hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid
     }
+    /* 原生窗口模糊状态键：底色、开关、透明度和半径变化时通知原生后端更新。 */
+    readonly property string nativeEffectKey: [themeMode, customFrostedEnabled, hasCustomBackdrop,
+                                                customBackgroundOpacity, customBackgroundBlur,
+                                                customBackgroundColor.toString()].join("|")
 
     readonly property color line: dark ? lift(bgBase, 0.14) : shade(bgBase, 0.88)
     readonly property color lineSoft: dark ? lift(bgBase, 0.075) : shade(bgBase, 0.96)

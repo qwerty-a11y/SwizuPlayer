@@ -20,6 +20,17 @@ Window {
     /* 桌面歌词是独立顶层窗口，关主窗口时要连同它一起结束进程，不能留下无主悬浮窗 */
     onClosing: Qt.quit()
 
+    /* 仅启用系统背后模糊；自定义底色、透明度和前景内容都由 QML 分层控制。 */
+    function syncNativeBackdrop() {
+        WindowFx.applyAcrylic(window, Constants.frostedWindowClear, Constants.bgBase,
+                              Constants.customBackgroundOpacity, Constants.customBackgroundBlur);
+    }
+    Component.onCompleted: Qt.callLater(syncNativeBackdrop)
+    Connections {
+        target: Constants
+        function onNativeEffectKeyChanged() { Qt.callLater(window.syncNativeBackdrop); }
+    }
+
     MainPlayer {
         anchors.fill: parent
     }
