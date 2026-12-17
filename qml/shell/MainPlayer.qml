@@ -60,9 +60,39 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        /* 底色始终保留自定义背景色；无底图的整窗透视由顶层 Window.opacity 负责，
-           避免原生模糊回退成白底时把自定义底色也冲淡。 */
+        /* 普通状态与采集首帧到达前的兜底底色。 */
         color: Constants.bgBase
+    }
+
+    /* 无底图毛玻璃：抓取窗口身后的真实界面作为纹理，由 MultiEffect 按用户设置的
+       半径真正模糊；再叠自定义底色的半透明着色。窗口本体、文字和图片保持不透明。 */
+    Image {
+        id: behindWindowSource
+        anchors.fill: parent
+        source: Constants.frostedWindowClear && BackdropCapture.ready ? BackdropCapture.source : ""
+        fillMode: Image.Stretch
+        cache: false
+        asynchronous: false
+        smooth: true
+        visible: false
+        layer.enabled: true
+    }
+
+    MultiEffect {
+        anchors.fill: parent
+        visible: Constants.frostedWindowClear && BackdropCapture.ready
+        source: behindWindowSource
+        autoPaddingEnabled: false
+        blurEnabled: Constants.customBackgroundBlur > 0.001
+        blur: Math.min(1.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax)
+        blurMax: Constants.customBackgroundBlurQualityMax
+        blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: Constants.frostedWindowClear && BackdropCapture.ready
+        color: Constants.withAlpha(Constants.bgBase, Constants.customBackgroundOpacity)
     }
 
     /* 自定义主题的背景图：原比例裁切铺满，保持清晰原图，只由不透明度控制与底色

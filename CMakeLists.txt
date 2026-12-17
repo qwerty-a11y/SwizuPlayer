@@ -99,8 +99,8 @@ qt_add_executable(appSwizuPlayer
     src/library/CoverImageProvider.h
     src/platform/FileRevealer.cpp
     src/platform/FileRevealer.h
-    src/platform/WindowEffects.cpp
-    src/platform/WindowEffects.h
+    src/platform/BackdropCapture.cpp
+    src/platform/BackdropCapture.h
     src/audio/LoudnessAnalyzer.cpp
     src/audio/LoudnessAnalyzer.h
     src/models/TrackModels.cpp
@@ -217,7 +217,6 @@ if(WIN32)
     # shell32：在文件管理器里定位文件（SHOpenFolderAndSelectItems）
     target_link_libraries(appSwizuPlayer PRIVATE
         ole32 uuid avrt ksuser shell32)
-    target_link_libraries(appSwizuPlayer PRIVATE dwmapi)
     target_sources(appSwizuPlayer PRIVATE
         src/platform/WindowsFileRevealer.cpp
         src/platform/WindowsFileRevealer.h)

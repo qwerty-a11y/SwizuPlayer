@@ -201,9 +201,9 @@ QtObject {
     readonly property bool hasCustomBackdrop: themeMode === 3 && customBackgroundImage.length > 0
     /* 有底图 + 毛玻璃：窗口保持不透明，各表面降低一点底色浓度给玻璃透出空间。 */
     readonly property bool frostedSurfaceActive: themeMode === 3 && customFrostedEnabled && hasCustomBackdrop
-    /* 无底图 + 毛玻璃：自定义底色由 QML 保留，整窗透明度由 Window.opacity 控制，
-       原生层负责尽可能提供背后模糊。不透明度到 100% 时退回普通不透明窗口，
-       所以这里只覆盖小于 100% 的区间。 */
+    /* 无底图 + 毛玻璃：窗口本体保持不透明，应用抓取身后的真实界面，用 MultiEffect
+       按半径模糊，再叠一层带自定义底色和不透明度的背景着色；文字、图片不参与透明。
+       不透明度到 100% 时退回普通不透明背景，所以这里只覆盖小于 100% 的区间。 */
     readonly property bool frostedWindowClear: themeMode === 3 && customFrostedEnabled
                                                && !hasCustomBackdrop && customBackgroundOpacity < 0.999
     readonly property color sidebar: {

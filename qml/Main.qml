@@ -15,19 +15,19 @@ Window {
     minimumHeight: Math.min(Constants.minimumHeight, fitHeight)
     visible: true
     title: "Swizu Player"
-    color: Constants.frostedWindowClear ? "transparent" : Constants.bgBase
-    /* 整窗透明度由 Qt 直接合成到桌面，保证各环境下确实能透视；模糊仍由原生后端
-       提供。留 2% 下限，避免滑到 0 后窗口完全消失无法再操作。 */
-    opacity: Constants.frostedWindowClear ? Math.max(0.02, Constants.customBackgroundOpacity) : 1.0
+    /* 窗口始终不透明：毛玻璃背景由应用自己抓取、模糊并叠色，文字与控件永不随之变淡。 */
+    color: Constants.bgBase
     /* 桌面歌词是独立顶层窗口，关主窗口时要连同它一起结束进程，不能留下无主悬浮窗 */
     onClosing: Qt.quit()
 
-    /* 无底图毛玻璃：QML 保留自定义底色与不透明度，原生侧只负责模糊真实背后内容。 */
+    /* 无底图毛玻璃：开启背后画面采集，由 QML MultiEffect 按滑块半径真实模糊。 */
     function syncNativeBackdrop() {
-        WindowFx.applyAcrylic(window, Constants.frostedWindowClear, Constants.bgBase,
-                              Constants.customBackgroundOpacity, Constants.customBackgroundBlur);
+        BackdropCapture.active = Constants.frostedWindowClear;
     }
-    Component.onCompleted: Qt.callLater(syncNativeBackdrop)
+    Component.onCompleted: {
+        BackdropCapture.attach(window);
+        Qt.callLater(syncNativeBackdrop);
+    }
     Connections {
         target: Constants
         function onNativeEffectKeyChanged() { Qt.callLater(window.syncNativeBackdrop); }
