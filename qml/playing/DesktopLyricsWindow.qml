@@ -41,13 +41,15 @@ Window {
     readonly property real textOpacity: DesktopLyrics.opacity
     readonly property bool showNextLine: DesktopLyrics.showNextLine
 
-    readonly property real toolbarGap: 8
-    readonly property real toolbarHeight: 40
+    /* 工具条收在歌词舞台内部顶端靠右：Inset 是上/右留白，Gap 是工具条与
+       歌词内容区之间的间隔。这段头部高度始终保留，悬停显隐工具条时歌词不跳。 */
+    readonly property real toolbarInset: 8
+    readonly property real toolbarGap: 6
+    readonly property real toolbarHeight: 34
     readonly property real settingsPanelWidth: 520
     readonly property real settingsGap: 8
-    /* 工具条下方留一点透明边，底边拖拽热区不会压到按钮上。 */
-    readonly property real chromeBottomPad: 8
     readonly property real resizeMargin: 6
+    readonly property real stageHeaderHeight: root.toolbarInset + root.toolbarHeight + root.toolbarGap
     readonly property int panelPadV: 14
     readonly property var lyricColorPresets: ["#FFFFFF", "#38BDF8", "#FDE047", "#F9A8D4", "#86EFAC", "#FB923C"]
 
@@ -56,15 +58,16 @@ Window {
        改变窗口大小。未拖过尺寸时，默认舞台随当前字号按比例伸缩——横排约
        5:1 宽幅，纵排约 0.56:1 竖幅，并受屏幕可用区域约束；一旦拖拽边缘调过
        尺寸就固定下来并按横/纵分别持久化，之后字号变化也不动它。
-       工具条与设置面板挂在舞台下方，打开面板只把窗口向下、必要时向两侧撑开，
-       舞台本身和它的底部中心锚点保持不动。 */
+       工具条收在舞台内部右上角；设置面板挂在舞台下方，打开面板只把窗口向下、
+       必要时向两侧撑开，舞台本身和它的底部中心锚点保持不动。 */
     readonly property real settingsOpenWidth: root.settingsPanelWidth + 24
     readonly property real minStageWidth: Math.max(240, Math.ceil(toolbarRow.implicitWidth) + 36)
     readonly property real minStageHeight: root.verticalMode ? 200 : 110
     readonly property int largestFontSize: Math.max(root.currentFontSize, root.nextFontSize)
     /* 默认尺寸随当前字号成比例伸缩：横排约 5:1 宽幅，高度容纳当前句与下一句
       两行并留上下呼吸；纵排约 0.56:1 竖幅，高度随字号增长并在屏幕内封顶。
-       没有拖过尺寸时改字号，舞台围绕底部锚点伸缩，工具条与面板位置不动。 */
+       没有拖过尺寸时改字号，舞台围绕底部锚点伸缩，设置面板位置不动，工具条
+       贴着舞台顶边一起伸缩。 */
     readonly property real horizontalDefaultHeight: Math.max(root.minStageHeight,
                                                              Math.round(root.currentFontSize * 1.6 + root.nextFontSize * 1.15 + 48))
     readonly property real horizontalDefaultWidth: Math.round(Math.max(root.minStageWidth,
@@ -81,15 +84,17 @@ Window {
     property real customStageHeight: 0
     readonly property real stageWidth: root.sizeCustomized ? root.customStageWidth : root.defaultStageWidth
     readonly property real stageHeight: root.sizeCustomized ? root.customStageHeight : root.defaultStageHeight
-    /* 外框 = 舞台 + 下方工具条/面板；宽度至少容纳当前打开的面板。 */
+    /* 工具条已经在舞台内部，不再占外框高度。只有设置面板打开时外框才向下
+       长出面板、并在舞台比面板窄时向两侧对称撑开。 */
     readonly property real chromeBelow: (root.locked ? 0
-                                                      : root.toolbarGap + root.toolbarHeight + root.chromeBottomPad
-                                                        + (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0))
+                                                      : (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0))
     readonly property real outerWidth: Math.max(root.stageWidth, root.settingsOpen ? root.settingsOpenWidth : 0)
     readonly property real outerHeight: root.stageHeight + root.chromeBelow
-    /* 横向/纵向各自合适的舞台内边距与文字可用高度。 */
+    readonly property real stageLeft: Math.round((root.width - root.stageWidth) / 2)
+    /* 歌词内容只排在舞台头部（工具条预留区）下方，底边留 stageInsetV。 */
     readonly property real hPad: Math.max(20, Math.round(root.stageWidth * 0.04))
     readonly property real stageInsetV: Math.max(8, Math.min(20, Math.round(root.stageHeight * 0.05)))
+    readonly property real stageContentHeight: Math.max(1, root.stageHeight - root.stageHeaderHeight - root.stageInsetV)
     width: 720
     height: 200
     minimumWidth: root.settingsOpen ? Math.max(root.minStageWidth, root.settingsOpenWidth) : root.minStageWidth
@@ -172,9 +177,9 @@ Window {
     readonly property real vColumnGap: Math.max(8, Math.round(Math.max(root.primaryPixelSize, root.secondaryPixelSize) * 0.28))
     readonly property real vColumnWidth: Math.ceil(root.primaryPixelSize * 1.18)
     readonly property real vNextColumnWidth: Math.ceil(root.secondaryPixelSize * 1.25)
-    /* 列容量由舞台可用高度决定，而且当前句与下一句各按自己的字号列内换行，
-       保证每列都落在舞台上下内边距之间；舞台变高会逐字加长列、变矮则多拆列。 */
-    readonly property int vAvailableHeight: Math.max(1, Math.floor(root.stageHeight - root.stageInsetV * 2))
+    /* 列容量由工具条头部以下的舞台可用高度决定，当前句与下一句各按自己的字号
+       列内换行，保证每列都落在舞台内容区内；舞台变高逐字加长列、变矮多拆列。 */
+    readonly property int vAvailableHeight: Math.max(1, Math.floor(root.stageContentHeight))
     readonly property int vPrimaryMaxChars: Math.max(1, Math.floor(root.vAvailableHeight / root.vPrimaryAdvance))
     readonly property int vNextMaxChars: Math.max(1, Math.floor(root.vAvailableHeight / root.vNextAdvance))
     readonly property var verticalColumns: {
@@ -225,7 +230,7 @@ Window {
 
     /* ── 窗口位置：舞台底部中心锚点、屏幕约束与持久化 ─────────
        舞台在窗口顶部；外框多出来的宽度用于两侧对称容纳设置面板，多出来的
-       高度只容纳下方工具条与面板。锚点固定在屏幕坐标上：x 由外框居中反算，
+       高度只容纳下方的设置面板。锚点固定在屏幕坐标上：x 由外框居中反算，
        y 由舞台高度反算，所以舞台始终钉在锚点上方。 */
     function captureAnchor() {
         root.lyricsAnchorX = root.x + root.width / 2;
@@ -254,8 +259,7 @@ Window {
         /* 直接由原始状态计算：stageWidth/stageHeight 改变时，依赖它们的 outerWidth/
            outerHeight 绑定可能还没重新求值，读缓存值会拿到上一帧的高度。 */
         const chrome = root.locked ? 0
-                         : root.toolbarGap + root.toolbarHeight + root.chromeBottomPad
-                           + (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0);
+                         : (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0);
         const w = Math.round(Math.max(root.stageWidth, root.settingsOpen ? root.settingsOpenWidth : 0));
         const h = Math.round(root.stageHeight + chrome);
         if (Math.round(root.width) !== w)
@@ -297,14 +301,16 @@ Window {
     }
 
     /* ── 边缘缩放：由 pointer 自己跟踪鼠标，不调用 startSystemResize ──────
-       按下边缘时记下起始外框与屏幕指针位置；按住移动时用屏幕指针增量反算
-       新外框。外框宽=舞台宽，外框高=舞台高+下方固定 chrome（此时面板必关）。 */
+       四个热区都贴着歌词舞台（文本框）本身，而不是窗口外框或工具条。按下时记下
+       舞台的起始屏幕矩形与指针位置；移动时按指针增量算出新舞台矩形并固定对边，
+       再由舞台尺寸反推外框：面板打开时外框可以比舞台宽/高，但舞台仍按自己的
+       左右/上下边缩放并按锚点定位。 */
     function beginManualResize(edges, localX, localY) {
         root.activeResizeEdges = edges;
-        root.resizeStartX = root.x;
+        root.resizeStartX = root.x + root.stageLeft;
         root.resizeStartY = root.y;
-        root.resizeStartWidth = root.width;
-        root.resizeStartHeight = root.height;
+        root.resizeStartWidth = root.stageWidth;
+        root.resizeStartHeight = root.stageHeight;
         root.resizeStartPointerX = root.x + localX;
         root.resizeStartPointerY = root.y + localY;
         root.resizeDirty = false;
@@ -317,11 +323,8 @@ Window {
         const edges = root.activeResizeEdges;
         const dx = root.x + localX - root.resizeStartPointerX;
         const dy = root.y + localY - root.resizeStartPointerY;
-        const minW = Math.round(Math.max(root.minStageWidth, root.settingsOpen ? root.settingsOpenWidth : 0));
-        const chrome = root.locked ? 0
-                       : root.toolbarGap + root.toolbarHeight + root.chromeBottomPad
-                         + (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0);
-        const minH = Math.round(root.minStageHeight + chrome);
+        const minW = Math.round(root.minStageWidth);
+        const minH = Math.round(root.minStageHeight);
         let nx = root.resizeStartX;
         let ny = root.resizeStartY;
         let nw = root.resizeStartWidth;
@@ -346,20 +349,27 @@ Window {
             nh = Math.max(minH, Math.round(root.resizeStartHeight + dy));
         }
 
-        if (nx === root.x && ny === root.y && nw === root.width && nh === root.height)
+        /* nx/ny/nw/nh 是舞台的屏幕矩形；外框按舞台居中、面板向下挂在舞台底边：
+           外框宽=max(舞台宽, 面板宽)，舞台水平居中；外框高=舞台高+面板区。 */
+        const panelWidth = root.settingsOpen ? Math.round(root.settingsOpenWidth) : 0;
+        const outerW = Math.max(nw, panelWidth);
+        const outerX = Math.round(nx - Math.round((outerW - nw) / 2));
+        const outerY = Math.round(ny);
+        const chrome = root.locked ? 0 : (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0);
+        const outerH = Math.round(nh + chrome);
+        if (outerX === root.x && outerY === root.y && outerW === root.width && outerH === root.height
+                && nw === root.stageWidth && nh === root.stageHeight)
             return;
         /* 先记舞台尺寸，再改外框；resizingByUser 期间 onWidth/onHeightChanged
            不再把程序回写当成搬窗或重新约束。 */
-        /* 设置面板比竖排舞台宽时，外框宽度由面板决定：左右边缘不参与缩放，
-           只拖上下边时保留原舞台宽度。其余情况外框宽就是舞台宽。 */
-        root.customStageWidth = (edges & (Qt.LeftEdge | Qt.RightEdge)) !== 0 ? nw : root.stageWidth;
-        root.customStageHeight = nh - chrome;
+        root.customStageWidth = nw;
+        root.customStageHeight = nh;
         root.sizeCustomized = true;
         root.resizeDirty = true;
-        root.x = nx;
-        root.y = ny;
-        root.width = nw;
-        root.height = nh;
+        root.x = outerX;
+        root.y = outerY;
+        root.width = outerW;
+        root.height = outerH;
         root.captureAnchor();
         sizeSaveTimer.restart();
         savePosTimer.restart();
@@ -383,23 +393,23 @@ Window {
         root.hoveredResizeEdges = root.visible ? root.resizeEdgesAt(pointer.mouseX, pointer.mouseY) : 0;
     }
 
-    /* 未锁定时外框四边与四角 6px 为缩放热区。设置面板打开时若舞台比面板窄，
-       外框宽度由面板撑开，左右边不响应缩放，上下边仍可调整舞台高度。 */
+    /* 未锁定时，热区贴着歌词舞台（文本框）的四边与四角各 6px；工具条已在
+       舞台内部顶端，下边只对应舞台底边，设置面板打开时也仍拖舞台自己的边。 */
     function resizeEdgesAt(px, py) {
         if (root.locked)
             return 0;
         const m = root.resizeMargin;
         let edges = 0;
-        if (px <= m)
+        const left = root.stageLeft;
+        const right = left + root.stageWidth;
+        if (px >= left - m && px <= left + m)
             edges |= Qt.LeftEdge;
-        else if (px >= root.width - m)
+        else if (px >= right - m && px <= right + m)
             edges |= Qt.RightEdge;
         if (py <= m)
             edges |= Qt.TopEdge;
-        else if (py >= root.height - m)
+        else if (py >= root.stageHeight - m && py <= root.stageHeight + m)
             edges |= Qt.BottomEdge;
-        if (root.settingsOpen && root.stageWidth + 0.5 < root.settingsOpenWidth)
-            edges &= ~(Qt.LeftEdge | Qt.RightEdge);
         return edges;
     }
 
@@ -415,6 +425,52 @@ Window {
         if (vertical)
             return Qt.SizeVerCursor;
         return Qt.ArrowCursor;
+    }
+
+    /* 悬浮窗内左键按下：缩放热区 → 设置面板控件 → 面板外点击收起 → 工具条按钮 → 搬窗。 */
+    function handlePointerPress(px, py, button) {
+        if (button !== Qt.LeftButton)
+            return;
+        root.draggingByUser = false;
+        dragSettleTimer.stop();
+        const edges = root.resizeEdgesAt(px, py);
+        root.hoveredResizeEdges = edges;
+        if (edges !== 0) {
+            root.pressedButton = "";
+            root.hoveredButton = "";
+            root.pressedControl = "";
+            root.hoveredControl = "";
+            root.beginManualResize(edges, px, py);
+            dragSettleTimer.restart();
+            return;
+        }
+        const control = root.panelControlAt(px, py);
+        if (control.length > 0) {
+            root.pressedControl = control;
+            root.hoveredControl = control;
+            if (control === "opacity") {
+                root.sliderDragging = true;
+                root.setOpacityFromX(px);
+            }
+            return;
+        }
+        const hit = root.buttonAt(px, py);
+        /* 点在设置面板之外：歌词舞台、面板周围留白、工具条空白都直接收起
+           面板，且不再进入搬窗；工具条上的按钮仍照常执行自己的动作。 */
+        if (root.settingsOpen && hit.length === 0
+                && !root.insideItem(settingsPanel, px, py)) {
+            root.pressedButton = "";
+            root.hoveredButton = "";
+            root.setSettingsOpen(false);
+            return;
+        }
+        root.pressedButton = hit;
+        root.hoveredButton = hit;
+        if (hit.length === 0) {
+            /* 交还给窗口管理器拖动，多屏、DPI 与吸附都由系统处理 */
+            root.draggingByUser = true;
+            root.startSystemMove();
+        }
     }
 
     function restorePosition() {
@@ -819,12 +875,12 @@ Window {
         anchors.fill: parent
         color: "transparent"
 
-        /* 歌词舞台：固定的歌词显示矩形。悬停/面板打开且未锁定时铺半透明黑底，
-           标出歌词实际占用的范围；工具条与面板在舞台下方，不属于舞台。 */
+        /* 歌词舞台：独立的歌词显示矩形。悬停/面板打开且未锁定时铺半透明黑底，
+           标出歌词实际占用的范围；工具条叠在舞台内部右上角，设置面板在舞台下方。 */
         Rectangle {
             id: stage
             objectName: "desktopLyricsStage"
-            x: Math.round((root.width - root.stageWidth) / 2)
+            x: root.stageLeft
             y: 0
             width: root.stageWidth
             height: root.stageHeight
@@ -849,7 +905,8 @@ Window {
             id: lyricColumn
             visible: !root.verticalMode
             x: root.hPad
-            y: Math.max(root.stageInsetV, Math.round((root.stageHeight - lyricColumn.implicitHeight) / 2))
+            y: root.stageHeaderHeight
+               + Math.max(0, Math.round((root.stageContentHeight - lyricColumn.implicitHeight) / 2))
             width: root.stageWidth - root.hPad * 2
             spacing: Math.max(4, Math.round(Math.max(root.currentFontSize, root.nextFontSize) * 0.16))
 
@@ -900,7 +957,8 @@ Window {
             objectName: "desktopLyricsVerticalRow"
             visible: root.verticalMode
             anchors.horizontalCenter: parent.horizontalCenter
-            y: Math.max(root.stageInsetV, Math.round((root.stageHeight - verticalRow.implicitHeight) / 2))
+            y: root.stageHeaderHeight
+               + Math.max(0, Math.round((root.stageContentHeight - verticalRow.implicitHeight) / 2))
             layoutDirection: Qt.RightToLeft
             spacing: root.vColumnGap
 
@@ -933,8 +991,9 @@ Window {
         Rectangle {
             id: toolbar
             objectName: "desktopLyricsToolbar"
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: root.stageHeight + root.toolbarGap
+            /* 参考桌面歌词工具条：悬停时浮在歌词框内部右上角，不占框外空间。 */
+            x: Math.round(root.stageLeft + root.stageWidth - toolbar.width - root.toolbarInset)
+            y: root.toolbarInset
             width: toolbarRow.implicitWidth + 20
             height: root.toolbarHeight
             radius: height / 2
@@ -1009,7 +1068,7 @@ Window {
             id: settingsPanel
             objectName: "desktopLyricsSettingsPanel"
             anchors.horizontalCenter: parent.horizontalCenter
-            y: toolbar.y + toolbar.height + root.settingsGap
+            y: root.stageHeight + root.settingsGap
             width: root.settingsPanelWidth
             height: panelColumn.implicitHeight + root.panelPadV * 2
             radius: 16
@@ -1068,8 +1127,8 @@ Window {
                     }
                 }
 
-                /* 字号：当前句与下一句各自独立步进。按钮留在面板内，调字号时
-                   窗口只让歌词向上生长，工具条和面板在屏幕上不动。 */
+                /* 字号：当前句与下一句各自独立步进。按钮留在面板内；未自定义
+                   舞台时改字号只围绕底部锚点伸缩舞台，设置面板在屏幕上不动。 */
                 Row {
                     height: 28
                     spacing: 18
@@ -1276,6 +1335,7 @@ Window {
         /* 唯一的交互入口：覆盖整个悬浮窗（含工具条与内嵌设置面板），置于最上层。 */
         MouseArea {
             id: pointer
+            objectName: "desktopLyricsPointer"
             anchors.fill: parent
             z: 10
             enabled: !root.locked
@@ -1341,39 +1401,7 @@ Window {
             }
 
             onPressed: function(mouse) {
-                if (mouse.button !== Qt.LeftButton)
-                    return;
-                root.draggingByUser = false;
-                dragSettleTimer.stop();
-                const edges = root.resizeEdgesAt(mouse.x, mouse.y);
-                root.hoveredResizeEdges = edges;
-                if (edges !== 0) {
-                    root.pressedButton = "";
-                    root.hoveredButton = "";
-                    root.pressedControl = "";
-                    root.hoveredControl = "";
-                    root.beginManualResize(edges, mouse.x, mouse.y);
-                    dragSettleTimer.restart();
-                    return;
-                }
-                const control = root.panelControlAt(mouse.x, mouse.y);
-                if (control.length > 0) {
-                    root.pressedControl = control;
-                    root.hoveredControl = control;
-                    if (control === "opacity") {
-                        root.sliderDragging = true;
-                        root.setOpacityFromX(mouse.x);
-                    }
-                    return;
-                }
-                const hit = root.buttonAt(mouse.x, mouse.y);
-                root.pressedButton = hit;
-                root.hoveredButton = hit;
-                if (hit.length === 0) {
-                    /* 交还给窗口管理器拖动，多屏、DPI 与吸附都由系统处理 */
-                    root.draggingByUser = true;
-                    root.startSystemMove();
-                }
+                root.handlePointerPress(mouse.x, mouse.y, mouse.button);
             }
 
             onClicked: function(mouse) {
