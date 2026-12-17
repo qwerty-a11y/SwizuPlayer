@@ -94,6 +94,16 @@ QtObject {
         return minimum + (1 - minimum) * p * p * p;
     }
 
+    /*! 统一的表面玻璃着色入口：有底图时只有一套浓度（与是否开启毛玻璃无关），
+        无底图的 DWM 透明模式用随背景不透明度平滑上升的保底浓度，其余情况实色。 */
+    function glassSurface(solid, minimum, imageAlpha) {
+        if (frostedWindowClear)
+            return withAlpha(solid, frostedSurfaceAlpha(minimum));
+        if (hasCustomBackdrop)
+            return withAlpha(solid, imageAlpha);
+        return solid;
+    }
+
     function withAlpha(c, a) {
         return Qt.rgba(clamp01(c.r), clamp01(c.g), clamp01(c.b), clamp01(a));
     }
@@ -215,42 +225,12 @@ QtObject {
        不透明度到 100% 时退回普通不透明窗口，所以这里只覆盖小于 100% 的区间。 */
     readonly property bool frostedWindowClear: themeMode === 3 && customFrostedEnabled
                                                && !hasCustomBackdrop && customBackgroundOpacity < 0.999
-    readonly property color sidebar: {
-        if (frostedSurfaceActive)
-            return withAlpha(sidebarSolid, dark ? 0.56 : 0.36)
-        if (frostedWindowClear)
-            return withAlpha(sidebarSolid, frostedSurfaceAlpha(dark ? 0.60 : 0.62))
-        return hasCustomBackdrop ? withAlpha(sidebarSolid, dark ? 0.78 : 0.82) : sidebarSolid
-    }
+    readonly property color sidebar: glassSurface(sidebarSolid, dark ? 0.60 : 0.62, dark ? 0.64 : 0.54)
     /* 底部播放栏是另一块独立的玻璃边栏：比左侧栏更实一些，用来区分上下层次。 */
-    readonly property color playerBar: {
-        if (frostedSurfaceActive)
-            return withAlpha(surfaceSolid, dark ? 0.68 : 0.48)
-        if (frostedWindowClear)
-            return withAlpha(surfaceSolid, frostedSurfaceAlpha(dark ? 0.70 : 0.72))
-        return hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.86 : 0.88) : surfaceSolid
-    }
-    readonly property color surface: {
-        if (frostedSurfaceActive)
-            return withAlpha(surfaceSolid, dark ? 0.60 : 0.42)
-        if (frostedWindowClear)
-            return withAlpha(surfaceSolid, frostedSurfaceAlpha(dark ? 0.66 : 0.68))
-        return hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.82 : 0.84) : surfaceSolid
-    }
-    readonly property color surfaceHigh: {
-        if (frostedSurfaceActive)
-            return withAlpha(surfaceHighSolid, dark ? 0.54 : 0.36)
-        if (frostedWindowClear)
-            return withAlpha(surfaceHighSolid, frostedSurfaceAlpha(dark ? 0.62 : 0.64))
-        return hasCustomBackdrop ? withAlpha(surfaceHighSolid, dark ? 0.78 : 0.80) : surfaceHighSolid
-    }
-    readonly property color surfaceHover: {
-        if (frostedSurfaceActive)
-            return withAlpha(surfaceHoverSolid, dark ? 0.68 : 0.50)
-        if (frostedWindowClear)
-            return withAlpha(surfaceHoverSolid, frostedSurfaceAlpha(dark ? 0.74 : 0.76))
-        return hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid
-    }
+    readonly property color playerBar: glassSurface(surfaceSolid, dark ? 0.70 : 0.72, dark ? 0.72 : 0.62)
+    readonly property color surface: glassSurface(surfaceSolid, dark ? 0.66 : 0.68, dark ? 0.66 : 0.56)
+    readonly property color surfaceHigh: glassSurface(surfaceHighSolid, dark ? 0.62 : 0.64, dark ? 0.62 : 0.50)
+    readonly property color surfaceHover: glassSurface(surfaceHoverSolid, dark ? 0.74 : 0.76, dark ? 0.72 : 0.62)
     /* 按钮、分段指示器、滑块旋钮等交互控件永远使用实色令牌，不参与玻璃透明；
        只有大卡片、遮罩面板与边栏才使用会透出背景的 surface*。 */
     readonly property bool solidControls: hasCustomBackdrop || frostedWindowClear
