@@ -275,6 +275,7 @@ qt_add_qml_module(appSwizuPlayer
 
         # 窗口骨架：主框架、侧栏、播放条、右键菜单、提示
         qml/shell/MainPlayer.qml
+        qml/shell/WindowTitleBar.qml
         qml/shell/SideBar.qml
         qml/shell/PlayerBar.qml
         qml/shell/SeekBar.qml

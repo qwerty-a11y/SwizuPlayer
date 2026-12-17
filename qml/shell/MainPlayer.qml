@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Effects
+import QtQuick.Window
 import SwizuPlayer
 
 /*! 主装配：内容层占满整窗，播放条作为浮层压在底部。
@@ -13,6 +14,7 @@ Item {
 
     property int currentPage: 0          // 0 歌单 / 1 音乐库 / 2 设置
     property int openPlaylistId: -1
+    readonly property int titleBarHeight: 38
 
     readonly property bool detailOpen: openPlaylistId >= 0
 
@@ -90,6 +92,7 @@ Item {
     Item {
         id: body
         anchors.fill: parent
+        anchors.topMargin: root.titleBarHeight
 
         SideBar {
             id: sideBar
@@ -212,6 +215,17 @@ Item {
         onCoverRequested: root.toggleNowPlaying()
         /* 播放条「词」按钮右键菜单，复用全局上下文菜单 */
         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
+    }
+
+    /* 透明自绘标题栏盖在内容之上，背景层仍铺满整个窗口，包括这条标题栏。 */
+    WindowTitleBar {
+        id: windowTitleBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: root.titleBarHeight
+        z: 300
+        targetWindow: Window.window
     }
 
     /* 正在播放：封面大图 + 歌词。关掉时整个界面树一并销毁，

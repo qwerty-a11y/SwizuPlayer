@@ -15,6 +15,8 @@ Window {
     minimumHeight: Math.min(Constants.minimumHeight, fitHeight)
     visible: true
     title: "Swizu Player"
+    /* 自绘标题栏：去掉原生非客户区，透明交换链覆盖包括标题栏在内的整个窗口。 */
+    flags: Qt.Window | Qt.FramelessWindowHint
     /* 必须从第一帧起就是透明 clear color，Qt 的 D3D 交换链才会按 alpha 模式创建；
        若启动时用不透明颜色、之后再切 transparent，RHI 已创建的表面仍是不透明的。
        普通界面的不透明背景由 MainPlayer 内最底层 Rectangle 负责铺满。 */
@@ -36,4 +38,22 @@ Window {
     MainPlayer {
         anchors.fill: parent
     }
+
+    /* 无边框窗口仍保留完整拖拽缩放：四边与四角命中后交回系统缩放。 */
+    component ResizeHandle: MouseArea {
+        id: handle
+        property int resizeEdges: 0
+        acceptedButtons: Qt.LeftButton
+        enabled: window.visibility !== Window.Maximized && window.visibility !== Window.FullScreen
+        onPressed: window.startSystemResize(handle.resizeEdges)
+    }
+
+    ResizeHandle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 5; resizeEdges: Qt.LeftEdge; cursorShape: Qt.SizeHorCursor }
+    ResizeHandle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 5; resizeEdges: Qt.RightEdge; cursorShape: Qt.SizeHorCursor }
+    ResizeHandle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 5; resizeEdges: Qt.TopEdge; cursorShape: Qt.SizeVerCursor }
+    ResizeHandle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 5; resizeEdges: Qt.BottomEdge; cursorShape: Qt.SizeVerCursor }
+    ResizeHandle { anchors.left: parent.left; anchors.top: parent.top; width: 8; height: 8; resizeEdges: Qt.LeftEdge | Qt.TopEdge; cursorShape: Qt.SizeFDiagCursor }
+    ResizeHandle { anchors.right: parent.right; anchors.top: parent.top; width: 8; height: 8; resizeEdges: Qt.RightEdge | Qt.TopEdge; cursorShape: Qt.SizeBDiagCursor }
+    ResizeHandle { anchors.left: parent.left; anchors.bottom: parent.bottom; width: 8; height: 8; resizeEdges: Qt.LeftEdge | Qt.BottomEdge; cursorShape: Qt.SizeBDiagCursor }
+    ResizeHandle { anchors.right: parent.right; anchors.bottom: parent.bottom; width: 8; height: 8; resizeEdges: Qt.RightEdge | Qt.BottomEdge; cursorShape: Qt.SizeFDiagCursor }
 }
