@@ -43,6 +43,10 @@ QtObject {
     property color customBackgroundColor: presetDarkBackground
     property color customForegroundColor: presetDarkForeground
     property string customBackgroundImage: ""
+    /*! 自定义底图的显示强度。模糊按像素计，不透明度 0～1（1 = 原图完整显示）。 */
+    readonly property int customBackgroundBlurMax: 48
+    property real customBackgroundBlur: 0
+    property real customBackgroundOpacity: 1.0
 
     /*! 主题切换期间临时关掉颜色过渡。
         否则正在高亮的元素会从旧主题色渐变到新主题色，
@@ -226,12 +230,24 @@ QtObject {
     readonly property color maskColor: withAlpha(contrastLight, 1.0)
     readonly property color badgeBg: withAlpha(shade(backgroundSource, dark ? 0.35 : 0.12), dark ? 0.42 : 0.62)
 
-    /* 桌面歌词的浮层 chrome 也跟随主题；歌词正文颜色仍是独立的用户偏好。 */
-    readonly property color lyricsPanel: withAlpha(surfaceSolid, dark ? 0.94 : 0.96)
-    readonly property color lyricsToolbar: withAlpha(surfaceSolid, dark ? 0.86 : 0.92)
-    readonly property color lyricsBackdrop: withAlpha(shade(backgroundSource, dark ? 0.18 : 0.10), dark ? 0.68 : 0.76)
-    readonly property color textShadowStrong: withAlpha(shade(backgroundSource, 0.05), 0.85)
-    readonly property color textShadowSoft: withAlpha(shade(backgroundSource, 0.05), 0.70)
+    /* ── 桌面歌词浮层 chrome ─────────────────────
+       工具条、舞台悬停底与内嵌设置面板悬浮在任意桌面和全局主题之上，不参与上面的
+       颜色推导：固定为半透明黑底 + 中性白/灰前景，选中态只用明度区分，不引入
+       强调色或彩色前景。歌词正文仍是独立的用户配色。 */
+    readonly property color lyricsChromeBg: Qt.rgba(0, 0, 0, 0.78)
+    readonly property color lyricsStageBackdrop: Qt.rgba(0, 0, 0, 0.56)
+    readonly property color lyricsChromeWell: Qt.rgba(0, 0, 0, 0.34)
+    readonly property color lyricsChromePreview: Qt.rgba(0, 0, 0, 0.42)
+    readonly property color lyricsChromeInk: Qt.rgba(1, 1, 1, 0.92)
+    readonly property color lyricsChromeInkSoft: Qt.rgba(1, 1, 1, 0.68)
+    readonly property color lyricsChromeInkMuted: Qt.rgba(1, 1, 1, 0.46)
+    readonly property color lyricsChromeInkFaint: Qt.rgba(1, 1, 1, 0.26)
+    readonly property color lyricsChromePrimary: Qt.rgba(1, 1, 1, 0.96)
+    readonly property color lyricsChromePrimaryHover: Qt.rgba(1, 1, 1, 0.99)
+    readonly property color lyricsChromePrimaryInk: Qt.rgba(0.07, 0.07, 0.07, 0.96)
+    /* 歌词字形描边阴影只是固定黑影，不随主题着色。 */
+    readonly property color textShadowStrong: Qt.rgba(0, 0, 0, 0.85)
+    readonly property color textShadowSoft: Qt.rgba(0, 0, 0, 0.70)
 
     /* 歌词取色板的彩色色块全部由强调色色相旋转得到，首项是亮色对比色。 */
     readonly property var lyricColorPresets: [

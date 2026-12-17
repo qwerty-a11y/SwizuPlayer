@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Dialogs
+import QtQuick.Effects
 import SwizuPlayer
 
 /*! 主装配：内容层占满整窗，播放条作为浮层压在底部。
@@ -43,6 +44,11 @@ Item {
         Constants.customBackgroundColor = String(Ui.value("customThemeBackgroundColor", Constants.customBackgroundColor.toString()));
         Constants.customForegroundColor = String(Ui.value("customThemeForegroundColor", Constants.customForegroundColor.toString()));
         Constants.customBackgroundImage = String(Ui.value("customThemeBackgroundImage", ""));
+        const savedBlur = Number(Ui.value("customThemeBackgroundBlur", 0));
+        Constants.customBackgroundBlur = isNaN(savedBlur) ? 0
+                                                             : Math.max(0, Math.min(Constants.customBackgroundBlurMax, savedBlur));
+        const savedOpacity = Number(Ui.value("customThemeBackgroundOpacity", 1));
+        Constants.customBackgroundOpacity = isNaN(savedOpacity) ? 1 : Math.max(0, Math.min(1, savedOpacity));
         Constants.themeMode = Ui.value("themeMode", 0);
     }
 
@@ -52,16 +58,29 @@ Item {
         color: Constants.bgBase
     }
 
-    /* 自定义主题的背景图：原比例裁切铺满，叠一层由自定义背景色推导的薄纱，
-       保证文字对比度；侧栏、卡片、播放条在 Constants 中自动切到半透明版本。 */
+    /* 自定义主题的背景图：原比例裁切铺满，经 MultiEffect 按设置做高斯模糊并控制
+       不透明度；之后再叠一层由背景色推导的薄纱保证文字对比度。侧栏、卡片、
+       播放条在 Constants 中自动切到半透明版本。 */
     Image {
+        id: backdropSource
         anchors.fill: parent
         source: Constants.hasCustomBackdrop ? Constants.customBackgroundImage : ""
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         cache: true
         smooth: true
-        visible: Constants.hasCustomBackdrop
+        visible: false
+        layer.enabled: true
+    }
+
+    MultiEffect {
+        anchors.fill: parent
+        source: backdropSource
+        visible: Constants.hasCustomBackdrop && Constants.customBackgroundOpacity > 0.001
+        opacity: Constants.customBackgroundOpacity
+        blurEnabled: Constants.customBackgroundBlur > 0.001
+        blur: Constants.customBackgroundBlur / Constants.customBackgroundBlurMax
+        blurMax: Constants.customBackgroundBlurMax
     }
 
     Rectangle {

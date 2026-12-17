@@ -27,6 +27,20 @@ Item {
         Constants.customBackgroundImage = String(url);
         Ui.setValue("customThemeBackgroundImage", Constants.customBackgroundImage);
     }
+    function setCustomBackgroundBlur(v) {
+        const blur = Math.max(0, Math.min(Constants.customBackgroundBlurMax, v));
+        if (blur === Constants.customBackgroundBlur)
+            return;
+        Constants.customBackgroundBlur = blur;
+        themeSaveTimer.restart();
+    }
+    function setCustomBackgroundOpacity(v) {
+        const opacity = Math.max(0, Math.min(1, v));
+        if (opacity === Constants.customBackgroundOpacity)
+            return;
+        Constants.customBackgroundOpacity = opacity;
+        themeSaveTimer.restart();
+    }
     function activateTheme(i) {
         /* 第一次进入自定义：从当前预设的前景/背景起调，不突然跳成另一套颜色。 */
         if (i === 3 && !Ui.value("customThemeInitialized", false)) {
@@ -46,6 +60,8 @@ Item {
         onTriggered: {
             Ui.setValue("customThemeForegroundColor", Constants.customForegroundColor.toString());
             Ui.setValue("customThemeBackgroundColor", Constants.customBackgroundColor.toString());
+            Ui.setValue("customThemeBackgroundBlur", Constants.customBackgroundBlur);
+            Ui.setValue("customThemeBackgroundOpacity", Constants.customBackgroundOpacity);
         }
     }
 
@@ -583,6 +599,36 @@ Item {
                                 HoverHandler { id: imgClearHover; cursorShape: Qt.PointingHandCursor }
                                 MouseArea { anchors.fill: parent; onClicked: root.setCustomBackgroundImage("") }
                             }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: Constants.hasCustomBackdrop
+                        width: parent.width
+                        title: "模糊"
+
+                        SettingSlider {
+                            from: 0
+                            to: Constants.customBackgroundBlurMax
+                            stepSize: 1
+                            value: Constants.customBackgroundBlur
+                            text: Math.round(Constants.customBackgroundBlur) + " px"
+                            onMoved: function(v) { root.setCustomBackgroundBlur(v); }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: Constants.hasCustomBackdrop
+                        width: parent.width
+                        title: "不透明度"
+
+                        SettingSlider {
+                            from: 0
+                            to: 100
+                            stepSize: 1
+                            value: Math.round(Constants.customBackgroundOpacity * 100)
+                            text: Math.round(Constants.customBackgroundOpacity * 100) + "%"
+                            onMoved: function(v) { root.setCustomBackgroundOpacity(v / 100); }
                         }
                     }
 

@@ -13,24 +13,82 @@ Item {
     property real sat: 0
     property real val: 1
     property bool editing: false
+    property string hexInput: ""
+    property bool hexInvalid: false
     signal picked(color value)
 
     function hex2(n) {
         var s = Math.round(Math.max(0, Math.min(255, n))).toString(16).toUpperCase();
         return s.length < 2 ? "0" + s : s;
     }
-    readonly property string hexText: "#" + hex2(value.r * 255) + hex2(value.g * 255) + hex2(value.b * 255)
+    function toHex(c) {
+        return "#" + hex2(c.r * 255) + hex2(c.g * 255) + hex2(c.b * 255);
+    }
+    readonly property string hexText: toHex(value)
+
+    /*! 接受 #RRGGBB（# 可省），键入时只认六位；回车/失焦/确定再接受 #RGB 简写。 */
+    function normalizeHex(text, allowShort) {
+        var s = String(text).trim();
+        if (s.length > 0 && s.charAt(0) === "#")
+            s = s.substring(1);
+        if (/^[0-9a-fA-F]{6}$/.test(s))
+            return "#" + s.toUpperCase();
+        if (allowShort && /^[0-9a-fA-F]{3}$/.test(s)) {
+            var r = s.charAt(0), g = s.charAt(1), b = s.charAt(2);
+            return ("#" + r + r + g + g + b + b).toUpperCase();
+        }
+        return "";
+    }
+
+    function colorFromHex(normalized) {
+        return Qt.rgba(parseInt(normalized.substr(1, 2), 16) / 255,
+                       parseInt(normalized.substr(3, 2), 16) / 255,
+                       parseInt(normalized.substr(5, 2), 16) / 255, 1);
+    }
 
     function syncFromValue() {
         var hsv = Constants.rgbToHsv(root.value);
         root.hue = hsv.h; root.sat = hsv.s; root.val = hsv.v;
+        root.hexInput = root.toHex(root.value);
+        root.hexInvalid = false;
     }
 
     function emitHsv() {
         var c = Constants.rgbFromHsv(root.hue, root.sat, root.val, 1);
+        root.hexInput = root.toHex(c);
+        root.hexInvalid = false;
         root.editing = true;
         root.picked(c);
         Qt.callLater(function() { root.editing = false; });
+    }
+
+    function applyHexInput(text, finalize) {
+        var normalized = root.normalizeHex(text, finalize);
+        if (normalized.length === 0) {
+            root.hexInvalid = true;
+            return false;
+        }
+        var c = root.colorFromHex(normalized);
+        var hsv = Constants.rgbToHsv(c);
+        /* 灰阶/黑色没有色相：保留当前色相旋钮的位置，之后拖饱和度/明度仍从原色相出发 */
+        if (hsv.s > 0.00001)
+            root.hue = hsv.h;
+        root.sat = hsv.s;
+        root.val = hsv.v;
+        root.hexInput = finalize ? normalized : String(text);
+        root.hexInvalid = false;
+        root.editing = true;
+        root.picked(c);
+        Qt.callLater(function() { root.editing = false; });
+        return true;
+    }
+
+    function finishHexEdit() {
+        var normalized = root.normalizeHex(hexField.text, true);
+        if (normalized.length > 0)
+            root.applyHexInput(normalized, true);
+        else
+            root.hexInvalid = true;
     }
 
     function openPicker() {
@@ -81,6 +139,11 @@ Item {
         modal: false
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onOpened: Qt.callLater(function() { hexField.forceActiveFocus(); hexField.selectAll(); })
+        onClosed: {
+            root.hexInput = root.hexText;
+            root.hexInvalid = false;
+        }
 
         background: Rectangle {
             radius: 16
@@ -181,12 +244,42 @@ Item {
                     color: root.value
                     border.width: 1; border.color: Constants.withAlpha(Constants.ink, 0.28)
                 }
-                Txt { x: 38; anchors.verticalCenter: parent.verticalCenter; width: 72; text: root.hexText; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.ink }
+                Rectangle {
+                    x: 38; anchors.verticalCenter: parent.verticalCenter
+                    width: 86; height: 30; radius: 8
+                    color: Constants.surfaceHigh
+                    border.width: 1
+                    border.color: root.hexInvalid ? Constants.danger
+                                : hexField.activeFocus ? Constants.accent : Constants.line
+
+                    TextInput {
+                        id: hexField
+                        anchors.fill: parent
+                        leftPadding: 8; rightPadding: 8
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Constants.ink
+                        selectionColor: Constants.accent
+                        selectedTextColor: Constants.accentInk
+                        font.family: Constants.fontFamily
+                        font.pixelSize: Constants.fsSmall
+                        font.weight: Font.DemiBold
+                        maximumLength: 7
+                        selectByMouse: true
+                        text: root.hexInput
+                        onActiveFocusChanged: if (activeFocus) selectAll()
+                        onTextEdited: {
+                            root.hexInput = text;
+                            root.applyHexInput(text, false);
+                        }
+                        onAccepted: root.finishHexEdit()
+                        onEditingFinished: root.finishHexEdit()
+                    }
+                }
 
                 Rectangle {
                     id: cancelButton
                     anchors.right: okButton.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
-                    width: 54; height: 30; radius: 8
+                    width: 48; height: 30; radius: 8
                     color: cancelHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
                     border.width: 1; border.color: Constants.line
                     Txt { anchors.centerIn: parent; text: "取消"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
@@ -199,6 +292,8 @@ Item {
                             root.hue = Constants.rgbToHsv(root.originalColor).h;
                             root.sat = Constants.rgbToHsv(root.originalColor).s;
                             root.val = Constants.rgbToHsv(root.originalColor).v;
+                            root.hexInput = root.toHex(root.originalColor);
+                            root.hexInvalid = false;
                             Qt.callLater(function() { root.editing = false; });
                             popup.close();
                         }
@@ -208,11 +303,21 @@ Item {
                 Rectangle {
                     id: okButton
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                    width: 56; height: 30; radius: 8
+                    width: 50; height: 30; radius: 8
                     color: okHover.hovered ? Constants.accentHover : Constants.accent
                     Txt { anchors.centerIn: parent; text: "确定"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.accentInk }
                     HoverHandler { id: okHover; cursorShape: Qt.PointingHandCursor }
-                    MouseArea { anchors.fill: parent; onClicked: popup.close() }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            if (root.applyHexInput(hexField.text, true)) {
+                                popup.close();
+                            } else {
+                                hexField.forceActiveFocus();
+                                hexField.selectAll();
+                            }
+                        }
+                    }
                 }
             }
         }
