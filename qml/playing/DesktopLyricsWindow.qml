@@ -51,7 +51,7 @@ Window {
     readonly property real resizeMargin: 6
     readonly property real stageHeaderHeight: root.toolbarInset + root.toolbarHeight + root.toolbarGap
     readonly property int panelPadV: 14
-    readonly property var lyricColorPresets: ["#FFFFFF", "#38BDF8", "#FDE047", "#F9A8D4", "#86EFAC", "#FB923C"]
+    readonly property var lyricColorPresets: Constants.lyricColorPresets
 
     /* ── 歌词舞台与窗口尺寸 ───────────────────────────────────
        歌词显示区（舞台）是窗口顶部一块独立于逐句内容的矩形：换句、换行不再
@@ -188,7 +188,7 @@ Window {
     readonly property int primaryPixelSize: hint ? Math.max(16, Math.round(currentFontSize * 0.6))
                                                  : currentFontSize
     readonly property int secondaryPixelSize: nextFontSize
-    readonly property color primaryColor: root.hint ? "#FFFFFF" : root.currentColor
+    readonly property color primaryColor: root.hint ? Constants.accentInk : root.currentColor
     readonly property real primaryFillOpacity: root.textOpacity
                                                * (root.hint || root.waitingFirstLine ? 0.72 : 1.0)
     readonly property int primaryWeight: root.hint || root.waitingFirstLine ? Font.Normal : Font.Bold
@@ -952,8 +952,8 @@ Window {
             anchors.fill: parent
             radius: 16
             color: button.hovered
-                   ? (button.danger ? "#4DFF5C7A" : "#40FFFFFF")
-                   : (button.active ? "#3338BDF8" : "transparent")
+                   ? (button.danger ? Constants.withAlpha(Constants.danger, 0.30) : Constants.withAlpha(Constants.ink, 0.25))
+                   : (button.active ? Constants.withAlpha(Constants.accent, 0.20) : "transparent")
             Behavior on color { ColorAnimation { duration: 90 } }
         }
 
@@ -962,7 +962,7 @@ Window {
             anchors.centerIn: parent
             name: button.glyph
             size: 17
-            color: button.active ? "#38BDF8" : (button.danger && button.hovered ? "#FF9AAE" : "#F4F4F5")
+            color: button.active ? Constants.accent : (button.danger && button.hovered ? Constants.dangerInk : Constants.ink)
         }
 
         Text {
@@ -972,7 +972,7 @@ Window {
             font.family: Constants.fontFamily
             font.pixelSize: 12
             font.weight: Font.DemiBold
-            color: "#F4F4F5"
+            color: Constants.ink
             horizontalAlignment: Text.AlignHCenter
         }
     }
@@ -991,10 +991,10 @@ Window {
         width: 36
         height: 28
         radius: 8
-        color: !step.available ? "#0DFFFFFF"
-                               : (step.pressed ? "#5538BDF8" : (step.hovered ? "#40FFFFFF" : "#1AFFFFFF"))
+        color: !step.available ? Constants.withAlpha(Constants.ink, 0.05)
+                               : (step.pressed ? Constants.withAlpha(Constants.accent, 0.33) : (step.hovered ? Constants.withAlpha(Constants.ink, 0.25) : Constants.withAlpha(Constants.ink, 0.10)))
         border.width: 1
-        border.color: step.hovered ? "#99FFFFFF" : "#33FFFFFF"
+        border.color: step.hovered ? Constants.withAlpha(Constants.ink, 0.60) : Constants.withAlpha(Constants.ink, 0.20)
         opacity: step.available ? 1.0 : 0.38
         Behavior on color { ColorAnimation { duration: 70 } }
 
@@ -1004,7 +1004,7 @@ Window {
             font.family: Constants.fontFamily
             font.pixelSize: 12
             font.weight: Font.DemiBold
-            color: "#F4F4F5"
+            color: Constants.ink
         }
     }
 
@@ -1030,7 +1030,7 @@ Window {
                 objectName: "desktopLyricsStageBackdrop"
                 anchors.fill: parent
                 radius: 18
-                color: "#A6000000"
+                color: Constants.lyricsBackdrop
                 opacity: root.toolbarShown ? 1 : 0
                 visible: opacity > 0.01
                 Behavior on opacity {
@@ -1063,7 +1063,7 @@ Window {
                 color: root.primaryColor
                 opacity: root.primaryFillOpacity
                 style: Text.Outline
-                styleColor: "#D9000000"
+                styleColor: Constants.textShadowStrong
                 Behavior on color {
                     enabled: !Constants.suppressColorAnimation
                     ColorAnimation { duration: 130 }
@@ -1085,7 +1085,7 @@ Window {
                 color: root.nextColor
                 opacity: root.textOpacity * 0.78
                 style: Text.Outline
-                styleColor: "#B3000000"
+                styleColor: Constants.textShadowSoft
             }
         }
 
@@ -1120,7 +1120,7 @@ Window {
                     color: isPrimary ? root.primaryColor : root.nextColor
                     opacity: isPrimary ? root.primaryFillOpacity : root.textOpacity * 0.78
                     style: Text.Outline
-                    styleColor: isPrimary ? "#D9000000" : "#B3000000"
+                    styleColor: isPrimary ? Constants.textShadowStrong : Constants.textShadowSoft
                 }
             }
         }
@@ -1135,9 +1135,9 @@ Window {
             width: toolbarRow.implicitWidth + 20
             height: root.toolbarHeight
             radius: height / 2
-            color: "#D911151A"
+            color: Constants.lyricsToolbar
             border.width: 1
-            border.color: "#40FFFFFF"
+            border.color: Constants.withAlpha(Constants.ink, 0.25)
 
             opacity: root.toolbarShown ? 1 : 0
             visible: opacity > 0.01
@@ -1175,7 +1175,7 @@ Window {
                         anchors.centerIn: parent
                         width: 1
                         height: 16
-                        color: "#33FFFFFF"
+                        color: Constants.withAlpha(Constants.ink, 0.20)
                     }
                 }
 
@@ -1211,9 +1211,9 @@ Window {
             height: (root.fontPickerOpen ? fontPickerColumn.implicitHeight : panelColumn.implicitHeight)
                     + root.panelPadV * 2
             radius: 16
-            color: "#E611151A"
+            color: Constants.lyricsPanel
             border.width: 1
-            border.color: "#40FFFFFF"
+            border.color: Constants.withAlpha(Constants.ink, 0.25)
             visible: root.settingsOpen && !root.locked
             onHeightChanged: if (root.settingsOpen && !root.resizingByUser) root.syncOuterSize()
 
@@ -1234,15 +1234,15 @@ Window {
                         height: 28
                         spacing: 8
 
-                        Text { width: 32; height: 28; verticalAlignment: Text.AlignVCenter; text: "字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
-                        Text { width: 120; height: 28; verticalAlignment: Text.AlignVCenter; text: DesktopLyrics.fontFamily; elide: Text.ElideRight; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                        Text { width: 32; height: 28; verticalAlignment: Text.AlignVCenter; text: "字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.inkSoft }
+                        Text { width: 120; height: 28; verticalAlignment: Text.AlignVCenter; text: DesktopLyrics.fontFamily; elide: Text.ElideRight; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.ink }
                         Rectangle {
                             id: fontButton
                             width: 86; height: 28; radius: 8
-                            color: root.hoveredControl === "font" ? "#40FFFFFF" : "#1AFFFFFF"
+                            color: root.hoveredControl === "font" ? Constants.withAlpha(Constants.ink, 0.25) : Constants.withAlpha(Constants.ink, 0.10)
                             border.width: 1
-                            border.color: root.hoveredControl === "font" ? "#99FFFFFF" : "#33FFFFFF"
-                            Text { anchors.centerIn: parent; text: "选择字体…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                            border.color: root.hoveredControl === "font" ? Constants.withAlpha(Constants.ink, 0.60) : Constants.withAlpha(Constants.ink, 0.20)
+                            Text { anchors.centerIn: parent; text: "选择字体…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.ink }
                         }
                     }
 
@@ -1250,20 +1250,20 @@ Window {
                         height: 28
                         spacing: 6
 
-                        Text { width: 32; height: 28; verticalAlignment: Text.AlignVCenter; text: "排版"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        Text { width: 32; height: 28; verticalAlignment: Text.AlignVCenter; text: "排版"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.inkSoft }
                         Rectangle {
                             id: layoutHorizontalButton
                             width: 58; height: 28; radius: 8
                             readonly property bool selected: !DesktopLyrics.verticalLayout
-                            color: selected ? "#38BDF8" : (root.hoveredControl === "layoutH" ? "#40FFFFFF" : "#1AFFFFFF")
-                            Text { anchors.centerIn: parent; text: "横向"; font.family: Constants.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: parent.selected ? "#0B1116" : "#E5E7EB" }
+                            color: selected ? Constants.accent : (root.hoveredControl === "layoutH" ? Constants.withAlpha(Constants.ink, 0.25) : Constants.withAlpha(Constants.ink, 0.10))
+                            Text { anchors.centerIn: parent; text: "横向"; font.family: Constants.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: parent.selected ? Constants.accentInk : Constants.ink }
                         }
                         Rectangle {
                             id: layoutVerticalButton
                             width: 58; height: 28; radius: 8
                             readonly property bool selected: DesktopLyrics.verticalLayout
-                            color: selected ? "#38BDF8" : (root.hoveredControl === "layoutV" ? "#40FFFFFF" : "#1AFFFFFF")
-                            Text { anchors.centerIn: parent; text: "纵向"; font.family: Constants.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: parent.selected ? "#0B1116" : "#E5E7EB" }
+                            color: selected ? Constants.accent : (root.hoveredControl === "layoutV" ? Constants.withAlpha(Constants.ink, 0.25) : Constants.withAlpha(Constants.ink, 0.10))
+                            Text { anchors.centerIn: parent; text: "纵向"; font.family: Constants.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: parent.selected ? Constants.accentInk : Constants.ink }
                         }
                     }
                 }
@@ -1278,14 +1278,14 @@ Window {
                         height: 28
                         spacing: 6
 
-                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "当前句字号"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "当前句字号"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.inkSoft }
                         PanelStepButton {
                             id: currentFontDownButton
                             controlName: "curFontDown"
                             label: "A-"
                             available: root.currentFontSize > root.minCurrentFontSize
                         }
-                        Text { width: 34; height: 28; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: root.currentFontSize; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: "#F4F4F5" }
+                        Text { width: 34; height: 28; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: root.currentFontSize; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.ink }
                         PanelStepButton {
                             id: currentFontUpButton
                             controlName: "curFontUp"
@@ -1298,14 +1298,14 @@ Window {
                         height: 28
                         spacing: 6
 
-                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "下一句字号"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "下一句字号"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.inkSoft }
                         PanelStepButton {
                             id: nextFontDownButton
                             controlName: "nextFontDown"
                             label: "A-"
                             available: root.nextFontSize > root.minNextFontSize
                         }
-                        Text { width: 34; height: 28; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: root.nextFontSize; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: "#F4F4F5" }
+                        Text { width: 34; height: 28; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: root.nextFontSize; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.ink }
                         PanelStepButton {
                             id: nextFontUpButton
                             controlName: "nextFontUp"
@@ -1320,24 +1320,24 @@ Window {
                     height: 28
                     spacing: 8
 
-                    Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "窗口尺寸"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                    Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "窗口尺寸"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.inkSoft }
                     Text {
                         width: 138; height: 28; verticalAlignment: Text.AlignVCenter
                         text: Math.round(root.stageWidth) + " × " + Math.round(root.stageHeight)
                               + (root.sizeCustomized ? "  自定义" : "  默认")
                         font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall
-                        color: root.sizeCustomized ? "#F4F4F5" : "#9CA3AF"
+                        color: root.sizeCustomized ? Constants.ink : Constants.inkMuted
                     }
                     Rectangle {
                         id: resetSizeButton
                         width: 104; height: 28; radius: 8
                         readonly property bool actionable: root.sizeCustomized
                         opacity: actionable ? 1.0 : 0.4
-                        color: !actionable ? "#0DFFFFFF"
-                                           : (root.hoveredControl === "resetSize" ? "#40FFFFFF" : "#1AFFFFFF")
+                        color: !actionable ? Constants.withAlpha(Constants.ink, 0.05)
+                                           : (root.hoveredControl === "resetSize" ? Constants.withAlpha(Constants.ink, 0.25) : Constants.withAlpha(Constants.ink, 0.10))
                         border.width: 1
-                        border.color: actionable && root.hoveredControl === "resetSize" ? "#99FFFFFF" : "#33FFFFFF"
-                        Text { anchors.centerIn: parent; text: "恢复默认尺寸"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                        border.color: actionable && root.hoveredControl === "resetSize" ? Constants.withAlpha(Constants.ink, 0.60) : Constants.withAlpha(Constants.ink, 0.20)
+                        Text { anchors.centerIn: parent; text: "恢复默认尺寸"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.ink }
                     }
                 }
 
@@ -1346,7 +1346,7 @@ Window {
                     height: 28
                     spacing: 8
 
-                    Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "当前句颜色"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                    Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "当前句颜色"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.inkSoft }
 
                     Row {
                         height: 28
@@ -1362,7 +1362,7 @@ Window {
                                     width: 20; height: 20; radius: 10
                                     color: modelData
                                     border.width: selected ? 2 : 1
-                                    border.color: selected ? "#FFFFFF" : "#40FFFFFF"
+                                    border.color: selected ? Constants.accentInk : Constants.withAlpha(Constants.ink, 0.25)
                                     scale: root.hoveredControl === "current" + index ? 1.15 : 1.0
                                     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
                                 }
@@ -1373,10 +1373,10 @@ Window {
                     Rectangle {
                         id: currentCustomButton
                         width: 68; height: 28; radius: 8
-                        color: root.hoveredControl === "currentCustom" ? "#40FFFFFF" : "#1AFFFFFF"
+                        color: root.hoveredControl === "currentCustom" ? Constants.withAlpha(Constants.ink, 0.25) : Constants.withAlpha(Constants.ink, 0.10)
                         border.width: 1
-                        border.color: root.hoveredControl === "currentCustom" ? "#99FFFFFF" : "#33FFFFFF"
-                        Text { anchors.centerIn: parent; text: "自定义…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                        border.color: root.hoveredControl === "currentCustom" ? Constants.withAlpha(Constants.ink, 0.60) : Constants.withAlpha(Constants.ink, 0.20)
+                        Text { anchors.centerIn: parent; text: "自定义…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.ink }
                     }
                 }
 
@@ -1385,7 +1385,7 @@ Window {
                     height: 28
                     spacing: 8
 
-                    Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "下一句颜色"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                    Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "下一句颜色"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.inkSoft }
 
                     Row {
                         height: 28
@@ -1401,7 +1401,7 @@ Window {
                                     width: 20; height: 20; radius: 10
                                     color: modelData
                                     border.width: selected ? 2 : 1
-                                    border.color: selected ? "#FFFFFF" : "#40FFFFFF"
+                                    border.color: selected ? Constants.accentInk : Constants.withAlpha(Constants.ink, 0.25)
                                     scale: root.hoveredControl === "next" + index ? 1.15 : 1.0
                                     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
                                 }
@@ -1412,10 +1412,10 @@ Window {
                     Rectangle {
                         id: nextCustomButton
                         width: 68; height: 28; radius: 8
-                        color: root.hoveredControl === "nextCustom" ? "#40FFFFFF" : "#1AFFFFFF"
+                        color: root.hoveredControl === "nextCustom" ? Constants.withAlpha(Constants.ink, 0.25) : Constants.withAlpha(Constants.ink, 0.10)
                         border.width: 1
-                        border.color: root.hoveredControl === "nextCustom" ? "#99FFFFFF" : "#33FFFFFF"
-                        Text { anchors.centerIn: parent; text: "自定义…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                        border.color: root.hoveredControl === "nextCustom" ? Constants.withAlpha(Constants.ink, 0.60) : Constants.withAlpha(Constants.ink, 0.20)
+                        Text { anchors.centerIn: parent; text: "自定义…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.ink }
                     }
                 }
 
@@ -1428,42 +1428,42 @@ Window {
                         height: 28
                         spacing: 8
 
-                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "不透明度"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "不透明度"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.inkSoft }
                         Item {
                             id: opacitySlider
                             width: 150; height: 28
                             readonly property real ratio: Math.max(0, Math.min(1, (DesktopLyrics.opacity - 0.2) / 0.8))
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: "#40FFFFFF" }
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * opacitySlider.ratio; height: 4; radius: 2; color: "#38BDF8" }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: Constants.withAlpha(Constants.ink, 0.25) }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * opacitySlider.ratio; height: 4; radius: 2; color: Constants.accent }
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 x: opacitySlider.ratio * (parent.width - width)
-                                width: 12; height: 12; radius: 6; color: "#FFFFFF"
+                                width: 12; height: 12; radius: 6; color: Constants.accentInk
                                 border.width: (root.sliderDragging || root.hoveredControl === "opacity") ? 2 : 0
-                                border.color: "#38BDF8"
+                                border.color: Constants.accent
                             }
                         }
-                        Text { width: 40; height: 28; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; text: Math.round(DesktopLyrics.opacity * 100) + "%"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        Text { width: 40; height: 28; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; text: Math.round(DesktopLyrics.opacity * 100) + "%"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.inkSoft }
                     }
 
                     Row {
                         height: 28
                         spacing: 8
 
-                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "显示下一句"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "显示下一句"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.inkSoft }
                         Item {
                             id: nextLineToggle
                             width: 44; height: 28
                             Rectangle {
                                 anchors.centerIn: parent
                                 width: 40; height: 22; radius: 11
-                                color: DesktopLyrics.showNextLine ? "#38BDF8" : "#4B5563"
+                                color: DesktopLyrics.showNextLine ? Constants.accent : Constants.inkFaint
                                 border.width: 1
-                                border.color: root.hoveredControl === "nextLine" ? "#FFFFFF" : "transparent"
+                                border.color: root.hoveredControl === "nextLine" ? Constants.accentInk : "transparent"
                                 Rectangle {
                                     y: 3
                                     x: DesktopLyrics.showNextLine ? parent.width - width - 3 : 3
-                                    width: 16; height: 16; radius: 8; color: "#FFFFFF"
+                                    width: 16; height: 16; radius: 8; color: Constants.accentInk
                                     Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                                 }
                             }
@@ -1487,9 +1487,9 @@ Window {
                     width: parent.width
                     height: 26
                     spacing: 8
-                    Text { width: 64; height: 26; verticalAlignment: Text.AlignVCenter; text: "选择字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsBody; font.weight: Font.DemiBold; color: "#F4F4F5" }
-                    Text { width: 272; height: 26; verticalAlignment: Text.AlignVCenter; text: root.fontCandidate; elide: Text.ElideRight; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#38BDF8" }
-                    Text { width: parent.width - 64 - 272 - 16; height: 26; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; text: root.fontFamilies.length + " 款可用字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: "#8B93A1" }
+                    Text { width: 64; height: 26; verticalAlignment: Text.AlignVCenter; text: "选择字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsBody; font.weight: Font.DemiBold; color: Constants.ink }
+                    Text { width: 272; height: 26; verticalAlignment: Text.AlignVCenter; text: root.fontCandidate; elide: Text.ElideRight; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.accent }
+                    Text { width: parent.width - 64 - 272 - 16; height: 26; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; text: root.fontFamilies.length + " 款可用字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: Constants.inkMuted }
                 }
 
                 /* 列表 + 右侧实时预览 */
@@ -1504,9 +1504,9 @@ Window {
                         width: root.fontListWidth
                         height: root.fontListHeight
                         radius: 12
-                        color: "#A60B0E12"
+                        color: Constants.bgDeep
                         border.width: 1
-                        border.color: "#26FFFFFF"
+                        border.color: Constants.withAlpha(Constants.ink, 0.15)
                         clip: true
 
                         Column {
@@ -1524,14 +1524,14 @@ Window {
                                     height: root.fontRowHeight
                                     Rectangle {
                                         anchors.fill: parent
-                                        color: fontRow.selected ? "#3338BDF8" : (fontRow.hovered ? "#14FFFFFF" : "transparent")
+                                        color: fontRow.selected ? Constants.withAlpha(Constants.accent, 0.20) : (fontRow.hovered ? Constants.withAlpha(Constants.ink, 0.08) : "transparent")
                                         Behavior on color { ColorAnimation { duration: 70 } }
                                     }
                                     Rectangle {
                                         visible: fontRow.selected
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 3; height: 18; radius: 1.5
-                                        color: "#38BDF8"
+                                        color: Constants.accent
                                     }
                                     Text {
                                         anchors.left: parent.left; anchors.leftMargin: 14
@@ -1541,7 +1541,7 @@ Window {
                                         elide: Text.ElideRight
                                         font.family: modelData.name
                                         font.pixelSize: 16
-                                        color: fontRow.selected ? "#FFFFFF" : "#E5E7EB"
+                                        color: fontRow.selected ? Constants.ink : Constants.ink
                                     }
                                 }
                             }
@@ -1556,7 +1556,7 @@ Window {
                             y: 4
                             width: 16
                             height: root.fontListHeight - 8
-                            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 4; anchors.top: parent.top; anchors.bottom: parent.bottom; radius: 2; color: "#1FFFFFFF" }
+                            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 4; anchors.top: parent.top; anchors.bottom: parent.bottom; radius: 2; color: Constants.withAlpha(Constants.ink, 0.12) }
                             Rectangle {
                                 id: fontScrollThumb
                                 objectName: "desktopFontScrollThumb"
@@ -1565,7 +1565,7 @@ Window {
                                 height: root.fontScrollThumbHeight
                                 radius: width / 2
                                 y: root.fontMaxFirstIndex <= 0 ? 0 : (parent.height - height) * root.fontFirstVisible / root.fontMaxFirstIndex
-                                color: (root.fontScrollDragging || root.hoveredControl === "fontScroll") ? "#38BDF8" : "#80FFFFFF"
+                                color: (root.fontScrollDragging || root.hoveredControl === "fontScroll") ? Constants.accent : Constants.withAlpha(Constants.ink, 0.50)
                             }
                         }
                     }
@@ -1576,15 +1576,16 @@ Window {
                         width: root.fontPreviewWidth
                         height: root.fontListHeight
                         radius: 12
-                        color: "#A60B0E12"
+                        /* 预览模拟真实歌词舞台的深色半透明底，彩色歌词字在浅色主题也清晰。 */
+                        color: Constants.lyricsBackdrop
                         border.width: 1
-                        border.color: "#3338BDF8"
+                        border.color: Constants.withAlpha(Constants.accent, 0.20)
 
                         Column {
                             anchors.centerIn: parent
                             width: parent.width - 16
                             spacing: 6
-                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "实时预览"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: "#8B93A1" }
+                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "实时预览"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: Constants.accentInk; opacity: 0.72 }
                             Text {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
@@ -1609,7 +1610,7 @@ Window {
                                 opacity: 0.78
                             }
                             Item { width: 1; height: 2 }
-                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: root.fontCandidate; elide: Text.ElideMiddle; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: "#8B93A1" }
+                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: root.fontCandidate; elide: Text.ElideMiddle; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: Constants.accentInk; opacity: 0.62 }
                         }
                     }
                 }
@@ -1619,23 +1620,23 @@ Window {
                     width: parent.width
                     height: 30
                     spacing: 10
-                    Text { width: 200; height: 30; verticalAlignment: Text.AlignVCenter; text: "滚轮或拖动滑块浏览字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: "#8B93A1" }
+                    Text { width: 200; height: 30; verticalAlignment: Text.AlignVCenter; text: "滚轮或拖动滑块浏览字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: Constants.inkMuted }
                     Item { width: Math.max(0, parent.width - 200 - 72 - 84 - 30); height: 1 }
                     Rectangle {
                         id: fontCancelButton
                         objectName: "desktopFontCancel"
                         width: 72; height: 30; radius: 8
-                        color: root.hoveredControl === "fontCancel" ? "#40FFFFFF" : "#1AFFFFFF"
+                        color: root.hoveredControl === "fontCancel" ? Constants.withAlpha(Constants.ink, 0.25) : Constants.withAlpha(Constants.ink, 0.10)
                         border.width: 1
-                        border.color: root.hoveredControl === "fontCancel" ? "#99FFFFFF" : "#33FFFFFF"
-                        Text { anchors.centerIn: parent; text: "取消"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                        border.color: root.hoveredControl === "fontCancel" ? Constants.withAlpha(Constants.ink, 0.60) : Constants.withAlpha(Constants.ink, 0.20)
+                        Text { anchors.centerIn: parent; text: "取消"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.ink }
                     }
                     Rectangle {
                         id: fontApplyButton
                         objectName: "desktopFontApply"
                         width: 84; height: 30; radius: 8
-                        color: root.hoveredControl === "fontApply" ? "#7DD3FC" : "#38BDF8"
-                        Text { anchors.centerIn: parent; text: "应用"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: "#0B1116" }
+                        color: root.hoveredControl === "fontApply" ? Constants.accentHover : Constants.accent
+                        Text { anchors.centerIn: parent; text: "应用"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.accentInk }
                     }
                 }
             }

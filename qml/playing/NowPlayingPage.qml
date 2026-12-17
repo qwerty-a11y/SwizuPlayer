@@ -34,9 +34,7 @@ Item {
        0.62 / 0.68 只够盖住底图的亮部，遇到高对比的封面（大片白、纯色块）
        正文还是会陷进去。压到 0.74 / 0.80 之后最亮的区域也被压到 26% / 20%，
        17 px 的歌词在这层底色上始终有余量。 */
-    readonly property color themeTint: Constants.dark
-                                        ? Qt.rgba(0.02, 0.02, 0.02, 0.74)
-                                        : Qt.rgba(1, 1, 1, 0.80)
+    readonly property color themeTint: Constants.mediaTint
 
     z: 5
 

@@ -84,7 +84,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#B3000000"
+        color: Constants.scrim
 
         MouseArea {
             anchors.fill: parent
@@ -156,13 +156,13 @@ Item {
                     Rectangle {
                         anchors.fill: parent
                         radius: Constants.radiusM
-                        color: coverHover.hovered ? "#66000000" : "transparent"
+                        color: coverHover.hovered ? Constants.scrimLight : "transparent"
 
                         IconGlyph {
                             anchors.centerIn: parent
                             name: "palette"
                             size: 20
-                            color: "#FFFFFF"
+                            color: Constants.accentInk
                             visible: coverHover.hovered
                         }
 
@@ -262,7 +262,7 @@ Item {
                     color: Constants.ink
                     selectByMouse: true
                     selectionColor: Constants.accent
-                    selectedTextColor: "#FFFFFF"
+                    selectedTextColor: Constants.accentInk
 
                     Text {
                         anchors.fill: parent
@@ -320,7 +320,7 @@ Item {
                         text: root.editing ? "保存" : "创建"
                         font.pixelSize: Constants.fsSmall
                         font.weight: Font.DemiBold
-                        color: "#FFFFFF"
+                        color: Constants.accentInk
                     }
 
                     HoverHandler { id: okHover; cursorShape: Qt.PointingHandCursor }

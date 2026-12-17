@@ -37,7 +37,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#B3000000"
+        color: Constants.scrim
     }
 
     Rectangle {
@@ -112,7 +112,7 @@ Item {
                         text: "完全缺失（" + Health.invalidEntries.length + "）"
                         font.pixelSize: Constants.fsSmall
                         font.weight: Font.DemiBold
-                        color: root.tab === 0 ? "#FFFFFF" : Constants.ink
+                        color: root.tab === 0 ? Constants.accentInk : Constants.ink
                     }
                     MouseArea { anchors.fill: parent; onClicked: root.tab = 0 }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -131,7 +131,7 @@ Item {
                         text: "至少一个副本可用（" + Health.validEntries.length + "）"
                         font.pixelSize: Constants.fsSmall
                         font.weight: Font.DemiBold
-                        color: root.tab === 1 ? "#FFFFFF" : Constants.ink
+                        color: root.tab === 1 ? Constants.accentInk : Constants.ink
                     }
                     MouseArea { anchors.fill: parent; onClicked: root.tab = 1 }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -331,7 +331,7 @@ Item {
                             color: updateOneHover.hovered && root.selectedInvalidId > 0 && !root.busy
                                    ? Constants.accentHover : Constants.accent
                             opacity: (root.selectedInvalidId > 0 && !root.busy) ? 1.0 : 0.4
-                            Txt { anchors.centerIn: parent; text: "更新所选条目…"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                            Txt { anchors.centerIn: parent; text: "更新所选条目…"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.accentInk }
                             HoverHandler { id: updateOneHover; cursorShape: Qt.PointingHandCursor }
                             MouseArea {
                                 anchors.fill: parent
@@ -344,9 +344,9 @@ Item {
                             Layout.preferredHeight: 34
                             Layout.preferredWidth: 158
                             radius: Constants.radiusS + 2
-                            color: removeAllHover.hovered ? "#C81E44" : Constants.danger
+                            color: removeAllHover.hovered ? Constants.dangerHover : Constants.danger
                             opacity: (Health.invalidEntries.length > 0 && !root.busy) ? 1.0 : 0.4
-                            Txt { anchors.centerIn: parent; text: "移除所有不可用曲目…"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                            Txt { anchors.centerIn: parent; text: "移除所有不可用曲目…"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.accentInk }
                             HoverHandler { id: removeAllHover; cursorShape: Qt.PointingHandCursor }
                             MouseArea {
                                 anchors.fill: parent

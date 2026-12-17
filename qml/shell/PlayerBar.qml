@@ -181,7 +181,7 @@ Rectangle {
                             anchors.centerIn: parent
                             name: Player.playing ? "pause" : "play"
                             size: 20
-                            color: "#FFFFFF"
+                            color: Constants.accentInk
                             anchors.horizontalCenterOffset: Player.playing ? 0 : 1.5
                         }
 

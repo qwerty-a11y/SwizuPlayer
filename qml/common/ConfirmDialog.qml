@@ -25,7 +25,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#B3000000"
+        color: Constants.scrim
 
         MouseArea {
             anchors.fill: parent
@@ -108,7 +108,7 @@ Item {
                     height: 34
                     radius: Constants.radiusS + 2
                     color: root.danger
-                           ? (confirmHover.hovered ? "#C81E44" : Constants.danger)
+                           ? (confirmHover.hovered ? Constants.dangerHover : Constants.danger)
                            : (confirmHover.hovered ? Constants.accentHover : Constants.accent)
 
                     Txt {
@@ -116,7 +116,7 @@ Item {
                         text: root.confirmText
                         font.pixelSize: Constants.fsSmall
                         font.weight: Font.DemiBold
-                        color: "#FFFFFF"
+                        color: Constants.accentInk
                     }
 
                     HoverHandler { id: confirmHover; cursorShape: Qt.PointingHandCursor }

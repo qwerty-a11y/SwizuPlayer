@@ -263,6 +263,7 @@ qt_add_qml_module(appSwizuPlayer
         qml/settings/LoudnessDialog.qml
         qml/settings/SettingRow.qml
         qml/settings/ToggleSwitch.qml
+        qml/settings/ThemeColorField.qml
         qml/settings/LibraryHealthDialog.qml
 
         # 窗口骨架：主框架、侧栏、播放条、右键菜单、提示

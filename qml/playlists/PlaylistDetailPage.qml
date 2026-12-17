@@ -328,7 +328,7 @@ Item {
                                 IconGlyph {
                                     name: "play"
                                     size: 16
-                                    color: "#FFFFFF"
+                                    color: Constants.accentInk
                                     anchors.verticalCenter: parent.verticalCenter
                                     anchors.horizontalCenterOffset: 1
                                 }
@@ -336,7 +336,7 @@ Item {
                                     text: "播放全部"
                                     font.pixelSize: 13
                                     font.weight: Font.DemiBold
-                                    color: "#FFFFFF"
+                                    color: Constants.accentInk
                                 }
                             }
 
@@ -463,7 +463,7 @@ Item {
                     Layout.preferredHeight: 30
                     radius: Constants.radiusS + 2
                     color: trackTable.selectedCount > 0
-                           ? (batchDelHover.hovered ? "#C81E44" : Constants.danger)
+                           ? (batchDelHover.hovered ? Constants.dangerHover : Constants.danger)
                            : Constants.surfaceHigh
                     border.width: 1
                     border.color: trackTable.selectedCount > 0 ? "transparent" : Constants.line
@@ -473,7 +473,7 @@ Item {
                         text: "移除"
                         font.pixelSize: Constants.fsSmall
                         font.weight: Font.DemiBold
-                        color: trackTable.selectedCount > 0 ? "#FFFFFF" : Constants.inkFaint
+                        color: trackTable.selectedCount > 0 ? Constants.accentInk : Constants.inkFaint
                     }
 
                     HoverHandler { id: batchDelHover; cursorShape: Qt.PointingHandCursor }

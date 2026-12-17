@@ -97,7 +97,7 @@ Item {
     /* ── 遮罩 ─────────────────────────────── */
     Rectangle {
         anchors.fill: parent
-        color: "#B3000000"
+        color: Constants.scrim
 
         MouseArea {
             anchors.fill: parent
@@ -827,7 +827,7 @@ Item {
         id: detailLayer
 
         anchors.fill: parent
-        color: "#99000000"
+        color: Constants.scrimSoft
         visible: root.detailIndex >= 0 && root.detailIndex < root.rows.length
         z: 10
 
@@ -1221,7 +1221,7 @@ Item {
                             text: "确定"
                             font.pixelSize: Constants.fsSmall
                             font.weight: Font.DemiBold
-                            color: "#FFFFFF"
+                            color: Constants.accentInk
                         }
 
                         HoverHandler { id: detailOkHover; cursorShape: Qt.PointingHandCursor }

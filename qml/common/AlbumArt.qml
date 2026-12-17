@@ -55,7 +55,7 @@ Item {
         id: maskShape
         anchors.fill: parent
         radius: root.radius
-        color: "#FFFFFFFF"
+        color: Constants.maskColor
         antialiasing: true
         visible: false
         layer.enabled: true

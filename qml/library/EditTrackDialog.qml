@@ -37,7 +37,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#B3000000"
+        color: Constants.scrim
 
         MouseArea {
             anchors.fill: parent
@@ -219,7 +219,7 @@ Item {
                         text: "保存"
                         font.pixelSize: Constants.fsSmall
                         font.weight: Font.DemiBold
-                        color: "#FFFFFF"
+                        color: Constants.accentInk
                     }
 
                     HoverHandler { id: saveHover; cursorShape: Qt.PointingHandCursor }
@@ -262,7 +262,7 @@ Item {
                     width: 100
                     height: 34
                     radius: Constants.radiusS + 2
-                    color: deleteHover.hovered ? "#3A1620" : Constants.surfaceHigh
+                    color: deleteHover.hovered ? Constants.dangerSoft : Constants.surfaceHigh
                     border.width: 1
                     border.color: deleteHover.hovered ? Constants.danger : Constants.line
 

@@ -117,7 +117,7 @@ Item {
                     text: "导入文件"
                     font.pixelSize: Constants.fsSmall
                     font.weight: Font.DemiBold
-                    color: "#FFFFFF"
+                    color: Constants.accentInk
                 }
 
                 HoverHandler { id: importHover; cursorShape: Qt.PointingHandCursor }
@@ -172,7 +172,7 @@ Item {
                     text: table.selectionMode ? "完成" : "多选"
                     font.pixelSize: Constants.fsSmall
                     font.weight: table.selectionMode ? Font.DemiBold : Font.Normal
-                    color: table.selectionMode ? "#FFFFFF" : Constants.ink
+                    color: table.selectionMode ? Constants.accentInk : Constants.ink
                 }
 
                 HoverHandler { id: multiHover; cursorShape: Qt.PointingHandCursor }
@@ -353,14 +353,14 @@ Item {
                 width: 78
                 height: 30
                 radius: Constants.radiusS + 2
-                color: batchDelHover.hovered ? "#C81E44" : Constants.danger
+                color: batchDelHover.hovered ? Constants.dangerHover : Constants.danger
 
                 Txt {
                     anchors.centerIn: parent
                     text: "删除"
                     font.pixelSize: Constants.fsSmall
                     font.weight: Font.DemiBold
-                    color: "#FFFFFF"
+                    color: Constants.accentInk
                 }
 
                 HoverHandler { id: batchDelHover; cursorShape: Qt.PointingHandCursor }

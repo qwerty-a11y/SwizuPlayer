@@ -52,7 +52,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#B3000000"
+        color: Constants.scrim
 
         MouseArea {
             anchors.fill: parent

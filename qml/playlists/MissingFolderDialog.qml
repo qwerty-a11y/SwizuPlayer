@@ -31,7 +31,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#B3000000"
+        color: Constants.scrim
     }
 
     Rectangle {
@@ -109,7 +109,7 @@ Item {
                         text: "选择新目录…"
                         font.pixelSize: Constants.fsSmall
                         font.weight: Font.DemiBold
-                        color: "#FFFFFF"
+                        color: Constants.accentInk
                     }
                     HoverHandler { id: moveHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {
@@ -122,14 +122,14 @@ Item {
                     width: 92
                     height: 36
                     radius: Constants.radiusS + 2
-                    color: delHover.hovered ? "#C81E44" : Constants.danger
+                    color: delHover.hovered ? Constants.dangerHover : Constants.danger
 
                     Txt {
                         anchors.centerIn: parent
                         text: "删除歌单"
                         font.pixelSize: Constants.fsSmall
                         font.weight: Font.DemiBold
-                        color: "#FFFFFF"
+                        color: Constants.accentInk
                     }
                     HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {

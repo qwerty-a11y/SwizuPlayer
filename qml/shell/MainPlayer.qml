@@ -40,6 +40,9 @@ Item {
 
     Component.onCompleted: {
         /* 主题必须在其它界面初始化之前恢复 */
+        Constants.customBackgroundColor = String(Ui.value("customThemeBackgroundColor", Constants.customBackgroundColor.toString()));
+        Constants.customForegroundColor = String(Ui.value("customThemeForegroundColor", Constants.customForegroundColor.toString()));
+        Constants.customBackgroundImage = String(Ui.value("customThemeBackgroundImage", ""));
         Constants.themeMode = Ui.value("themeMode", 0);
     }
 
@@ -47,6 +50,24 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: Constants.bgBase
+    }
+
+    /* 自定义主题的背景图：原比例裁切铺满，叠一层由自定义背景色推导的薄纱，
+       保证文字对比度；侧栏、卡片、播放条在 Constants 中自动切到半透明版本。 */
+    Image {
+        anchors.fill: parent
+        source: Constants.hasCustomBackdrop ? Constants.customBackgroundImage : ""
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        cache: true
+        smooth: true
+        visible: Constants.hasCustomBackdrop
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: Constants.hasCustomBackdrop
+        color: Constants.backdropVeil
     }
 
     Item {

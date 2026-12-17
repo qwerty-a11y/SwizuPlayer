@@ -14,6 +14,41 @@ Item {
     property bool autoScan: Ui.value("autoScan", true)
     property bool dynamicCover: Ui.value("dynamicCover", true)
 
+    /* 自定义主题：颜色改动实时预览，短暂合并后写盘；背景图直接存文件 URL。 */
+    function setCustomForeground(c) {
+        Constants.customForegroundColor = c;
+        themeSaveTimer.restart();
+    }
+    function setCustomBackground(c) {
+        Constants.customBackgroundColor = c;
+        themeSaveTimer.restart();
+    }
+    function setCustomBackgroundImage(url) {
+        Constants.customBackgroundImage = String(url);
+        Ui.setValue("customThemeBackgroundImage", Constants.customBackgroundImage);
+    }
+    function activateTheme(i) {
+        /* 第一次进入自定义：从当前预设的前景/背景起调，不突然跳成另一套颜色。 */
+        if (i === 3 && !Ui.value("customThemeInitialized", false)) {
+            Constants.customBackgroundColor = Constants.backgroundSource;
+            Constants.customForegroundColor = Constants.foregroundSource;
+            Ui.setValue("customThemeBackgroundColor", Constants.customBackgroundColor.toString());
+            Ui.setValue("customThemeForegroundColor", Constants.customForegroundColor.toString());
+            Ui.setValue("customThemeInitialized", true);
+        }
+        Constants.switchTheme(i);
+        Ui.setValue("themeMode", i);
+    }
+    Timer {
+        id: themeSaveTimer
+        interval: 180
+        repeat: false
+        onTriggered: {
+            Ui.setValue("customThemeForegroundColor", Constants.customForegroundColor.toString());
+            Ui.setValue("customThemeBackgroundColor", Constants.customBackgroundColor.toString());
+        }
+    }
+
     /*! 请求打开全局均衡视图 */
     signal loudnessRequested()
     /*! 请求打开音乐库文件检查结果窗口 */
@@ -84,7 +119,7 @@ Item {
                             anchors.centerIn: parent
                             text: modelData
                             font.pixelSize: Constants.fsSmall
-                            color: parent.active ? "#FFFFFF" : Constants.ink
+                            color: parent.active ? Constants.accentInk : Constants.ink
                         }
 
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -475,10 +510,108 @@ Item {
                         title: "主题"
 
                         Segmented {
-                            options: ["深色", "浅色", "跟随系统"]
+                            options: ["深色", "浅色", "跟随系统", "自定义"]
                             currentIndex: Constants.themeMode
                             small: true
-                            onActivated: function(i) { Constants.switchTheme(i); Ui.setValue("themeMode", i); }
+                            onActivated: function(i) { root.activateTheme(i); }
+                        }
+                    }
+
+                    /* ── 自定义主题：背景图 + 前景色 + 背景色 ── */
+                    Rectangle {
+                        visible: Constants.themeMode === 3
+                        width: parent.width; height: 1
+                        color: Constants.lineSoft
+                    }
+
+                    SettingRow {
+                        visible: Constants.themeMode === 3
+                        width: parent.width
+                        title: "背景图"
+                        subtitle: "铺在整个应用底层；侧栏、卡片与播放条会半透明透出底图"
+
+                        Row {
+                            spacing: 10
+
+                            Rectangle {
+                                width: 96; height: 52; radius: Constants.radiusM
+                                color: Constants.surfaceHigh
+                                border.width: 1
+                                border.color: Constants.line
+                                clip: true
+
+                                Image {
+                                    anchors.fill: parent
+                                    source: Constants.hasCustomBackdrop ? Constants.customBackgroundImage : ""
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: false
+                                }
+                                Txt {
+                                    anchors.centerIn: parent
+                                    visible: !Constants.hasCustomBackdrop
+                                    text: "未选择"
+                                    font.pixelSize: Constants.fsTiny
+                                    color: Constants.inkFaint
+                                }
+                            }
+
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 96; height: 32; radius: Constants.radiusS + 2
+                                color: imgPickHover.hovered ? Constants.accentHover : Constants.accent
+
+                                Txt {
+                                    anchors.centerIn: parent
+                                    text: Constants.customBackgroundImage.length > 0 ? "更换图片…" : "选择图片…"
+                                    font.pixelSize: Constants.fsSmall
+                                    font.weight: Font.DemiBold
+                                    color: Constants.accentInk
+                                }
+                                HoverHandler { id: imgPickHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea { anchors.fill: parent; onClicked: themeBackgroundDialog.open() }
+                            }
+
+                            Rectangle {
+                                visible: Constants.customBackgroundImage.length > 0
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 72; height: 32; radius: Constants.radiusS + 2
+                                color: imgClearHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                                border.width: 1
+                                border.color: Constants.line
+
+                                Txt { anchors.centerIn: parent; text: "清除底图"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
+                                HoverHandler { id: imgClearHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea { anchors.fill: parent; onClicked: root.setCustomBackgroundImage("") }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: Constants.themeMode === 3
+                        width: parent.width; height: 1
+                        color: Constants.lineSoft
+                    }
+
+                    SettingRow {
+                        visible: Constants.themeMode === 3
+                        width: parent.width
+                        title: "前景色"
+                        subtitle: "文字、图标的颜色；强调色沿用它的色相"
+                        ThemeColorField {
+                            value: Constants.customForegroundColor
+                            onPicked: function(c) { root.setCustomForeground(c); }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: Constants.themeMode === 3
+                        width: parent.width
+                        title: "背景色"
+                        subtitle: "窗口、侧栏、卡片、分隔线与背景图薄纱都从它推导"
+                        ThemeColorField {
+                            value: Constants.customBackgroundColor
+                            onPicked: function(c) { root.setCustomBackground(c); }
                         }
                     }
 
@@ -887,7 +1020,7 @@ Item {
                                 text: Health.checking ? "正在检查…" : "一键检查"
                                 font.pixelSize: Constants.fsSmall
                                 font.weight: Font.DemiBold
-                                color: "#FFFFFF"
+                                color: Constants.accentInk
                             }
                             HoverHandler { id: checkHover; cursorShape: Qt.PointingHandCursor }
                             MouseArea {
@@ -945,6 +1078,14 @@ Item {
         title: "选择文件"
         fileMode: FileDialog.OpenFile
         onAccepted: Plugins.setSettingFromUrl(pluginId, settingKey, selectedFile)
+    }
+
+    FileDialog {
+        id: themeBackgroundDialog
+        title: "选择主题背景图"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["图片 (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"]
+        onAccepted: root.setCustomBackgroundImage(selectedFile)
     }
 
 }

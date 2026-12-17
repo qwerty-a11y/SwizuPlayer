@@ -150,14 +150,14 @@ Item {
                         IconGlyph {
                             name: "add"
                             size: 16
-                            color: "#FFFFFF"
+                            color: Constants.accentInk
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Txt {
                             text: "新建歌单"
                             font.pixelSize: 13
                             font.weight: Font.DemiBold
-                            color: "#FFFFFF"
+                            color: Constants.accentInk
                         }
                     }
 

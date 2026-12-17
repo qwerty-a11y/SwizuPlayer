@@ -29,8 +29,20 @@ QtObject {
         Adjusted = 4      // 只列出调过均衡的曲目
     }
 
-    /* ── 主题 ─────────────────────────────────── */
-    property int themeMode: 0                       // 0 深色 / 1 浅色 / 2 跟随系统
+    /* ── 主题 ───────────────────────────────────
+       只有「预设的前景色/背景色」是原始输入；下面所有界面颜色都由这一对颜色
+       用混色、提亮、压暗、旋转色相等方式推导。自定义主题直接把用户选的前景/
+       背景色作为输入，不再有哪一层界面自己写死颜色。 */
+    property int themeMode: 0                       // 0 深色 / 1 浅色 / 2 跟随系统 / 3 自定义
+
+    readonly property color presetDarkBackground: "#0A0A0A"
+    readonly property color presetDarkForeground: "#F2F6FA"
+    readonly property color presetLightBackground: "#F2F4FA"
+    readonly property color presetLightForeground: "#131A26"
+
+    property color customBackgroundColor: presetDarkBackground
+    property color customForegroundColor: presetDarkForeground
+    property string customBackgroundImage: ""
 
     /*! 主题切换期间临时关掉颜色过渡。
         否则正在高亮的元素会从旧主题色渐变到新主题色，
@@ -51,9 +63,79 @@ QtObject {
     }
 
     readonly property bool systemDark: Application.styleHints.colorScheme === Qt.Dark
-    readonly property bool dark: themeMode === 0 ? true
-                                : themeMode === 1 ? false
-                                : systemDark
+    readonly property bool presetDark: themeMode === 0 ? true
+                                      : themeMode === 1 ? false
+                                      : systemDark
+    readonly property bool dark: themeMode === 3
+                                 ? luminance(customBackgroundColor) < 0.45
+                                 : presetDark
+
+    /* ── 颜色推导工具 ─────────────────────────── */
+    function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+    function withAlpha(c, a) {
+        return Qt.rgba(clamp01(c.r), clamp01(c.g), clamp01(c.b), clamp01(a));
+    }
+
+    function mix(a, b, t) {
+        var k = clamp01(t);
+        return Qt.rgba(clamp01(a.r + (b.r - a.r) * k),
+                       clamp01(a.g + (b.g - a.g) * k),
+                       clamp01(a.b + (b.b - a.b) * k), 1);
+    }
+
+    function shade(c, factor) {
+        return Qt.rgba(clamp01(c.r * factor), clamp01(c.g * factor), clamp01(c.b * factor), 1);
+    }
+
+    function rgbToHsv(c) {
+        var r = c.r, g = c.g, b = c.b;
+        var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+        var h = 0;
+        if (d > 0.00001) {
+            if (max === r)
+                h = 60 * (((g - b) / d) % 6);
+            else if (max === g)
+                h = 60 * ((b - r) / d + 2);
+            else
+                h = 60 * ((r - g) / d + 4);
+        }
+        if (h < 0)
+            h += 360;
+        return { h: h, s: max <= 0.00001 ? 0 : d / max, v: max };
+    }
+
+    function rgbFromHsv(hue, sat, val, alpha) {
+        var h = ((hue % 360) + 360) % 360;
+        var s = clamp01(sat), v = clamp01(val);
+        var c = v * s;
+        var x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+        var m = v - c;
+        var r = 0, g = 0, b = 0;
+        if (h < 60)       { r = c; g = x; b = 0; }
+        else if (h < 120) { r = x; g = c; b = 0; }
+        else if (h < 180) { r = 0; g = c; b = x; }
+        else if (h < 240) { r = 0; g = x; b = c; }
+        else if (h < 300) { r = x; g = 0; b = c; }
+        else              { r = c; g = 0; b = x; }
+        return Qt.rgba(clamp01(r + m), clamp01(g + m), clamp01(b + m),
+                       alpha === undefined ? 1 : clamp01(alpha));
+    }
+
+    function brighten(c, amount) {
+        var hsv = rgbToHsv(c);
+        var k = clamp01(amount);
+        return rgbFromHsv(hsv.h, hsv.s * (1 - k * 0.5), hsv.v + (1 - hsv.v) * k, 1);
+    }
+
+    function luminance(c) {
+        return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    }
+
+    function rotateHue(c, degrees) {
+        var hsv = rgbToHsv(c);
+        return rgbFromHsv(hsv.h + degrees, hsv.s, hsv.v, 1);
+    }
 
     /* ── 基准尺寸 ─────────────────────────────── */
     readonly property int width: 1440
@@ -70,29 +152,94 @@ QtObject {
         就被横向撑开了。取图器那边对空哈希就是「给占位图并缩放到请求尺寸」。 */
     readonly property string coverPlaceholder: "image://swizu-cover/"
 
-    /* ── 色板 · 深色 / 浅色 ───────────────────── */
-    readonly property color bgBase: dark ? "#0A0A0A" : "#F2F4FA"
-    readonly property color bgDeep: dark ? "#050505" : "#E6EBF4"
-    readonly property color sidebar: dark ? "#0F0F0F" : "#FFFFFF"
-    readonly property color surface: dark ? "#161616" : "#FFFFFF"
-    readonly property color surfaceHigh: dark ? "#1F1F1F" : "#EEF2F9"
-    readonly property color surfaceHover: dark ? "#282828" : "#E2E8F3"
-    readonly property color line: dark ? "#2C2C2C" : "#DCE3EF"
-    readonly property color lineSoft: dark ? "#1C1C1C" : "#E9EEF7"
+    /* ── 派生色板 ───────────────────────────────
+       输入只有前景色与背景色。深色背景向亮处提面、浅色背景向白处提面，
+       文字逐级向背景混入得到次级/弱化文本；强调色沿用前景色相并提高饱和度，
+       警告色与辅助色由强调色旋转色相得到。 */
+    readonly property color backgroundSource: themeMode === 3
+                                              ? customBackgroundColor
+                                              : (presetDark ? presetDarkBackground : presetLightBackground)
+    readonly property color foregroundSource: themeMode === 3
+                                              ? customForegroundColor
+                                              : (presetDark ? presetDarkForeground : presetLightForeground)
 
-    readonly property color ink: dark ? "#F4F4F5" : "#131A26"
-    readonly property color inkMuted: dark ? "#9A9A9E" : "#5A6680"
-    readonly property color inkFaint: dark ? "#626266" : "#94A0B8"
+    readonly property color bgBase: backgroundSource
+    readonly property color bgDeep: dark ? shade(bgBase, 0.55) : shade(bgBase, 0.955)
 
-    /* 强调色与语义色两套主题共用同一值，只有承载它们的底色随主题变化 */
-    readonly property color accent: "#0B92DB"
-    readonly property color accentHover: "#0EA5E9"
-    readonly property color accentAlt: "#0D9488"
-    readonly property color accentSoft: dark ? "#0E2A3D" : "#E0F2FE"
-    readonly property color danger: "#F43F5E"
+    readonly property color sidebarSolid: dark ? brighten(bgBase, 0.025)
+                                               : mix(bgBase, brighten(bgBase, 1), 0.55)
+    readonly property color surfaceSolid: dark ? brighten(bgBase, 0.055)
+                                               : mix(bgBase, brighten(bgBase, 1), 0.72)
+    readonly property color surfaceHighSolid: dark ? brighten(bgBase, 0.09) : shade(bgBase, 0.965)
+    readonly property color surfaceHoverSolid: dark ? brighten(bgBase, 0.13) : shade(bgBase, 0.925)
 
-    /* 封面/缩略图上的叠加层，两套主题都用深色以压得住彩色 */
-    readonly property color badgeBg: dark ? "#66000000" : "#990B1A24"
+    /* 自定义背景图打开时，侧栏、卡片与播放条改为半透明，让同一张底图透出来；
+       透明度只作用在颜色 alpha 上，不改任何前景色。 */
+    readonly property bool hasCustomBackdrop: themeMode === 3 && customBackgroundImage.length > 0
+    readonly property color sidebar: hasCustomBackdrop ? withAlpha(sidebarSolid, dark ? 0.78 : 0.82) : sidebarSolid
+    readonly property color surface: hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.82 : 0.84) : surfaceSolid
+    readonly property color surfaceHigh: hasCustomBackdrop ? withAlpha(surfaceHighSolid, dark ? 0.78 : 0.80) : surfaceHighSolid
+    readonly property color surfaceHover: hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid
+    readonly property color backdropVeil: withAlpha(bgBase, dark ? 0.56 : 0.64)
+
+    readonly property color line: dark ? brighten(bgBase, 0.14) : shade(bgBase, 0.88)
+    readonly property color lineSoft: dark ? brighten(bgBase, 0.075) : shade(bgBase, 0.96)
+
+    readonly property color ink: foregroundSource
+    readonly property color inkSoft: mix(ink, bgBase, dark ? 0.16 : 0.20)
+    readonly property color inkMuted: mix(ink, bgBase, dark ? 0.38 : 0.32)
+    readonly property color inkFaint: mix(ink, bgBase, dark ? 0.66 : 0.55)
+
+    /* 强调色相：优先跟随前景色；前景接近无彩色时跟随背景色，二者都灰则用 210°。 */
+    readonly property real accentHue: {
+        var f = rgbToHsv(foregroundSource);
+        var b = rgbToHsv(backgroundSource);
+        if (f.s >= 0.06)
+            return f.h;
+        if (b.s >= 0.06)
+            return b.h;
+        return 210;
+    }
+    readonly property color accent: rgbFromHsv(accentHue, 0.82, dark ? 0.86 : 0.76)
+    readonly property color accentHover: rgbFromHsv(accentHue, 0.80, dark ? 0.96 : 0.88)
+    readonly property color accentAlt: rgbFromHsv(accentHue - 45, 0.74, dark ? 0.74 : 0.64)
+    readonly property color accentSoft: mix(bgBase, accent, dark ? 0.20 : 0.16)
+
+    readonly property real dangerHue: (accentHue + 144) % 360
+    readonly property color danger: rgbFromHsv(dangerHue, 0.74, dark ? 0.86 : 0.76)
+    readonly property color dangerHover: shade(danger, 0.84)
+    readonly property color dangerSoft: mix(bgBase, danger, dark ? 0.22 : 0.14)
+    readonly property color dangerInk: mix(danger, accentInk, 0.45)
+
+    /* 在强调色/语义色实底上的文字与图标：取前景、背景中更亮的那个。 */
+    readonly property color accentInk: mix(backgroundSource, foregroundSource,
+                                          luminance(foregroundSource) >= luminance(backgroundSource) ? 1 : 0)
+    readonly property color dangerInkOn: accentInk
+
+    /* 遮罩、描边、图片叠层同样从背景/前景推导，不另写黑色或白色。 */
+    readonly property color scrim: withAlpha(shade(backgroundSource, 0.06), dark ? 0.72 : 0.68)
+    readonly property color scrimSoft: withAlpha(shade(backgroundSource, 0.06), 0.60)
+    readonly property color scrimLight: withAlpha(shade(backgroundSource, 0.06), 0.40)
+    readonly property color mediaTint: withAlpha(bgBase, dark ? 0.78 : 0.82)
+    readonly property color maskColor: withAlpha(accentInk, 1.0)
+    readonly property color badgeBg: withAlpha(shade(backgroundSource, dark ? 0.35 : 0.12), dark ? 0.42 : 0.62)
+
+    /* 桌面歌词的浮层 chrome 也跟随主题；歌词正文颜色仍是独立的用户偏好。 */
+    readonly property color lyricsPanel: withAlpha(surfaceSolid, dark ? 0.94 : 0.96)
+    readonly property color lyricsToolbar: withAlpha(surfaceSolid, dark ? 0.86 : 0.92)
+    readonly property color lyricsBackdrop: withAlpha(shade(backgroundSource, dark ? 0.18 : 0.10), dark ? 0.68 : 0.76)
+    readonly property color textShadowStrong: withAlpha(shade(backgroundSource, 0.05), 0.85)
+    readonly property color textShadowSoft: withAlpha(shade(backgroundSource, 0.05), 0.70)
+
+    /* 歌词取色板的彩色色块全部由强调色色相旋转得到，首项是亮色对比色。 */
+    readonly property var lyricColorPresets: [
+        accentInk,
+        rgbFromHsv(accentHue, 0.78, 0.98),
+        rgbFromHsv(accentHue + 198, 0.70, 0.98),
+        rgbFromHsv(accentHue + 120, 0.62, 0.98),
+        rgbFromHsv(accentHue - 90, 0.64, 0.94),
+        rgbFromHsv(accentHue + 175, 0.78, 0.98)
+    ]
 
     /* ── 结构尺寸 ─────────────────────────────── */
     readonly property int sidebarWidth: 252

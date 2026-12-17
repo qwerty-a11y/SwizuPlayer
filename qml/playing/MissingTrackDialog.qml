@@ -29,7 +29,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#B3000000"
+        color: Constants.scrim
     }
 
     Rectangle {
@@ -101,7 +101,7 @@ Item {
                         text: "选择新路径…"
                         font.pixelSize: Constants.fsSmall
                         font.weight: Font.DemiBold
-                        color: "#FFFFFF"
+                        color: Constants.accentInk
                     }
                     HoverHandler { id: restoreHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {

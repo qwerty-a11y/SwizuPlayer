@@ -35,7 +35,7 @@ Item {
         radius: 10
         y: 3
         x: root.checked ? parent.width - width - 3 : 3
-        color: root.checked ? "#FFFFFF" : Constants.inkMuted
+        color: root.checked ? Constants.accentInk : Constants.inkMuted
         Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Behavior on color { ColorAnimation { duration: 150 } }
     }
