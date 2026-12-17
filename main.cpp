@@ -8,7 +8,6 @@
 #include "src/audio/AudioPlayer.h"
 #include "src/models/TrackModels.h"
 #include "src/library/CoverImageProvider.h"
-#include "src/platform/WindowEffects.h"
 
 int main(int argc, char *argv[])
 {
@@ -16,8 +15,8 @@ int main(int argc, char *argv[])
        从终端或重定向启动时按控制台处理，排查才有依据。 */
     qputenv("QT_ASSUME_STDERR_HAS_CONSOLE", "1");
 
-    /* 主窗口在无底图毛玻璃模式下需要透明交换链，让 DWM Acrylic 透出并模糊
-       窗口后面的桌面；必须在首个窗口创建前打开。 */
+    /* 主窗口在无底图毛玻璃模式下需要带 alpha 的交换链，才能由 Qt 自己把半透明
+       根背景合成到真实桌面上；必须在首个窗口创建前打开。 */
     QQuickWindow::setDefaultAlphaBuffer(true);
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SwizuPlayer"));
@@ -77,8 +76,6 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("Ui"), controller.settings());
     engine.rootContext()->setContextProperty(QStringLiteral("Player"), controller.player());
     engine.rootContext()->setContextProperty(QStringLiteral("Health"), controller.health());
-    WindowEffects windowEffects;
-    engine.rootContext()->setContextProperty(QStringLiteral("WindowFx"), &windowEffects);
 
     /* QML 运行期错误（未定义的 id、类型错误等）默认不会写入 stderr，
        这里统一转成日志，避免出现"点了没反应"却查不到原因的情况。 */

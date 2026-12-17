@@ -201,8 +201,9 @@ QtObject {
     readonly property bool hasCustomBackdrop: themeMode === 3 && customBackgroundImage.length > 0
     /* 有底图 + 毛玻璃：窗口保持不透明，各表面降低一点底色浓度给玻璃透出空间。 */
     readonly property bool frostedSurfaceActive: themeMode === 3 && customFrostedEnabled && hasCustomBackdrop
-    /* 无底图 + 毛玻璃：窗口背景透明，由原生 Acrylic 模糊窗口背后的界面元素。
-       不透明度到 100% 时退回普通不透明窗口，所以这里只覆盖小于 100% 的区间。 */
+    /* 无底图 + 毛玻璃：窗口本身带 alpha，背景色按不透明度绘制在透明的根窗口上，
+       由 Qt 在各平台一致地透出真实桌面。不透明度到 100% 时退回普通不透明窗口，
+       所以这里只覆盖小于 100% 的区间。 */
     readonly property bool frostedWindowClear: themeMode === 3 && customFrostedEnabled
                                                && !hasCustomBackdrop && customBackgroundOpacity < 0.999
     readonly property color sidebar: {
@@ -241,10 +242,6 @@ QtObject {
             return withAlpha(surfaceHoverSolid, (dark ? 0.78 : 0.84) * customBackgroundOpacity)
         return hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid
     }
-    /* 供原生窗口效果监听：主题、底图、开关、透明度、半径或底色任一变化都要重设。 */
-    readonly property string nativeEffectKey: [themeMode, customFrostedEnabled, hasCustomBackdrop,
-                                                customBackgroundOpacity, customBackgroundBlur,
-                                                customBackgroundColor.toString()].join("|")
 
     readonly property color line: dark ? lift(bgBase, 0.14) : shade(bgBase, 0.88)
     readonly property color lineSoft: dark ? lift(bgBase, 0.075) : shade(bgBase, 0.96)

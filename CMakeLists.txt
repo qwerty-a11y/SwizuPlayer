@@ -99,8 +99,6 @@ qt_add_executable(appSwizuPlayer
     src/library/CoverImageProvider.h
     src/platform/FileRevealer.cpp
     src/platform/FileRevealer.h
-    src/platform/WindowEffects.cpp
-    src/platform/WindowEffects.h
     src/audio/LoudnessAnalyzer.cpp
     src/audio/LoudnessAnalyzer.h
     src/models/TrackModels.cpp

@@ -60,8 +60,8 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        /* 无底图的系统毛玻璃：DWM 只提供模糊，这层仍按自定义底色和设定不透明度
-           着色，因此背景色保持原样，调低不透明度才逐步透出后面的内容。 */
+        /* 无底图的透明玻璃：Qt 透明窗口 + 带 alpha 的自定义底色，跨平台行为一致。
+           背景色保持原样，调低不透明度才逐步透出窗口后面的真实界面。 */
         color: Constants.frostedWindowClear
                ? Constants.withAlpha(Constants.bgBase, Constants.customBackgroundOpacity)
                : Constants.bgBase
