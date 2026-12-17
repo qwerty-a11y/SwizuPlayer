@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Window
 import SwizuPlayer
 
@@ -38,22 +39,36 @@ Window {
     readonly property real toolbarGap: 8
     readonly property real toolbarHeight: 40
     readonly property real verticalPadding: 24
+    readonly property real settingsPanelWidth: 520
+    readonly property real settingsGap: 8
+    readonly property int panelPadV: 14
+    readonly property var lyricColorPresets: ["#FFFFFF", "#38BDF8", "#FDE047", "#F9A8D4", "#86EFAC", "#FB923C"]
 
     /* 横向排版的宽度按屏幕可用宽度收放，高度由换行结果决定。
-       纵向排版则是窄条：列数由文字长短决定，窗口跟随内容收放。 */
+       纵向排版则是窄条：列数由文字长短决定，窗口跟随内容收放。
+       桌面歌词的设置面板直接嵌在悬浮窗底部，打开时窗口临时加宽加高，
+       关闭后收回到歌词本身的大小。 */
     readonly property real horizontalWidth: Math.max(360, Math.min(1160, Screen.desktopAvailableWidth - 80))
     readonly property real hPad: Math.max(24, Math.round(width * 0.04))
-    width: root.verticalMode
-           ? Math.max(toolbarRow.implicitWidth + 36, verticalRow.implicitWidth + root.verticalPadding * 2)
-           : root.horizontalWidth
     readonly property real lyricsHeight: root.verticalMode ? verticalRow.implicitHeight : lyricColumn.implicitHeight
+    readonly property real baseWidth: root.verticalMode
+                                            ? Math.max(toolbarRow.implicitWidth + 36,
+                                                       verticalRow.implicitWidth + root.verticalPadding * 2)
+                                            : root.horizontalWidth
+    readonly property real settingsOpenWidth: Math.max(root.horizontalWidth, root.settingsPanelWidth + 24)
+    width: root.settingsOpen ? root.settingsOpenWidth : root.baseWidth
     height: root.topPad + root.lyricsHeight + root.bottomPad
-            + (root.locked ? 0 : root.toolbarGap + root.toolbarHeight)
+            + (root.locked ? 0 : root.toolbarGap + root.toolbarHeight
+               + (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0))
 
     property var lines: []
     property bool geometryReady: false
     property string hoveredButton: ""
     property string pressedButton: ""
+    property bool settingsOpen: false
+    property string hoveredControl: ""
+    property string pressedControl: ""
+    property bool sliderDragging: false
 
     readonly property bool hasTrack: Player.sourceFile.length > 0
     readonly property bool timed: lines.length > 0 && lines[0].time >= 0
@@ -79,7 +94,7 @@ Window {
     readonly property int primaryPixelSize: hint ? Math.max(16, Math.round(fontSize * 0.6))
                                                  : fontSize
     readonly property int secondaryPixelSize: Math.max(14, Math.round(fontSize * 0.66))
-    readonly property bool toolbarShown: !root.locked && pointer.containsMouse
+    readonly property bool toolbarShown: !root.locked && (pointer.containsMouse || root.settingsOpen)
 
     /* ── 纵向排版 ─────────────────────────────────────────────
        每列放一段文字，超过屏幕可用高度的长句自动拆成多列。
@@ -162,6 +177,98 @@ Window {
         DesktopLyrics.savePosition(Math.round(root.x), Math.round(root.y));
     }
 
+    /* 打开 / 关闭内嵌设置面板。面板只改变窗口宽度（纵向排版时窗口会加宽）；
+       为保持歌词视觉中心不跳，左右对称地挪动窗口左边界。 */
+    function setSettingsOpen(open) {
+        const next = open && !root.locked;
+        if (root.settingsOpen === next)
+            return;
+        const oldWidth = root.width;
+        root.settingsOpen = next;
+        const newWidth = next ? root.settingsOpenWidth : root.baseWidth;
+        const dx = Math.round((newWidth - oldWidth) / 2);
+        if (dx !== 0 && root.geometryReady)
+            root.x = Math.round(root.x) - dx;
+        root.hoveredControl = "";
+        root.pressedControl = "";
+        root.sliderDragging = false;
+    }
+
+    function toggleSettings() {
+        root.setSettingsOpen(!root.settingsOpen);
+    }
+
+    function sameColor(a, b) {
+        return Math.abs(a.r - b.r) < 0.002 && Math.abs(a.g - b.g) < 0.002 && Math.abs(a.b - b.b) < 0.002;
+    }
+
+    function insideItem(item, px, py) {
+        if (!item || !item.visible)
+            return false;
+        const p = item.mapToItem(frame, 0, 0);
+        return px >= p.x && px <= p.x + item.width && py >= p.y && py <= p.y + item.height;
+    }
+
+    /* 内嵌设置面板的控件命中检测（控件只是视觉件，交互统一走 pointer）。 */
+    function panelControlAt(px, py) {
+        if (!root.settingsOpen || root.locked)
+            return "";
+        if (root.insideItem(fontButton, px, py))
+            return "font";
+        if (root.insideItem(layoutHorizontalButton, px, py))
+            return "layoutH";
+        if (root.insideItem(layoutVerticalButton, px, py))
+            return "layoutV";
+        for (let i = 0; i < root.lyricColorPresets.length; ++i) {
+            if (root.insideItem(currentSwatches.itemAt(i), px, py))
+                return "current" + i;
+            if (root.insideItem(nextSwatches.itemAt(i), px, py))
+                return "next" + i;
+        }
+        if (root.insideItem(currentCustomButton, px, py))
+            return "currentCustom";
+        if (root.insideItem(nextCustomButton, px, py))
+            return "nextCustom";
+        if (root.insideItem(opacitySlider, px, py))
+            return "opacity";
+        if (root.insideItem(nextLineToggle, px, py))
+            return "nextLine";
+        return "";
+    }
+
+    function invokePanelControl(ctl) {
+        if (ctl === "font") {
+            lyricsFontDialog.selectedFont = Qt.font({ family: root.lyricFontFamily });
+            lyricsFontDialog.open();
+        } else if (ctl === "layoutH") {
+            DesktopLyrics.verticalLayout = false;
+        } else if (ctl === "layoutV") {
+            DesktopLyrics.verticalLayout = true;
+        } else if (ctl === "currentCustom") {
+            lyricsCurrentColorDialog.selectedColor = DesktopLyrics.currentColor;
+            lyricsCurrentColorDialog.open();
+        } else if (ctl === "nextCustom") {
+            lyricsNextColorDialog.selectedColor = DesktopLyrics.nextColor;
+            lyricsNextColorDialog.open();
+        } else if (ctl === "nextLine") {
+            DesktopLyrics.showNextLine = !DesktopLyrics.showNextLine;
+        } else if (ctl.indexOf("current") === 0) {
+            const i = parseInt(ctl.substring(7), 10);
+            if (!isNaN(i) && i >= 0 && i < root.lyricColorPresets.length)
+                DesktopLyrics.currentColor = root.lyricColorPresets[i];
+        } else if (ctl.indexOf("next") === 0) {
+            const i = parseInt(ctl.substring(4), 10);
+            if (!isNaN(i) && i >= 0 && i < root.lyricColorPresets.length)
+                DesktopLyrics.nextColor = root.lyricColorPresets[i];
+        }
+    }
+
+    function setOpacityFromX(px) {
+        const origin = opacitySlider.mapToItem(frame, 0, 0);
+        const ratio = (px - origin.x) / Math.max(1, opacitySlider.width);
+        DesktopLyrics.opacity = 0.2 + Math.max(0, Math.min(1, ratio)) * 0.8;
+    }
+
     onXChanged: if (geometryReady && visible) savePosTimer.restart()
     onYChanged: if (geometryReady && visible) savePosTimer.restart()
     onWidthChanged: if (geometryReady && visible) clampTimer.restart()
@@ -170,6 +277,13 @@ Window {
     onLockedChanged: {
         hoveredButton = "";
         pressedButton = "";
+        hoveredControl = "";
+        pressedControl = "";
+        sliderDragging = false;
+        if (locked && settingsOpen)
+            setSettingsOpen(false);
+        if (locked && geometryReady)
+            savePosition();
         /* 切换穿透标志会重建原生窗口；稍等片刻按已保存的位置复位，避免窗口跳回屏幕左上角 */
         if (geometryReady && visible)
             lockTimer.restart();
@@ -186,6 +300,9 @@ Window {
             savePosTimer.stop();
             hoveredButton = "";
             pressedButton = "";
+            hoveredControl = "";
+            pressedControl = "";
+            sliderDragging = false;
             if (geometryReady)
                 savePosition();
         }
@@ -243,6 +360,7 @@ Window {
         { name: "next", item: nextButton },
         { name: "fontDown", item: fontDownButton },
         { name: "fontUp", item: fontUpButton },
+        { name: "settings", item: settingsButton },
         { name: "lock", item: lockButton },
         { name: "close", item: closeButton }
     ]
@@ -270,8 +388,11 @@ Window {
         case "next": Playback.playNext(); break;
         case "fontDown": DesktopLyrics.setFontSize(root.fontSize - 2); break;
         case "fontUp": DesktopLyrics.setFontSize(root.fontSize + 2); break;
+        case "settings": root.toggleSettings(); break;
         case "lock":
             root.hoveredButton = "";
+            if (root.settingsOpen)
+                root.setSettingsOpen(false);
             root.savePosition();
             DesktopLyrics.locked = true;
             break;
@@ -291,6 +412,7 @@ Window {
         property string caption: ""
         property bool hovered: false
         property bool danger: false
+        property bool active: false
 
         width: caption.length > 0 ? 32 : 30
         height: 32
@@ -300,7 +422,7 @@ Window {
             radius: 16
             color: button.hovered
                    ? (button.danger ? "#4DFF5C7A" : "#40FFFFFF")
-                   : "transparent"
+                   : (button.active ? "#3338BDF8" : "transparent")
             Behavior on color { ColorAnimation { duration: 90 } }
         }
 
@@ -309,7 +431,7 @@ Window {
             anchors.centerIn: parent
             name: button.glyph
             size: 17
-            color: button.danger && button.hovered ? "#FF9AAE" : "#F4F4F5"
+            color: button.active ? "#38BDF8" : (button.danger && button.hovered ? "#FF9AAE" : "#F4F4F5")
         }
 
         Text {
@@ -504,6 +626,13 @@ Window {
                 }
 
                 LyricToolButton {
+                    id: settingsButton
+                    glyph: "palette"
+                    active: root.settingsOpen
+                    hovered: root.hoveredButton === "settings"
+                }
+
+                LyricToolButton {
                     id: lockButton
                     glyph: "lock"
                     hovered: root.hoveredButton === "lock"
@@ -518,7 +647,203 @@ Window {
             }
         }
 
-        /* 唯一的交互入口：覆盖整个悬浮窗，置于最上层。 */
+        /* ── 内嵌设置面板：桌面歌词的选项全部在这里直接调，不进入应用设置页 ── */
+        Rectangle {
+            id: settingsPanel
+            objectName: "desktopLyricsSettingsPanel"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: toolbar.y + toolbar.height + root.settingsGap
+            width: root.settingsPanelWidth
+            height: panelColumn.implicitHeight + root.panelPadV * 2
+            radius: 16
+            color: "#E611151A"
+            border.width: 1
+            border.color: "#40FFFFFF"
+            visible: root.settingsOpen && !root.locked
+
+            Column {
+                id: panelColumn
+                x: 16
+                y: root.panelPadV
+                width: parent.width - 32
+                spacing: 10
+
+                /* 字体 + 排版 */
+                Row {
+                    height: 28
+                    spacing: 18
+
+                    Row {
+                        height: 28
+                        spacing: 8
+
+                        Text { width: 32; height: 28; verticalAlignment: Text.AlignVCenter; text: "字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        Text { width: 120; height: 28; verticalAlignment: Text.AlignVCenter; text: DesktopLyrics.fontFamily; elide: Text.ElideRight; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                        Rectangle {
+                            id: fontButton
+                            width: 86; height: 28; radius: 8
+                            color: root.hoveredControl === "font" ? "#40FFFFFF" : "#1AFFFFFF"
+                            border.width: 1
+                            border.color: root.hoveredControl === "font" ? "#99FFFFFF" : "#33FFFFFF"
+                            Text { anchors.centerIn: parent; text: "选择字体…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                        }
+                    }
+
+                    Row {
+                        height: 28
+                        spacing: 6
+
+                        Text { width: 32; height: 28; verticalAlignment: Text.AlignVCenter; text: "排版"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        Rectangle {
+                            id: layoutHorizontalButton
+                            width: 58; height: 28; radius: 8
+                            readonly property bool selected: !DesktopLyrics.verticalLayout
+                            color: selected ? "#38BDF8" : (root.hoveredControl === "layoutH" ? "#40FFFFFF" : "#1AFFFFFF")
+                            Text { anchors.centerIn: parent; text: "横向"; font.family: Constants.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: parent.selected ? "#0B1116" : "#E5E7EB" }
+                        }
+                        Rectangle {
+                            id: layoutVerticalButton
+                            width: 58; height: 28; radius: 8
+                            readonly property bool selected: DesktopLyrics.verticalLayout
+                            color: selected ? "#38BDF8" : (root.hoveredControl === "layoutV" ? "#40FFFFFF" : "#1AFFFFFF")
+                            Text { anchors.centerIn: parent; text: "纵向"; font.family: Constants.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: parent.selected ? "#0B1116" : "#E5E7EB" }
+                        }
+                    }
+                }
+
+                /* 当前句颜色：预设色块 + 自定义取色 */
+                Row {
+                    height: 28
+                    spacing: 8
+
+                    Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "当前句颜色"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+
+                    Row {
+                        height: 28
+                        spacing: 6
+                        Repeater {
+                            id: currentSwatches
+                            model: root.lyricColorPresets
+                            delegate: Item {
+                                width: 26; height: 28
+                                readonly property bool selected: root.sameColor(DesktopLyrics.currentColor, modelData)
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 20; height: 20; radius: 10
+                                    color: modelData
+                                    border.width: selected ? 2 : 1
+                                    border.color: selected ? "#FFFFFF" : "#40FFFFFF"
+                                    scale: root.hoveredControl === "current" + index ? 1.15 : 1.0
+                                    Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: currentCustomButton
+                        width: 68; height: 28; radius: 8
+                        color: root.hoveredControl === "currentCustom" ? "#40FFFFFF" : "#1AFFFFFF"
+                        border.width: 1
+                        border.color: root.hoveredControl === "currentCustom" ? "#99FFFFFF" : "#33FFFFFF"
+                        Text { anchors.centerIn: parent; text: "自定义…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                    }
+                }
+
+                /* 下一句颜色 */
+                Row {
+                    height: 28
+                    spacing: 8
+
+                    Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "下一句颜色"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+
+                    Row {
+                        height: 28
+                        spacing: 6
+                        Repeater {
+                            id: nextSwatches
+                            model: root.lyricColorPresets
+                            delegate: Item {
+                                width: 26; height: 28
+                                readonly property bool selected: root.sameColor(DesktopLyrics.nextColor, modelData)
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 20; height: 20; radius: 10
+                                    color: modelData
+                                    border.width: selected ? 2 : 1
+                                    border.color: selected ? "#FFFFFF" : "#40FFFFFF"
+                                    scale: root.hoveredControl === "next" + index ? 1.15 : 1.0
+                                    Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: nextCustomButton
+                        width: 68; height: 28; radius: 8
+                        color: root.hoveredControl === "nextCustom" ? "#40FFFFFF" : "#1AFFFFFF"
+                        border.width: 1
+                        border.color: root.hoveredControl === "nextCustom" ? "#99FFFFFF" : "#33FFFFFF"
+                        Text { anchors.centerIn: parent; text: "自定义…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                    }
+                }
+
+                /* 不透明度 + 是否显示下一句 */
+                Row {
+                    height: 28
+                    spacing: 18
+
+                    Row {
+                        height: 28
+                        spacing: 8
+
+                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "不透明度"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        Item {
+                            id: opacitySlider
+                            width: 150; height: 28
+                            readonly property real ratio: Math.max(0, Math.min(1, (DesktopLyrics.opacity - 0.2) / 0.8))
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: "#40FFFFFF" }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * opacitySlider.ratio; height: 4; radius: 2; color: "#38BDF8" }
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: opacitySlider.ratio * (parent.width - width)
+                                width: 12; height: 12; radius: 6; color: "#FFFFFF"
+                                border.width: (root.sliderDragging || root.hoveredControl === "opacity") ? 2 : 0
+                                border.color: "#38BDF8"
+                            }
+                        }
+                        Text { width: 40; height: 28; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; text: Math.round(DesktopLyrics.opacity * 100) + "%"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                    }
+
+                    Row {
+                        height: 28
+                        spacing: 8
+
+                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "显示下一句"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        Item {
+                            id: nextLineToggle
+                            width: 44; height: 28
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 40; height: 22; radius: 11
+                                color: DesktopLyrics.showNextLine ? "#38BDF8" : "#4B5563"
+                                border.width: 1
+                                border.color: root.hoveredControl === "nextLine" ? "#FFFFFF" : "transparent"
+                                Rectangle {
+                                    y: 3
+                                    x: DesktopLyrics.showNextLine ? parent.width - width - 3 : 3
+                                    width: 16; height: 16; radius: 8; color: "#FFFFFF"
+                                    Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /* 唯一的交互入口：覆盖整个悬浮窗（含工具条与内嵌设置面板），置于最上层。 */
         MouseArea {
             id: pointer
             anchors.fill: parent
@@ -527,24 +852,43 @@ Window {
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton
             preventStealing: true
-            cursorShape: root.hoveredButton.length > 0 ? Qt.PointingHandCursor : Qt.OpenHandCursor
+            cursorShape: (root.hoveredButton.length > 0 || root.hoveredControl.length > 0)
+                         ? Qt.PointingHandCursor : Qt.OpenHandCursor
 
             onContainsMouseChanged: {
                 if (!containsMouse) {
                     root.hoveredButton = "";
                     root.pressedButton = "";
+                    root.hoveredControl = "";
+                    root.pressedControl = "";
+                    root.sliderDragging = false;
                 }
             }
 
             onPositionChanged: function(mouse) {
                 if (!containsMouse)
                     return;
+                if (root.sliderDragging && pointer.pressed) {
+                    root.setOpacityFromX(mouse.x);
+                    return;
+                }
                 root.hoveredButton = root.buttonAt(mouse.x, mouse.y);
+                root.hoveredControl = root.panelControlAt(mouse.x, mouse.y);
             }
 
             onPressed: function(mouse) {
                 if (mouse.button !== Qt.LeftButton)
                     return;
+                const control = root.panelControlAt(mouse.x, mouse.y);
+                if (control.length > 0) {
+                    root.pressedControl = control;
+                    root.hoveredControl = control;
+                    if (control === "opacity") {
+                        root.sliderDragging = true;
+                        root.setOpacityFromX(mouse.x);
+                    }
+                    return;
+                }
                 const hit = root.buttonAt(mouse.x, mouse.y);
                 root.pressedButton = hit;
                 root.hoveredButton = hit;
@@ -557,21 +901,58 @@ Window {
             onClicked: function(mouse) {
                 if (mouse.button !== Qt.LeftButton)
                     return;
+                const control = root.pressedControl;
+                if (control.length > 0) {
+                    root.pressedControl = "";
+                    if (control !== "opacity")
+                        root.invokePanelControl(control);
+                    return;
+                }
                 const hit = root.pressedButton;
                 root.pressedButton = "";
                 if (hit.length > 0)
                     root.invokeButton(hit);
             }
 
+            onReleased: {
+                if (root.sliderDragging) {
+                    root.sliderDragging = false;
+                    if (root.pressedControl === "opacity")
+                        root.pressedControl = "";
+                }
+            }
+
             onCanceled: {
                 root.pressedButton = "";
                 root.hoveredButton = "";
+                root.pressedControl = "";
+                root.hoveredControl = "";
+                root.sliderDragging = false;
             }
 
             onWheel: function(wheel) {
                 if ((wheel.modifiers & Qt.ControlModifier) && wheel.angleDelta.y !== 0)
                     DesktopLyrics.setFontSize(root.fontSize + (wheel.angleDelta.y > 0 ? 2 : -2));
             }
+        }
+
+        /* 桌面歌词自己的取色与字体对话框（只在悬浮窗的设置面板里唤起） */
+        FontDialog {
+            id: lyricsFontDialog
+            title: "选择桌面歌词字体"
+            onAccepted: DesktopLyrics.fontFamily = selectedFont.family
+        }
+
+        ColorDialog {
+            id: lyricsCurrentColorDialog
+            title: "选择当前句颜色"
+            onAccepted: DesktopLyrics.currentColor = selectedColor
+        }
+
+        ColorDialog {
+            id: lyricsNextColorDialog
+            title: "选择下一句颜色"
+            onAccepted: DesktopLyrics.nextColor = selectedColor
         }
     }
 }

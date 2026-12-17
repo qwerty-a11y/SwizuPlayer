@@ -11,8 +11,6 @@ Rectangle {
     signal coverRequested()
     /*! 右键歌单/歌词等按钮时请求打开全局上下文菜单 */
     signal menuRequested(var items, real sceneX, real sceneY)
-    /*! 从桌面歌词右键菜单进入设置页的外观分区 */
-    signal lyricsSettingsRequested()
 
     readonly property bool hasTrack: Player.sourceFile.length > 0
 
@@ -374,7 +372,6 @@ Rectangle {
         items.push({ label: "提高不透明度",
                      enabled: DesktopLyrics.opacity < 0.9999,
                      action: function() { DesktopLyrics.adjustOpacity(0.1); } });
-        items.push({ label: "桌面歌词设置…", action: function() { root.lyricsSettingsRequested(); } });
         items.push({ label: "关闭桌面歌词", danger: true, action: function() { DesktopLyrics.enabled = false; } });
         return items;
     }
