@@ -126,6 +126,17 @@ QtObject {
                        alpha === undefined ? 1 : clamp01(alpha));
     }
 
+    /*! 在 RGB 空间向白线性提亮，用于由底色推导的中性表面与文字墨色。
+        不走 HSV：近黑颜色的饱和度 S=(max-min)/max 会被极小的分母放大，
+        #000001 直接按 HSV 提亮会得到鲜艳的蓝色文字，而 #000000 是中性白。
+        RGB 线性提亮只按各通道实际增量抬升，一两个最低位的色差不会被放大。 */
+    function lift(c, amount) {
+        var k = clamp01(amount);
+        return Qt.rgba(clamp01(c.r + (1 - c.r) * k),
+                       clamp01(c.g + (1 - c.g) * k),
+                       clamp01(c.b + (1 - c.b) * k), 1);
+    }
+
     function brighten(c, amount) {
         var hsv = rgbToHsv(c);
         var k = clamp01(amount);
@@ -170,12 +181,12 @@ QtObject {
     readonly property color bgBase: backgroundSource
     readonly property color bgDeep: dark ? shade(bgBase, 0.55) : shade(bgBase, 0.955)
 
-    readonly property color sidebarSolid: dark ? brighten(bgBase, 0.025)
+    readonly property color sidebarSolid: dark ? lift(bgBase, 0.025)
                                                : mix(bgBase, brighten(bgBase, 1), 0.55)
-    readonly property color surfaceSolid: dark ? brighten(bgBase, 0.055)
+    readonly property color surfaceSolid: dark ? lift(bgBase, 0.055)
                                                : mix(bgBase, brighten(bgBase, 1), 0.72)
-    readonly property color surfaceHighSolid: dark ? brighten(bgBase, 0.09) : shade(bgBase, 0.965)
-    readonly property color surfaceHoverSolid: dark ? brighten(bgBase, 0.13) : shade(bgBase, 0.925)
+    readonly property color surfaceHighSolid: dark ? lift(bgBase, 0.09) : shade(bgBase, 0.965)
+    readonly property color surfaceHoverSolid: dark ? lift(bgBase, 0.13) : shade(bgBase, 0.925)
 
     /* 自定义背景图打开时，侧栏、卡片与播放条改为半透明，让同一张底图透出来；
        透明度只作用在颜色 alpha 上，不改任何文字或强调色。 */
@@ -186,11 +197,11 @@ QtObject {
     readonly property color surfaceHover: hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid
     readonly property color backdropVeil: withAlpha(bgBase, dark ? 0.56 : 0.64)
 
-    readonly property color line: dark ? brighten(bgBase, 0.14) : shade(bgBase, 0.88)
-    readonly property color lineSoft: dark ? brighten(bgBase, 0.075) : shade(bgBase, 0.96)
+    readonly property color line: dark ? lift(bgBase, 0.14) : shade(bgBase, 0.88)
+    readonly property color lineSoft: dark ? lift(bgBase, 0.075) : shade(bgBase, 0.96)
 
     /* 文字不跟强调色走：从背景明暗生成高对比墨色，再逐级混向背景。 */
-    readonly property color ink: dark ? brighten(bgBase, 0.94) : shade(bgBase, 0.075)
+    readonly property color ink: dark ? lift(bgBase, 0.94) : shade(bgBase, 0.075)
     readonly property color inkSoft: mix(ink, bgBase, dark ? 0.16 : 0.20)
     readonly property color inkMuted: mix(ink, bgBase, dark ? 0.38 : 0.32)
     readonly property color inkFaint: mix(ink, bgBase, dark ? 0.66 : 0.55)
