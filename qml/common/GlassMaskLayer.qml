@@ -19,6 +19,6 @@ Item {
 
     function createShape() {
         ++shapeCount;
-        return shapeComponent.createObject(root, { "visible": false });
+        return shapeComponent.createObject(root, { "opacity": 0 });
     }
 }

@@ -44,7 +44,7 @@ Rectangle {
         if (!shape)
             return;
         if (!Constants.frostedSurfaceActive || !root.effectivelyVisible() || root.width <= 0 || root.height <= 0) {
-            shape.visible = false;
+            shape.opacity = 0;
             return;
         }
         const origin = root.mapToItem(null, 0, 0);
@@ -70,7 +70,7 @@ Rectangle {
             r = Qt.rect(x1, y1, Math.max(0, x2 - x1), Math.max(0, y2 - y1));
         }
         if (r.width < 1 || r.height < 1) {
-            shape.visible = false;
+            shape.opacity = 0;
             return;
         }
         shape.x = Math.round(r.x);
@@ -78,7 +78,7 @@ Rectangle {
         shape.width = Math.round(r.width);
         shape.height = Math.round(r.height);
         shape.radius = root.radius;
-        shape.visible = true;
+        shape.opacity = 1;
     }
 
     function attachMask() {
