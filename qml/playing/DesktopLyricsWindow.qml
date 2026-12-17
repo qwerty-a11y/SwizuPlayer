@@ -133,6 +133,7 @@ Window {
     property string hoveredControl: ""
     property string pressedControl: ""
     property bool sliderDragging: false
+    readonly property bool colorPickerOpen: currentColorField.popupVisible || nextColorField.popupVisible
     /* ── 自定义字体选择器（内嵌在设置面板里，不弹系统原生对话框） ── */
     property bool fontPickerOpen: false
     property bool fontScrollDragging: false
@@ -781,10 +782,17 @@ Window {
     onVerticalModeChanged: loadStageSize()
 
     /* 设置面板打开时本窗持有激活；点桌面、其它应用或主界面都会先让本窗失活。
-       范围覆盖整个桌面，不再只依赖面板外那圈窗口内鼠标区。 */
+       范围覆盖整个桌面，不再只依赖面板外那圈窗口内鼠标区。取色器是独立弹窗，
+       它打开期间激活属于弹窗本身，关闭后再由下面的定时检查决定是否收起。 */
     onActiveChanged: {
-        if (!active && root.settingsOpen && !root.locked)
+        if (!active && root.settingsOpen && !root.locked && !root.colorPickerOpen)
             root.setSettingsOpen(false);
+    }
+    onColorPickerOpenChanged: {
+        if (root.colorPickerOpen)
+            colorPickerCloseTimer.stop();
+        else if (root.settingsOpen)
+            colorPickerCloseTimer.restart();
     }
 
     onLockedChanged: {
@@ -897,6 +905,17 @@ Window {
             if (!root.visible)
                 return;
             root.repositionFromAnchor();
+        }
+    }
+
+    /* 原生弹窗关闭后宿主可能晚一帧才重新激活；给激活消息留一点时间再判断。 */
+    Timer {
+        id: colorPickerCloseTimer
+        interval: 40
+        repeat: false
+        onTriggered: {
+            if (root.settingsOpen && !root.locked && !root.colorPickerOpen && !root.active)
+                root.setSettingsOpen(false);
         }
     }
 
@@ -1023,7 +1042,6 @@ Window {
     component LyricColorField: ThemeColorField {
         width: 168
         height: 28
-        popupAbove: true
         surfaceColor: Constants.withAlpha(Constants.lyricsChromeInk, 0.09)
         surfaceHoverColor: Constants.withAlpha(Constants.lyricsChromeInk, 0.18)
         panelColor: Constants.lyricsChromeBg

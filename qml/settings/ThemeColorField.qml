@@ -15,7 +15,7 @@ Item {
     property bool editing: false
     property string hexInput: ""
     property bool hexInvalid: false
-    property bool popupAbove: false
+    readonly property bool popupVisible: popup.visible
     signal picked(color value)
 
     /*! 外观可替换：主设置页沿用全局主题令牌；桌面歌词的固定深色面板传入自己的中性
@@ -145,10 +145,11 @@ Item {
 
     Popup {
         id: popup
+        /* 独立顶层弹窗：不再作为主窗口或歌词悬浮窗内的子项绘制，因此不会被
+           宿主窗口边界裁切；靠近屏幕底部时由 Qt 自行换向并约束在屏幕可用区内。 */
+        popupType: Popup.Window
         x: root.width - width
-        /* 靠近窗口底边的宿主（桌面歌词设置）把面板向上展开，弹出层仍在本窗内，
-           不会被窗口边界裁掉。 */
-        y: root.popupAbove ? -height - 8 : root.height + 8
+        y: root.height + 8
         width: 268
         height: 252
         padding: 0
