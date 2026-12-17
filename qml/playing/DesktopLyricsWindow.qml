@@ -4,11 +4,10 @@ import SwizuPlayer
 
 /*! 桌面歌词：独立于主窗口的置顶透明浮窗。
 
-    当前行用高亮色放大显示，下一行用较小的白色淡显；只有 LRC 的整行时间轴，
-    所以按行切换、不做逐字染色。
-    解锁状态可拖动、滚轮（Ctrl + 滚轮）调字号，悬停显示工具条（上一首 / 播放暂停 /
-    下一首 / 字号 / 锁定 / 关闭）；锁定后窗口鼠标穿透，工具栏隐藏，只能从主界面
-    的设置页或播放条右键菜单解锁。位置、字号、颜色、透明度与显示内容均会保存。 */
+    只使用 LRC 的整行时间轴：当前句用「当前句颜色」加粗放大，下一句用「下一句颜色」
+    缩小淡显，不做逐字染色。支持横向两行排版与纵向排版（字从上到下、列从右到左）。
+    字体、字号、两种颜色、排版方向、透明度和是否显示下一句均可调整并持久化。
+    解锁时悬停浮窗可显示工具条，按住拖动，Ctrl + 滚轮调字号；锁定后鼠标穿透。 */
 Window {
     id: root
     objectName: "desktopLyricsWindow"
@@ -25,21 +24,31 @@ Window {
            | (root.locked ? Qt.WindowTransparentForInput : 0)
 
     readonly property bool locked: DesktopLyrics.locked
+    readonly property bool verticalMode: DesktopLyrics.verticalLayout
     readonly property int fontSize: DesktopLyrics.fontSize
-    readonly property color accentColor: DesktopLyrics.color
+    readonly property color currentColor: DesktopLyrics.currentColor
+    readonly property color nextColor: DesktopLyrics.nextColor
+    readonly property string lyricFontFamily: DesktopLyrics.fontFamily.length > 0
+                                              ? DesktopLyrics.fontFamily : Constants.fontFamily
     readonly property real textOpacity: DesktopLyrics.opacity
     readonly property bool showNextLine: DesktopLyrics.showNextLine
 
-    /* 悬浮窗宽度随所落屏幕的可用宽度收放，不跟着歌词长短抖动；
-       高度由两行文字的换行结果决定，长句自动折行。 */
-    width: Math.max(360, Math.min(1160, Screen.desktopAvailableWidth - 80))
-    readonly property real hPad: Math.max(24, Math.round(width * 0.04))
     readonly property real topPad: 18
     readonly property real bottomPad: 12
     readonly property real toolbarGap: 8
     readonly property real toolbarHeight: 40
-    height: topPad + lyricColumn.implicitHeight + bottomPad
-            + (root.locked ? 0 : toolbarGap + toolbarHeight)
+    readonly property real verticalPadding: 24
+
+    /* 横向排版的宽度按屏幕可用宽度收放，高度由换行结果决定。
+       纵向排版则是窄条：列数由文字长短决定，窗口跟随内容收放。 */
+    readonly property real horizontalWidth: Math.max(360, Math.min(1160, Screen.desktopAvailableWidth - 80))
+    readonly property real hPad: Math.max(24, Math.round(width * 0.04))
+    width: root.verticalMode
+           ? Math.max(toolbarRow.implicitWidth + 36, verticalRow.implicitWidth + root.verticalPadding * 2)
+           : root.horizontalWidth
+    readonly property real lyricsHeight: root.verticalMode ? verticalRow.implicitHeight : lyricColumn.implicitHeight
+    height: root.topPad + root.lyricsHeight + root.bottomPad
+            + (root.locked ? 0 : root.toolbarGap + root.toolbarHeight)
 
     property var lines: []
     property bool geometryReady: false
@@ -65,12 +74,49 @@ Window {
             return root.lineText(1);
         return root.lineText(Math.max(0, root.currentIndex) + 1);
     }
-    /* 只有时间轴歌词走过首句时间戳之后，当前行才用高亮色；前奏里第一句只是预告。 */
+    /* 只有时间轴歌词走过首句时间戳之后，当前行才使用高亮色；前奏里首句只是预告。 */
     readonly property bool primaryActive: lines.length > 0 && (!timed || currentIndex >= 0)
     readonly property int primaryPixelSize: hint ? Math.max(16, Math.round(fontSize * 0.6))
                                                  : fontSize
     readonly property int secondaryPixelSize: Math.max(14, Math.round(fontSize * 0.66))
     readonly property bool toolbarShown: !root.locked && pointer.containsMouse
+
+    /* ── 纵向排版 ─────────────────────────────────────────────
+       每列放一段文字，超过屏幕可用高度的长句自动拆成多列。
+       列顺序：当前句的列在右，下一句的列排在左边（传统竖排从右向左读）。 */
+    readonly property real vColumnGap: Math.max(8, Math.round(fontSize * 0.28))
+    readonly property real vColumnWidth: Math.ceil(fontSize * 1.18)
+    readonly property real vNextColumnWidth: Math.ceil(secondaryPixelSize * 1.25)
+    readonly property int vAdvance: Math.max(1, Math.ceil(fontSize * 1.42))
+    readonly property int vMaxChars: Math.max(3, Math.floor(Math.max(120,
+        Screen.desktopAvailableHeight - root.topPad - root.bottomPad
+        - root.toolbarHeight - root.toolbarGap - 24) / root.vAdvance))
+    readonly property var verticalColumns: {
+        if (!root.verticalMode)
+            return [];
+        var result = [];
+        var maxChars = root.vMaxChars;
+        var addText = function(text, isPrimary) {
+            if (!text || text.length === 0)
+                return;
+            var paragraphs = String(text).split("\n");
+            for (var p = 0; p < paragraphs.length; ++p) {
+                var chars = [];
+                for (var k = 0; k < paragraphs[p].length; ++k)
+                    chars.push(paragraphs[p].charAt(k));
+                if (chars.length === 0)
+                    continue;
+                for (var i = 0; i < chars.length; i += maxChars) {
+                    var chunk = chars.slice(i, i + maxChars);
+                    result.push({ columnText: chunk.join("\n"), primary: isPrimary });
+                }
+            }
+        };
+        addText(root.primaryText, true);
+        if (root.showNextLine && root.secondaryText.length > 0)
+            addText(root.secondaryText, false);
+        return result;
+    }
 
     function lineText(i) {
         if (i < 0 || i >= root.lines.length)
@@ -94,8 +140,8 @@ Window {
     /* ── 窗口位置：恢复、约束与持久化 ───────────────────────── */
     function restorePosition() {
         const p = DesktopLyrics.restoredPosition(Math.round(root.width), Math.round(root.height));
-        root.x = p.x;
-        root.y = p.y;
+        root.x = Math.round(p.x);
+        root.y = Math.round(p.y);
         root.geometryReady = true;
     }
 
@@ -105,8 +151,8 @@ Window {
         const p = DesktopLyrics.clampedPosition(Math.round(root.x), Math.round(root.y),
                                                 Math.round(root.width), Math.round(root.height));
         if (p.x !== root.x || p.y !== root.y) {
-            root.x = p.x;
-            root.y = p.y;
+            root.x = Math.round(p.x);
+            root.y = Math.round(p.y);
         }
     }
 
@@ -185,8 +231,8 @@ Window {
             if (!root.visible)
                 return;
             const p = DesktopLyrics.restoredPosition(Math.round(root.width), Math.round(root.height));
-            root.x = p.x;
-            root.y = p.y;
+            root.x = Math.round(p.x);
+            root.y = Math.round(p.y);
         }
     }
 
@@ -245,7 +291,6 @@ Window {
         property string caption: ""
         property bool hovered: false
         property bool danger: false
-        property color highlightColor: "#38BDF8"
 
         width: caption.length > 0 ? 32 : 30
         height: 32
@@ -284,8 +329,10 @@ Window {
         anchors.fill: parent
         color: "transparent"
 
+        /* 横向排版：当前句在上，下一句在下；超长自动折行 */
         Column {
             id: lyricColumn
+            visible: !root.verticalMode
             x: root.hPad
             y: root.topPad
             width: root.width - root.hPad * 2
@@ -300,11 +347,11 @@ Window {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 lineHeight: 1.12
-                font.family: Constants.fontFamily
+                font.family: root.lyricFontFamily
                 font.pixelSize: root.primaryPixelSize
                 font.weight: root.hint ? Font.Normal : Font.Bold
                 color: root.hint ? "#FFFFFF"
-                                 : (root.primaryActive ? root.accentColor : "#FFFFFF")
+                                 : (root.primaryActive ? root.currentColor : "#FFFFFF")
                 opacity: root.textOpacity * (root.hint ? 0.72 : 1.0)
                 style: Text.Outline
                 styleColor: "#D9000000"
@@ -323,13 +370,50 @@ Window {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 lineHeight: 1.12
-                font.family: Constants.fontFamily
+                font.family: root.lyricFontFamily
                 font.pixelSize: root.secondaryPixelSize
                 font.weight: Font.DemiBold
-                color: "#FFFFFF"
-                opacity: root.textOpacity * 0.62
+                color: root.nextColor
+                opacity: root.textOpacity * 0.78
                 style: Text.Outline
                 styleColor: "#B3000000"
+            }
+        }
+
+        /* 纵向排版：每个 Text 是一列，字符用换行符纵向堆叠；行方向从右到左 */
+        Row {
+            id: verticalRow
+            objectName: "desktopLyricsVerticalRow"
+            visible: root.verticalMode
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.topPad
+            layoutDirection: Qt.RightToLeft
+            spacing: root.vColumnGap
+
+            Repeater {
+                model: root.verticalColumns
+
+                delegate: Text {
+                    readonly property bool isPrimary: modelData.primary
+
+                    width: isPrimary ? root.vColumnWidth : root.vNextColumnWidth
+                    text: modelData.columnText
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.NoWrap
+                    lineHeight: 1.05
+                    font.family: root.lyricFontFamily
+                    font.pixelSize: isPrimary ? root.primaryPixelSize : root.secondaryPixelSize
+                    font.weight: isPrimary ? (root.hint ? Font.Normal : Font.Bold) : Font.DemiBold
+                    color: isPrimary
+                           ? (root.hint ? "#FFFFFF"
+                                        : (root.primaryActive ? root.currentColor : "#FFFFFF"))
+                           : root.nextColor
+                    opacity: isPrimary
+                             ? root.textOpacity * (root.hint ? 0.72 : 1.0)
+                             : root.textOpacity * 0.78
+                    style: Text.Outline
+                    styleColor: isPrimary ? "#D9000000" : "#B3000000"
+                }
             }
         }
 
@@ -337,7 +421,7 @@ Window {
             id: toolbar
             objectName: "desktopLyricsToolbar"
             anchors.horizontalCenter: parent.horizontalCenter
-            y: root.topPad + lyricColumn.implicitHeight + root.toolbarGap
+            y: root.topPad + root.lyricsHeight + root.toolbarGap
             width: toolbarRow.implicitWidth + 20
             height: root.toolbarHeight
             radius: height / 2

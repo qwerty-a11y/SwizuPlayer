@@ -13,6 +13,7 @@ Item {
     property bool exclusive: Ui.value("exclusive", false)
     property bool autoScan: Ui.value("autoScan", true)
     property bool dynamicCover: Ui.value("dynamicCover", true)
+    readonly property var lyricColorPresets: ["#FFFFFF", "#38BDF8", "#FDE047", "#F9A8D4", "#86EFAC", "#FB923C"]
 
     /*! 请求打开全局均衡视图 */
     signal loudnessRequested()
@@ -573,19 +574,68 @@ Item {
                     SettingRow {
                         visible: DesktopLyrics.enabled
                         width: parent.width
-                        title: "歌词颜色"
-                        subtitle: "当前句的高亮色；下一句用同一种颜色淡化显示"
+                        title: "字体"
+                        subtitle: "只改变歌词文字的字体，不影响软件界面字体"
+
+                        Row {
+                            spacing: 10
+
+                            Txt {
+                                width: 170; height: 28
+                                horizontalAlignment: Text.AlignRight
+                                font.pixelSize: Constants.fsSmall
+                                color: Constants.inkMuted
+                                text: DesktopLyrics.fontFamily
+                            }
+                            Rectangle {
+                                width: 88; height: 28; radius: Constants.radiusS + 2
+                                color: dlFontPickHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                                border.width: 1; border.color: Constants.line
+                                Txt { anchors.centerIn: parent; text: "选择字体…"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
+                                HoverHandler { id: dlFontPickHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        lyricsFontDialog.selectedFont = Qt.font({ family: DesktopLyrics.fontFamily });
+                                        lyricsFontDialog.open();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: DesktopLyrics.enabled
+                        width: parent.width
+                        title: "排版方向"
+                        subtitle: DesktopLyrics.verticalLayout
+                                  ? "纵向：文字从上到下排列，超长句自动分成多列，按从右向左顺序阅读"
+                                  : "横向：当前句在上、下一句在下，超长句自动折行"
+
+                        Segmented {
+                            options: ["横向", "纵向"]
+                            small: true
+                            currentIndex: DesktopLyrics.verticalLayout ? 1 : 0
+                            onActivated: function(i) { DesktopLyrics.verticalLayout = (i === 1); }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: DesktopLyrics.enabled
+                        width: parent.width
+                        title: "当前句颜色"
+                        subtitle: "正在播放的这一句的高亮色；前奏里的预告句仍为白色"
 
                         Row {
                             spacing: 9
 
                             Repeater {
-                                model: ["#FFFFFF", "#38BDF8", "#FDE047", "#F9A8D4", "#86EFAC", "#FB923C"]
+                                model: root.lyricColorPresets
 
                                 delegate: Item {
                                     width: 24; height: 28
                                     readonly property color swatchColor: modelData
-                                    readonly property bool selected: root.isCurrentLyricColor(swatchColor)
+                                    readonly property bool selected: root.isSameColor(DesktopLyrics.currentColor, swatchColor)
 
                                     Rectangle {
                                         anchors.centerIn: parent
@@ -593,28 +643,79 @@ Item {
                                         color: swatchColor
                                         border.width: selected ? 2 : 1
                                         border.color: selected ? Constants.accent : Constants.line
-                                        scale: swatchHover.hovered ? 1.12 : 1.0
+                                        scale: currentSwatchHover.hovered ? 1.12 : 1.0
                                         Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
                                     }
-                                    HoverHandler { id: swatchHover; cursorShape: Qt.PointingHandCursor }
+                                    HoverHandler { id: currentSwatchHover; cursorShape: Qt.PointingHandCursor }
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: DesktopLyrics.color = swatchColor
+                                        onClicked: DesktopLyrics.currentColor = swatchColor
                                     }
                                 }
                             }
 
                             Rectangle {
                                 width: 68; height: 28; radius: Constants.radiusS + 2
-                                color: dlColorHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                                color: dlCurrentColorHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
                                 border.width: 1; border.color: Constants.line
                                 Txt { anchors.centerIn: parent; text: "自定义…"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
-                                HoverHandler { id: dlColorHover; cursorShape: Qt.PointingHandCursor }
+                                HoverHandler { id: dlCurrentColorHover; cursorShape: Qt.PointingHandCursor }
                                 MouseArea {
                                     anchors.fill: parent
                                     onClicked: {
-                                        lyricsColorDialog.selectedColor = DesktopLyrics.color;
-                                        lyricsColorDialog.open();
+                                        lyricsCurrentColorDialog.selectedColor = DesktopLyrics.currentColor;
+                                        lyricsCurrentColorDialog.open();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: DesktopLyrics.enabled
+                        width: parent.width
+                        title: "下一句颜色"
+                        subtitle: "预览的下一句文字颜色，字号比当前句小"
+
+                        Row {
+                            spacing: 9
+
+                            Repeater {
+                                model: root.lyricColorPresets
+
+                                delegate: Item {
+                                    width: 24; height: 28
+                                    readonly property color swatchColor: modelData
+                                    readonly property bool selected: root.isSameColor(DesktopLyrics.nextColor, swatchColor)
+
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 22; height: 22; radius: 11
+                                        color: swatchColor
+                                        border.width: selected ? 2 : 1
+                                        border.color: selected ? Constants.accent : Constants.line
+                                        scale: nextSwatchHover.hovered ? 1.12 : 1.0
+                                        Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+                                    }
+                                    HoverHandler { id: nextSwatchHover; cursorShape: Qt.PointingHandCursor }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: DesktopLyrics.nextColor = swatchColor
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 68; height: 28; radius: Constants.radiusS + 2
+                                color: dlNextColorHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
+                                border.width: 1; border.color: Constants.line
+                                Txt { anchors.centerIn: parent; text: "自定义…"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
+                                HoverHandler { id: dlNextColorHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        lyricsNextColorDialog.selectedColor = DesktopLyrics.nextColor;
+                                        lyricsNextColorDialog.open();
                                     }
                                 }
                             }
@@ -1108,13 +1209,24 @@ Item {
     }
 
     ColorDialog {
-        id: lyricsColorDialog
-        title: "选择桌面歌词颜色"
-        onAccepted: DesktopLyrics.color = selectedColor
+        id: lyricsCurrentColorDialog
+        title: "选择当前句颜色"
+        onAccepted: DesktopLyrics.currentColor = selectedColor
     }
 
-    function isCurrentLyricColor(c) {
-        const cur = DesktopLyrics.color;
-        return Math.abs(cur.r - c.r) < 0.002 && Math.abs(cur.g - c.g) < 0.002 && Math.abs(cur.b - c.b) < 0.002;
+    ColorDialog {
+        id: lyricsNextColorDialog
+        title: "选择下一句颜色"
+        onAccepted: DesktopLyrics.nextColor = selectedColor
+    }
+
+    FontDialog {
+        id: lyricsFontDialog
+        title: "选择桌面歌词字体"
+        onAccepted: DesktopLyrics.fontFamily = selectedFont.family
+    }
+
+    function isSameColor(a, b) {
+        return Math.abs(a.r - b.r) < 0.002 && Math.abs(a.g - b.g) < 0.002 && Math.abs(a.b - b.b) < 0.002;
     }
 }

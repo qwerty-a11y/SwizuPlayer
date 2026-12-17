@@ -32,9 +32,20 @@ DesktopLyricsService::DesktopLyricsService(QObject *parent)
     m_enabled = s.value(QStringLiteral("enabled"), false).toBool();
     m_locked = s.value(QStringLiteral("locked"), false).toBool();
     m_fontSize = qBound(kMinFontSize, s.value(QStringLiteral("fontSize"), 40).toInt(), kMaxFontSize);
-    const QColor color(s.value(QStringLiteral("color"), QStringLiteral("#38BDF8")).toString());
-    if (color.isValid())
-        m_color = QColor(color.red(), color.green(), color.blue());
+    /* 旧版本只有一个 color 设置（当时作用于当前句）：读不到新键时沿用它，
+        下一句的颜色默认白色。 */
+    const QVariant oldColor = s.value(QStringLiteral("color"));
+    const QColor current(s.value(QStringLiteral("currentColor"),
+                                 oldColor.isValid() ? oldColor : QStringLiteral("#38BDF8")).toString());
+    if (current.isValid())
+        m_currentColor = QColor(current.red(), current.green(), current.blue());
+    const QColor next(s.value(QStringLiteral("nextColor"), QStringLiteral("#FFFFFF")).toString());
+    if (next.isValid())
+        m_nextColor = QColor(next.red(), next.green(), next.blue());
+    const QString family = s.value(QStringLiteral("fontFamily"), QStringLiteral("Microsoft YaHei UI")).toString().trimmed();
+    if (!family.isEmpty())
+        m_fontFamily = family;
+    m_verticalLayout = s.value(QStringLiteral("verticalLayout"), false).toBool();
     m_opacity = clampOpacity(s.value(QStringLiteral("opacity"), 1.0).toReal());
     m_showNextLine = s.value(QStringLiteral("showNextLine"), true).toBool();
     s.endGroup();
@@ -85,18 +96,56 @@ void DesktopLyricsService::setFontSize(int px)
     emit fontSizeChanged();
 }
 
-void DesktopLyricsService::setColor(const QColor &color)
+void DesktopLyricsService::setCurrentColor(const QColor &color)
 {
     if (!color.isValid())
         return;
     const QColor opaque(color.red(), color.green(), color.blue());
-    if (m_color == opaque)
+    if (m_currentColor == opaque)
         return;
-    m_color = opaque;
+    m_currentColor = opaque;
     QSettings s;
-    s.setValue(QStringLiteral("ui/desktopLyrics/color"), opaque.name(QColor::HexRgb));
+    s.setValue(QStringLiteral("ui/desktopLyrics/currentColor"), opaque.name(QColor::HexRgb));
+    s.remove(QStringLiteral("ui/desktopLyrics/color"));
     s.sync();
-    emit colorChanged();
+    emit currentColorChanged();
+}
+
+void DesktopLyricsService::setNextColor(const QColor &color)
+{
+    if (!color.isValid())
+        return;
+    const QColor opaque(color.red(), color.green(), color.blue());
+    if (m_nextColor == opaque)
+        return;
+    m_nextColor = opaque;
+    QSettings s;
+    s.setValue(QStringLiteral("ui/desktopLyrics/nextColor"), opaque.name(QColor::HexRgb));
+    s.sync();
+    emit nextColorChanged();
+}
+
+void DesktopLyricsService::setFontFamily(const QString &family)
+{
+    const QString trimmed = family.trimmed();
+    if (trimmed.isEmpty() || m_fontFamily == trimmed)
+        return;
+    m_fontFamily = trimmed;
+    QSettings s;
+    s.setValue(QStringLiteral("ui/desktopLyrics/fontFamily"), trimmed);
+    s.sync();
+    emit fontFamilyChanged();
+}
+
+void DesktopLyricsService::setVerticalLayout(bool on)
+{
+    if (m_verticalLayout == on)
+        return;
+    m_verticalLayout = on;
+    QSettings s;
+    s.setValue(QStringLiteral("ui/desktopLyrics/verticalLayout"), on);
+    s.sync();
+    emit verticalLayoutChanged();
 }
 
 void DesktopLyricsService::setOpacity(qreal value)
@@ -109,6 +158,11 @@ void DesktopLyricsService::setOpacity(qreal value)
     s.setValue(QStringLiteral("ui/desktopLyrics/opacity"), clamped);
     s.sync();
     emit opacityChanged();
+}
+
+void DesktopLyricsService::adjustOpacity(qreal delta)
+{
+    setOpacity(clampOpacity(m_opacity + delta));
 }
 
 void DesktopLyricsService::setShowNextLine(bool on)
