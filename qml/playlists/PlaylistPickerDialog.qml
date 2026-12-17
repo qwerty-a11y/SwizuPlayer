@@ -40,7 +40,7 @@ Item {
         }
     }
 
-    Rectangle {
+    GlassPanel {
         anchors.centerIn: parent
         width: Math.min(420, root.width - 48)
         height: Math.min(root.height - 120, body.height + 40)

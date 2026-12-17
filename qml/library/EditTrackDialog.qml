@@ -45,7 +45,7 @@ Item {
         }
     }
 
-    Rectangle {
+    GlassPanel {
         id: card
 
         anchors.centerIn: parent

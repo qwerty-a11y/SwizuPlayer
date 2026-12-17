@@ -3,7 +3,7 @@ import QtQuick.Controls
 import SwizuPlayer
 
 /*! 左侧固定栏：品牌 / 主导航 / 歌单列表 / 底部设置入口（无账号体系） */
-Rectangle {
+GlassPanel {
     id: root
 
     property int currentPage: 0
@@ -38,7 +38,7 @@ Rectangle {
         id: shell
         anchors.fill: parent
         anchors.topMargin: 22
-        anchors.bottomMargin: 16 + Constants.playerHeight
+        anchors.bottomMargin: 16
         anchors.leftMargin: 16
         anchors.rightMargin: 16
         spacing: 0
@@ -270,14 +270,14 @@ Rectangle {
                     }
                 }
 
-                /* 独立歌单标记贴行尾，在整行高度上垂直居中 */
+                /* 独立歌单标记靠行尾，但给右侧滚动条留出间距，不与滑块贴靠 */
                 IconGlyph {
                     visible: model.independent
                     name: "folder"
                     size: 16
                     color: Constants.accent
                     anchors.right: parent.right
-                    anchors.rightMargin: 12
+                    anchors.rightMargin: 28
                     anchors.verticalCenter: parent.verticalCenter
                 }
 

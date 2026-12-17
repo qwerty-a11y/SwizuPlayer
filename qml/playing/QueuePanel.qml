@@ -35,7 +35,7 @@ Item {
         onWheel: function(event) { event.accepted = true }
     }
 
-    Rectangle {
+    GlassPanel {
         id: panel
 
         width: 460

@@ -35,6 +35,15 @@ Item {
         Constants.customBackgroundBlur = blur;
         themeSaveTimer.restart();
     }
+    function setCustomFrostedEnabled(on) {
+        if (Constants.customFrostedEnabled === on)
+            return;
+        Constants.customFrostedEnabled = on;
+        /* 第一次开启给一个能看出玻璃层次的默认半径；用户仍可拖到 0。 */
+        if (on && Constants.customBackgroundBlur < 0.5)
+            Constants.customBackgroundBlur = 24;
+        themeSaveTimer.restart();
+    }
     function setCustomBackgroundOpacity(v) {
         const opacity = Math.max(0, Math.min(1, v));
         if (opacity === Constants.customBackgroundOpacity)
@@ -63,6 +72,7 @@ Item {
             Ui.setValue("customThemeBackgroundColor", Constants.customBackgroundColor.toString());
             Ui.setValue("customThemeBackgroundBlur", Constants.customBackgroundBlur);
             Ui.setValue("customThemeBackgroundOpacity", Constants.customBackgroundOpacity);
+            Ui.setValue("customThemeFrosted", Constants.customFrostedEnabled);
         }
     }
 
@@ -150,7 +160,7 @@ Item {
             }
 
             /* ── 播放 ── */
-            Rectangle {
+            GlassPanel {
                 visible: root.currentTab === 0
                 width: body.width
                 height: playCard.height + 36
@@ -254,7 +264,7 @@ Item {
             }
 
             /* ── 音频输出 ── */
-            Rectangle {
+            GlassPanel {
                 visible: root.currentTab === 1
                 width: body.width
                 height: outCard.height + 36
@@ -342,7 +352,7 @@ Item {
             Repeater {
                 model: Plugins.settingOwners()
 
-                delegate: Rectangle {
+                delegate: GlassPanel {
                     id: pluginCard
                     visible: root.currentTab === root.pluginTabBase + index
 
@@ -498,7 +508,7 @@ Item {
             }
 
             /* ── 外观 ── */
-            Rectangle {
+            GlassPanel {
                 visible: root.currentTab === 2
                 width: body.width
                 height: lookCard.height + 36
@@ -605,9 +615,20 @@ Item {
                     }
 
                     SettingRow {
-                        visible: Constants.hasCustomBackdrop
+                        visible: Constants.themeMode === 3
                         width: parent.width
-                        title: "模糊"
+                        title: "毛玻璃"
+
+                        ToggleSwitch {
+                            checked: Constants.customFrostedEnabled
+                            onToggled: function(v) { root.setCustomFrostedEnabled(v); }
+                        }
+                    }
+
+                    SettingRow {
+                        visible: Constants.themeMode === 3 && Constants.customFrostedEnabled
+                        width: parent.width
+                        title: "模糊半径"
 
                         SettingSlider {
                             from: 0
@@ -620,7 +641,7 @@ Item {
                     }
 
                     SettingRow {
-                        visible: Constants.hasCustomBackdrop
+                        visible: Constants.themeMode === 3 && (Constants.customFrostedEnabled || Constants.hasCustomBackdrop)
                         width: parent.width
                         title: "不透明度"
 
@@ -678,7 +699,7 @@ Item {
             }
 
             /* ── 存储 ── */
-            Rectangle {
+            GlassPanel {
                 visible: root.currentTab === 4
                 width: body.width
                 height: storeCard.height + 36
@@ -728,7 +749,7 @@ Item {
             }
 
             /* ── 音量均衡 ── */
-            Rectangle {
+            GlassPanel {
                 visible: root.currentTab === 3
                 width: body.width
                 height: loudCard.height + 36
@@ -1013,7 +1034,7 @@ Item {
             }
 
             /* ── 曲目检查：音乐库文件体检入口 ── */
-            Rectangle {
+            GlassPanel {
                 visible: root.currentTab === 5
                 width: body.width
                 height: checkCard.height + 36
@@ -1082,7 +1103,7 @@ Item {
             }
 
             /* ── 关于 ── */
-            Rectangle {
+            GlassPanel {
                 visible: root.currentTab === 6
                 width: body.width
                 height: 84

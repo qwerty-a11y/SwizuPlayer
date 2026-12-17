@@ -12,6 +12,10 @@ Basic.ScrollBar {
     policy: Basic.ScrollBar.AsNeeded
     minimumSize: 0.08
     padding: 3
+    /* Basic 样式的可见性只区分 AlwaysOff；这里显式按可滚动比例隐藏，
+       内容完全容纳在视口内时连轨道也不出现。 */
+    visible: root.policy !== Basic.ScrollBar.AlwaysOff
+             && (root.policy === Basic.ScrollBar.AlwaysOn || root.size < 0.9999)
 
     contentItem: Rectangle {
         implicitWidth: 6

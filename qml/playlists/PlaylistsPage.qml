@@ -197,7 +197,7 @@ Item {
                     clip: false
                     model: Playlists.all
 
-                    delegate: Rectangle {
+                    delegate: GlassPanel {
                         width: root.cardWidth
                         height: root.cardWidth + 54
                         radius: Constants.radiusL

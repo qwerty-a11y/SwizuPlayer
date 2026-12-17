@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import SwizuPlayer
 
 /*! 常驻底部播放条，直接绑定 C++ 播放器对象 */
-Rectangle {
+GlassPanel {
     id: root
 
     signal queueRequested()
@@ -19,7 +19,7 @@ Rectangle {
     readonly property real progress: Player.duration > 0
                                      ? Math.min(1, Player.position / Player.duration) : 0
 
-    color: Constants.surface
+    color: Constants.playerBar
 
     Rectangle {
         height: 1

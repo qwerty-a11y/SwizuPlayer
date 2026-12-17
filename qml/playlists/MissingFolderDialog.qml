@@ -34,7 +34,7 @@ Item {
         color: Constants.scrim
     }
 
-    Rectangle {
+    GlassPanel {
         anchors.centerIn: parent
         width: Math.min(520, root.width - 48)
         height: body.height + 44

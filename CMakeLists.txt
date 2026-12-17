@@ -99,6 +99,8 @@ qt_add_executable(appSwizuPlayer
     src/library/CoverImageProvider.h
     src/platform/FileRevealer.cpp
     src/platform/FileRevealer.h
+    src/platform/WindowEffects.cpp
+    src/platform/WindowEffects.h
     src/audio/LoudnessAnalyzer.cpp
     src/audio/LoudnessAnalyzer.h
     src/models/TrackModels.cpp
@@ -237,6 +239,8 @@ qt_add_qml_module(appSwizuPlayer
         qml/common/Segmented.qml
         qml/common/ConfirmDialog.qml
         qml/common/AppScrollBar.qml
+        qml/common/GlassBackdrop.qml
+        qml/common/GlassPanel.qml
 
         # 音乐库：曲目列表、分组、曲目编辑
         qml/library/LibraryPage.qml

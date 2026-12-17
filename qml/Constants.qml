@@ -43,10 +43,16 @@ QtObject {
     property color customBackgroundColor: presetDarkBackground
     property color customForegroundColor: presetDarkForeground
     property string customBackgroundImage: ""
-    /*! 自定义底图的显示强度。模糊按像素计，不透明度 0～1（1 = 原图完整显示）。 */
+    /*! 毛玻璃开关。无底图时作用于窗口背后的桌面/其它窗口；有底图时作用于
+        侧栏、卡片、播放条和弹层，让它们各自模糊身后的底图。 */
+    property bool customFrostedEnabled: false
+    /*! 模糊半径只属于毛玻璃；0～48 px。 */
     readonly property int customBackgroundBlurMax: 48
     property real customBackgroundBlur: 0
+    /*! 底图强度（有底图）或窗口整体不透明度（无底图的毛玻璃），0～1。 */
     property real customBackgroundOpacity: 1.0
+    /*! 主窗口的原始背景图项引用，供各 GlassBackdrop 截取身后面板的底图区域。 */
+    property var backdropSourceItem: null
 
     /*! 主题切换期间临时关掉颜色过渡。
         否则正在高亮的元素会从旧主题色渐变到新主题色，
@@ -191,10 +197,52 @@ QtObject {
     /* 自定义背景图打开时，侧栏、卡片与播放条改为半透明，让同一张底图透出来；
        透明度只作用在颜色 alpha 上，不改任何文字或强调色。 */
     readonly property bool hasCustomBackdrop: themeMode === 3 && customBackgroundImage.length > 0
-    readonly property color sidebar: hasCustomBackdrop ? withAlpha(sidebarSolid, dark ? 0.78 : 0.82) : sidebarSolid
-    readonly property color surface: hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.82 : 0.84) : surfaceSolid
-    readonly property color surfaceHigh: hasCustomBackdrop ? withAlpha(surfaceHighSolid, dark ? 0.78 : 0.80) : surfaceHighSolid
-    readonly property color surfaceHover: hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid
+    /* 有底图 + 毛玻璃：窗口保持不透明，各表面降低一点底色浓度给玻璃透出空间。 */
+    readonly property bool frostedSurfaceActive: themeMode === 3 && customFrostedEnabled && hasCustomBackdrop
+    /* 无底图 + 毛玻璃：窗口背景透明，由原生 Acrylic 模糊窗口背后的界面元素。
+       不透明度到 100% 时退回普通不透明窗口，所以这里只覆盖小于 100% 的区间。 */
+    readonly property bool frostedWindowClear: themeMode === 3 && customFrostedEnabled
+                                               && !hasCustomBackdrop && customBackgroundOpacity < 0.999
+    readonly property color sidebar: {
+        if (frostedSurfaceActive)
+            return withAlpha(sidebarSolid, dark ? 0.50 : 0.58)
+        if (frostedWindowClear)
+            return withAlpha(sidebarSolid, (dark ? 0.52 : 0.58) * customBackgroundOpacity)
+        return hasCustomBackdrop ? withAlpha(sidebarSolid, dark ? 0.78 : 0.82) : sidebarSolid
+    }
+    /* 底部播放栏是另一块独立的玻璃边栏：比左侧栏更实一些，用来区分上下层次。 */
+    readonly property color playerBar: {
+        if (frostedSurfaceActive)
+            return withAlpha(surfaceSolid, dark ? 0.72 : 0.80)
+        if (frostedWindowClear)
+            return withAlpha(surfaceSolid, (dark ? 0.72 : 0.80) * customBackgroundOpacity)
+        return hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.86 : 0.88) : surfaceSolid
+    }
+    readonly property color surface: {
+        if (frostedSurfaceActive)
+            return withAlpha(surfaceSolid, dark ? 0.64 : 0.72)
+        if (frostedWindowClear)
+            return withAlpha(surfaceSolid, (dark ? 0.72 : 0.78) * customBackgroundOpacity)
+        return hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.82 : 0.84) : surfaceSolid
+    }
+    readonly property color surfaceHigh: {
+        if (frostedSurfaceActive)
+            return withAlpha(surfaceHighSolid, dark ? 0.58 : 0.66)
+        if (frostedWindowClear)
+            return withAlpha(surfaceHighSolid, (dark ? 0.62 : 0.70) * customBackgroundOpacity)
+        return hasCustomBackdrop ? withAlpha(surfaceHighSolid, dark ? 0.78 : 0.80) : surfaceHighSolid
+    }
+    readonly property color surfaceHover: {
+        if (frostedSurfaceActive)
+            return withAlpha(surfaceHoverSolid, dark ? 0.74 : 0.80)
+        if (frostedWindowClear)
+            return withAlpha(surfaceHoverSolid, (dark ? 0.78 : 0.84) * customBackgroundOpacity)
+        return hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid
+    }
+    /* 供原生窗口效果监听：主题、底图、开关、透明度、半径或底色任一变化都要重设。 */
+    readonly property string nativeEffectKey: [themeMode, customFrostedEnabled, hasCustomBackdrop,
+                                                customBackgroundOpacity, customBackgroundBlur,
+                                                customBackgroundColor.toString()].join("|")
 
     readonly property color line: dark ? lift(bgBase, 0.14) : shade(bgBase, 0.88)
     readonly property color lineSoft: dark ? lift(bgBase, 0.075) : shade(bgBase, 0.96)
