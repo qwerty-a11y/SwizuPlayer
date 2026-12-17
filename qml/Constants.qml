@@ -46,8 +46,10 @@ QtObject {
     /*! 毛玻璃开关。无底图时作用于窗口背后的桌面/其它窗口；有底图时作用于
         侧栏、卡片、播放条和弹层，让它们各自模糊身后的底图。 */
     property bool customFrostedEnabled: false
-    /*! 模糊半径只属于毛玻璃；0～48 px。 */
-    readonly property int customBackgroundBlurMax: 48
+    /*! 模糊半径只属于毛玻璃；0～160 px。超过 48 px 后改用 MultiEffect 的
+        blurMultiplier 扩展半径，纹理采样次数不再随半径增长，自动切到低开销路径。 */
+    readonly property int customBackgroundBlurMax: 160
+    readonly property int customBackgroundBlurQualityMax: 48
     property real customBackgroundBlur: 0
     /*! 底图强度（有底图）或窗口整体不透明度（无底图的毛玻璃），0～1。 */
     property real customBackgroundOpacity: 1.0

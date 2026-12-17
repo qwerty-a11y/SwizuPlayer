@@ -11,6 +11,11 @@ Item {
 
     property real radius: 0
     property color tint: Constants.surface
+    /* 常规范围直接按 blurMax 提质量；超过 48 px 后锁定 blurMax 和采样数，
+       改用 blurMultiplier 拉大半径，以少量清晰度换明显更低的 GPU 开销。 */
+    readonly property real blurRatio: Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax
+    readonly property real qualityBlur: Math.min(1.0, blurRatio)
+    readonly property real coarseMultiplier: Math.max(0.0, blurRatio - 1.0)
 
     Rectangle {
         anchors.fill: parent
@@ -51,8 +56,9 @@ Item {
         opacity: Constants.customBackgroundOpacity
         autoPaddingEnabled: false
         blurEnabled: Constants.customBackgroundBlur > 0.001
-        blur: Constants.customBackgroundBlur / Constants.customBackgroundBlurMax
-        blurMax: Constants.customBackgroundBlurMax
+        blur: root.qualityBlur
+        blurMax: Constants.customBackgroundBlurQualityMax
+        blurMultiplier: root.coarseMultiplier
         maskEnabled: true
         maskSource: maskShape
     }

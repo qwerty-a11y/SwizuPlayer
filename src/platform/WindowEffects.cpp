@@ -54,14 +54,12 @@ void WindowEffects::applyAcrylic(QObject *windowObject, bool enabled,
     AccentPolicy policy{};
     if (enabled) {
         /* 0：完全关闭；2：透明渐变（无模糊）；3：旧式模糊；4：Acrylic。
-        radius 为 0 时只保留透明，不启用背后模糊；开启后由系统合成模糊。 */
+       radius 为 0 时只保留透明，不启用背后模糊；开启后由系统合成模糊。 */
         policy.state = blurRadius < 0.5 ? 2u : (blurRadius <= 16.0 ? 3u : 4u);
-        const int alpha = qBound(0, qRound(opacity * 255.0), 255);
-        /* AccentPolicy 的渐变颜色是 0xAABBGGRR。 */
-        policy.gradientColor = (DWORD(alpha) << 24)
-                             | (DWORD(tint.blue()) << 16)
-                             | (DWORD(tint.green()) << 8)
-                             | DWORD(tint.red());
+        /* DWM 只负责提供背后的模糊；自定义底色和整体不透明度由 QML 的根背景层
+           绘制，这样自定义背景色不会被系统 Acrylic 的默认灰色替换。给一个几乎
+           全透明的黑色渐变仅用于启用合成。 */
+        policy.gradientColor = 0x01000000u;
     } else {
         policy.state = 0;
         policy.gradientColor = 0;

@@ -60,7 +60,11 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Constants.frostedWindowClear ? "transparent" : Constants.bgBase
+        /* 无底图的系统毛玻璃：DWM 只提供模糊，这层仍按自定义底色和设定不透明度
+           着色，因此背景色保持原样，调低不透明度才逐步透出后面的内容。 */
+        color: Constants.frostedWindowClear
+               ? Constants.withAlpha(Constants.bgBase, Constants.customBackgroundOpacity)
+               : Constants.bgBase
     }
 
     /* 自定义主题的背景图：原比例裁切铺满，保持清晰原图，只由不透明度控制与底色
