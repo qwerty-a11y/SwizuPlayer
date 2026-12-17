@@ -53,10 +53,6 @@ QtObject {
     property real customBackgroundBlur: 0
     /*! 底图强度（有底图）或窗口整体不透明度（无底图的毛玻璃），0～1。 */
     property real customBackgroundOpacity: 1.0
-    /*! 主窗口的原始背景图项引用，供各 GlassBackdrop 截取身后面板的底图区域。 */
-    property var backdropSourceItem: null
-    /*! 全窗仅计算一次的毛玻璃结果；所有卡片/边栏都从这同一张纹理按自身位置取样。 */
-    property var backdropBlurItem: null
 
     /*! 主题切换期间临时关掉颜色过渡。
         否则正在高亮的元素会从旧主题色渐变到新主题色，
@@ -218,7 +214,7 @@ QtObject {
     /* 自定义背景图打开时，侧栏、卡片与播放条改为半透明，让同一张底图透出来；
        透明度只作用在颜色 alpha 上，不改任何文字或强调色。 */
     readonly property bool hasCustomBackdrop: themeMode === 3 && customBackgroundImage.length > 0
-    /* 有底图 + 毛玻璃：窗口保持不透明，各表面降低一点底色浓度给玻璃透出空间。 */
+    /* 有底图 + 毛玻璃：窗口保持不透明，全窗底图做一次模糊，各表面只保留统一半透明底色。 */
     readonly property bool frostedSurfaceActive: themeMode === 3 && customFrostedEnabled && hasCustomBackdrop
     /* 无底图 + DWM 毛玻璃：只有最底层背景底色跟随不透明度且可到 0%；侧栏、卡片、
        播放栏固定保留最低透明度，不随背景滑到 0 而消失；文字/图片始终不透明。

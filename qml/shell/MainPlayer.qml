@@ -55,37 +55,9 @@ Item {
         Constants.customFrostedEnabled = savedFrosted === true || savedFrosted === 1
                                          || String(savedFrosted).toLowerCase() === "true"
                                          || String(savedFrosted) === "1";
-        Constants.backdropSourceItem = backdropSource;
-        Constants.backdropBlurItem = sharedBlurSnapshot;
         Constants.themeMode = Ui.value("themeMode", 0);
     }
 
-
-    /* 全窗只计算一次的模糊底图；它先绘制并被下面的不透明底色层盖住，卡片只按位置
-       从这一张共享结果中裁取，因此各面板的底图处于同一坐标空间、彼此连续。 */
-    MultiEffect {
-        id: sharedBackdropBlur
-        anchors.fill: parent
-        source: backdropSource
-        visible: Constants.frostedSurfaceActive && Constants.customBackgroundOpacity > 0.001
-        opacity: Constants.customBackgroundOpacity
-        autoPaddingEnabled: false
-        blurEnabled: Constants.customBackgroundBlur > 0.001
-        blur: Math.min(1.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax)
-        blurMax: Constants.customBackgroundBlurQualityMax
-        blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
-    }
-
-    /* 把全窗模糊结果固化成一张共享纹理：所有玻璃面板都是它的采样消费者，
-       而不是各自再创建一个捕捉器。 */
-    ShaderEffectSource {
-        id: sharedBlurSnapshot
-        anchors.fill: parent
-        sourceItem: sharedBackdropBlur
-        sourceRect: Qt.rect(0, 0, width, height)
-        live: true
-        recursive: false
-    }
 
     Rectangle {
         anchors.fill: parent
@@ -95,8 +67,9 @@ Item {
                : Constants.bgBase
     }
 
-    /* 自定义主题的背景图：原比例裁切铺满，保持清晰原图，只由不透明度控制与底色
-       的混合。毛玻璃开启后，模糊由各个 GlassPanel 局部完成，整张底图不再模糊。 */
+    /* 自定义主题的背景图：原比例裁切铺满。未开启毛玻璃时只由不透明度控制与底色的
+       混合；开启毛玻璃时整张底图只做一次 MultiEffect 模糊，所有半透明卡片和边栏
+       都直接透出这张唯一的底图，不再复制或单独渲染背景。 */
     Image {
         id: backdropSource
         anchors.fill: parent
@@ -114,6 +87,11 @@ Item {
         source: backdropSource
         visible: Constants.hasCustomBackdrop && Constants.customBackgroundOpacity > 0.001
         opacity: Constants.customBackgroundOpacity
+        autoPaddingEnabled: false
+        blurEnabled: Constants.frostedSurfaceActive && Constants.customBackgroundBlur > 0.001
+        blur: Math.min(1.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax)
+        blurMax: Constants.customBackgroundBlurQualityMax
+        blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
     }
 
     Item {
