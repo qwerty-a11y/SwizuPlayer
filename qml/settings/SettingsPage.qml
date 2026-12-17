@@ -627,7 +627,6 @@ Item {
 
                     SettingRow {
                         visible: Constants.themeMode === 3 && Constants.customFrostedEnabled
-                                 && Constants.hasCustomBackdrop
                         width: parent.width
                         title: "模糊半径"
 

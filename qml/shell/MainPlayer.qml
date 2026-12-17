@@ -60,11 +60,9 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        /* 无底图的透明玻璃：Qt 透明窗口 + 带 alpha 的自定义底色，跨平台行为一致。
-           背景色保持原样，调低不透明度才逐步透出窗口后面的真实界面。 */
-        color: Constants.frostedWindowClear
-               ? Constants.withAlpha(Constants.bgBase, Constants.customBackgroundOpacity)
-               : Constants.bgBase
+        /* 底色始终保留自定义背景色；无底图的整窗透视由顶层 Window.opacity 负责，
+           避免原生模糊回退成白底时把自定义底色也冲淡。 */
+        color: Constants.bgBase
     }
 
     /* 自定义主题的背景图：原比例裁切铺满，保持清晰原图，只由不透明度控制与底色
