@@ -8,7 +8,9 @@ Item {
     objectName: "swizuGlassMaskLayer"
     layer.enabled: true
     layer.smooth: true
-    visible: false
+    /* 始终可见并由后面的不透明底色层遮住：可见的 layer 会随动态子项移动正常重录；
+       之前设为 visible:false 再手动开关 layer.enabled 会丢掉模糊效果。 */
+    visible: true
 
     property int shapeCount: 0
 
@@ -22,9 +24,4 @@ Item {
         return shapeComponent.createObject(root, { "opacity": 0 });
     }
 
-    /* 动态子项移动/显隐后强制重录蒙版纹理。只重建这张小型 alpha 蒙版，不重算底图模糊。 */
-    function invalidate() {
-        layer.enabled = false;
-        layer.enabled = true;
-    }
 }
