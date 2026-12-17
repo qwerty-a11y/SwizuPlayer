@@ -1,0 +1,34 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
+import SwizuPlayer
+
+/*! 全局统一的竖向滚动条：主题化细轨道与圆角滑块。
+    只关联给 ListView / GridView / Flickable 的 ScrollBar.vertical；内容未溢出时
+    AsNeeded 策略会自动隐藏，溢出时始终保留可拖动、可点击跳转的滑块。 */
+Basic.ScrollBar {
+    id: root
+
+    policy: Basic.ScrollBar.AsNeeded
+    minimumSize: 0.08
+    padding: 3
+
+    contentItem: Rectangle {
+        implicitWidth: 6
+        implicitHeight: 6
+        radius: width / 2
+        color: root.pressed ? Constants.accent
+             : root.hovered ? Constants.accentHover
+             : Constants.withAlpha(Constants.ink, 0.42)
+        opacity: root.active ? 1.0 : 0.82
+        Behavior on color { ColorAnimation { duration: 100 } }
+    }
+
+    background: Rectangle {
+        implicitWidth: 6
+        implicitHeight: 6
+        radius: width / 2
+        color: Constants.withAlpha(Constants.ink, root.active ? 0.12 : 0.07)
+        Behavior on color { ColorAnimation { duration: 100 } }
+    }
+}

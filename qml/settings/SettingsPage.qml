@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Dialogs
 import SwizuPlayer
 
@@ -92,6 +93,7 @@ Item {
         contentWidth: width
         contentHeight: body.height + root.pad * 2 + Constants.playerHeight
         boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: AppScrollBar {}
 
         Column {
             id: body

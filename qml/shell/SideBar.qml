@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import SwizuPlayer
 
 /*! 左侧固定栏：品牌 / 主导航 / 歌单列表 / 底部设置入口（无账号体系） */
@@ -216,6 +217,7 @@ Rectangle {
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
             model: Playlists.all
+            ScrollBar.vertical: AppScrollBar {}
 
             delegate: Rectangle {
                 id: plRow

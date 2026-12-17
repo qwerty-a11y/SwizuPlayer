@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Window
 import SwizuPlayer
 
@@ -186,6 +187,7 @@ Item {
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
             model: root.trackModel
+            ScrollBar.vertical: AppScrollBar {}
 
             /* 补位完全交给视图。拖动过程中每跨过一行就调用一次模型移动，
                行是真换位，displaced 从这里起播，不需要任何手算偏移。 */

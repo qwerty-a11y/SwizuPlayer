@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import SwizuPlayer
 
 /*! 挑选歌单：决定把曲目加进哪一张。
@@ -79,6 +80,7 @@ Item {
                 spacing: 2
                 model: Playlists.all
                 boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: AppScrollBar {}
 
                 delegate: Rectangle {
                     /* 独立歌单的曲目不进入音乐库，不能接收库内曲目引用 */

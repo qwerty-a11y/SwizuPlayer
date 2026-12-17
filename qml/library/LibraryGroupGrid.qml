@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import SwizuPlayer
 
 /*! 分组浏览：把曲目按某个维度聚合成的卡片网格，点一下进入该组。
@@ -26,6 +27,7 @@ Item {
         cellHeight: 76
         model: root.groups
         boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: AppScrollBar {}
 
         delegate: Item {
             width: grid.cellWidth

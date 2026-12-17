@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import SwizuPlayer
@@ -221,6 +222,7 @@ Item {
                         spacing: 6
                         model: Health.invalidEntries
                         boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: AppScrollBar {}
 
                         delegate: Rectangle {
                             readonly property var entry: modelData
@@ -414,6 +416,7 @@ Item {
                         spacing: 6
                         model: Health.validEntries
                         boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: AppScrollBar {}
 
                         delegate: Rectangle {
                             readonly property var entry: modelData

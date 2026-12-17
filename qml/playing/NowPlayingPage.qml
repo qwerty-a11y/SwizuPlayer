@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import SwizuPlayer
 
 /*! 歌曲详情：左封面、右歌词，背景是同一张封面的大半径模糊叠加主题色。
@@ -217,6 +218,7 @@ Item {
             spacing: 28
             boundsBehavior: Flickable.StopAtBounds
             model: root.lines
+            ScrollBar.vertical: AppScrollBar {}
             visible: root.lines.length > 0
 
             /* 默认的手感偏"粘"：松手就停、滚轮一格只走三行。
