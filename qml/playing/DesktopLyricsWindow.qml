@@ -128,6 +128,34 @@ Window {
     property string hoveredControl: ""
     property string pressedControl: ""
     property bool sliderDragging: false
+    /* ── 自定义字体选择器（内嵌在设置面板里，不弹系统原生对话框） ── */
+    property bool fontPickerOpen: false
+    property bool fontScrollDragging: false
+    property var fontFamilies: []
+    property int fontSelectedIndex: 0
+    property int fontFirstVisible: 0
+    readonly property int fontRowHeight: 34
+    readonly property int fontVisibleRows: 7
+    readonly property real fontListWidth: 326
+    readonly property real fontPreviewWidth: 150
+    readonly property real fontListHeight: root.fontRowHeight * root.fontVisibleRows
+    readonly property int fontMaxFirstIndex: Math.max(0, root.fontFamilies.length - root.fontVisibleRows)
+    readonly property string fontCandidate: (root.fontSelectedIndex >= 0 && root.fontSelectedIndex < root.fontFamilies.length)
+                                              ? String(root.fontFamilies[root.fontSelectedIndex]) : ""
+    readonly property string activeLyricFontFamily: (root.fontPickerOpen && root.fontCandidate.length > 0)
+                                                     ? root.fontCandidate : root.lyricFontFamily
+    readonly property real fontScrollThumbHeight: root.fontMaxFirstIndex <= 0
+                                                  ? root.fontListHeight - 8
+                                                  : Math.max(28, (root.fontListHeight - 8) * root.fontVisibleRows
+                                                              / Math.max(1, root.fontFamilies.length))
+    readonly property var visibleFonts: {
+        var out = [];
+        var start = root.fontFirstVisible;
+        var end = Math.min(root.fontFamilies.length, start + root.fontVisibleRows);
+        for (var i = start; i < end; ++i)
+            out.push({ name: String(root.fontFamilies[i]), index: i });
+        return out;
+    }
 
     readonly property bool hasTrack: Player.sourceFile.length > 0
     readonly property bool timed: lines.length > 0 && lines[0].time >= 0
@@ -451,6 +479,9 @@ Window {
             if (control === "opacity") {
                 root.sliderDragging = true;
                 root.setOpacityFromX(px);
+            } else if (control === "fontScroll") {
+                root.fontScrollDragging = true;
+                root.setFontFirstFromY(py);
             }
             return;
         }
@@ -461,10 +492,13 @@ Window {
                 && !root.insideItem(settingsPanel, px, py)) {
             root.pressedButton = "";
             root.hoveredButton = "";
-            root.setSettingsOpen(false);
-            return;
-        }
-        root.pressedButton = hit;
+                    root.setSettingsOpen(false);
+                    return;
+                }
+                /* 字体选择器自己的空白区只吞掉点击，不拿来做搬窗手柄。 */
+                if (root.fontPickerOpen && hit.length === 0)
+                    return;
+                root.pressedButton = hit;
         root.hoveredButton = hit;
         if (hit.length === 0) {
             /* 交还给窗口管理器拖动，多屏、DPI 与吸附都由系统处理 */
@@ -502,11 +536,86 @@ Window {
         root.saveAnchor();
     }
 
+    /* ── 字体选择器：列表滚动、选中与确认/取消 ─────────────── */
+    function openFontPicker() {
+        if (root.locked)
+            return;
+        const raw = Qt.fontFamilies();
+        const list = [];
+        for (let i = 0; i < raw.length; ++i)
+            list.push(String(raw[i]));
+        const current = DesktopLyrics.fontFamily.length > 0 ? DesktopLyrics.fontFamily : Constants.fontFamily;
+        let index = list.indexOf(current);
+        if (index < 0) {
+            /* 已保存的字体可能刚从系统卸载：仍让它作为首项可预览/保留。 */
+            list.unshift(current);
+            index = 0;
+        }
+        root.fontFamilies = list;
+        root.fontSelectedIndex = index;
+        root.fontFirstVisible = 0;
+        root.fontScrollDragging = false;
+        root.sliderDragging = false;
+        root.hoveredControl = "";
+        root.pressedControl = "";
+        root.fontPickerOpen = true;
+        root.ensureFontSelectionVisible();
+        root.syncOuterSize();
+        Qt.callLater(root.syncOuterSize);
+    }
+
+    function closeFontPicker() {
+        if (!root.fontPickerOpen)
+            return;
+        root.fontPickerOpen = false;
+        root.fontScrollDragging = false;
+        root.hoveredControl = "";
+        root.pressedControl = "";
+        root.syncOuterSize();
+        Qt.callLater(root.syncOuterSize);
+    }
+
+    function applyFontPicker() {
+        const chosen = root.fontCandidate;
+        root.closeFontPicker();
+        if (chosen.length > 0)
+            DesktopLyrics.fontFamily = chosen;
+    }
+
+    function ensureFontSelectionVisible() {
+        let first = root.fontFirstVisible;
+        if (root.fontSelectedIndex < first)
+            first = root.fontSelectedIndex;
+        else if (root.fontSelectedIndex >= first + root.fontVisibleRows)
+            first = root.fontSelectedIndex - root.fontVisibleRows + 1;
+        root.fontFirstVisible = Math.max(0, Math.min(root.fontMaxFirstIndex, first));
+    }
+
+    function scrollFontRows(deltaRows) {
+        root.fontFirstVisible = Math.max(0, Math.min(root.fontMaxFirstIndex,
+                                                     root.fontFirstVisible + deltaRows));
+    }
+
+    function setFontFirstFromY(py) {
+        if (root.fontMaxFirstIndex <= 0) {
+            root.fontFirstVisible = 0;
+            return;
+        }
+        const origin = fontScrollTrackArea.mapToItem(frame, 0, 0);
+        const usable = Math.max(1, root.fontListHeight - 8 - root.fontScrollThumbHeight);
+        const ratio = Math.max(0, Math.min(1, (py - origin.y - root.fontScrollThumbHeight / 2) / usable));
+        root.fontFirstVisible = Math.round(ratio * root.fontMaxFirstIndex);
+    }
+
     /* 打开 / 关闭内嵌设置面板：只改外框，舞台和锚点不动。 */
     function setSettingsOpen(open) {
         const next = open && !root.locked;
         if (root.settingsOpen === next)
             return;
+        if (!next) {
+            root.fontPickerOpen = false;
+            root.fontScrollDragging = false;
+        }
         root.settingsOpen = next;
         root.syncOuterSize();
         root.hoveredControl = "";
@@ -533,6 +642,20 @@ Window {
     function panelControlAt(px, py) {
         if (!root.settingsOpen || root.locked)
             return "";
+        if (root.fontPickerOpen) {
+            if (root.insideItem(fontCancelButton, px, py))
+                return "fontCancel";
+            if (root.insideItem(fontApplyButton, px, py))
+                return "fontApply";
+            if (root.fontMaxFirstIndex > 0 && root.insideItem(fontScrollTrackArea, px, py))
+                return "fontScroll";
+            for (let r = 0; r < root.visibleFonts.length; ++r) {
+                const row = fontListRows.itemAt(r);
+                if (root.insideItem(row, px, py))
+                    return "fontRow" + (root.fontFirstVisible + r);
+            }
+            return "";
+        }
         if (root.insideItem(fontButton, px, py))
             return "font";
         if (root.insideItem(layoutHorizontalButton, px, py))
@@ -568,8 +691,19 @@ Window {
 
     function invokePanelControl(ctl) {
         if (ctl === "font") {
-            lyricsFontDialog.selectedFont = Qt.font({ family: root.lyricFontFamily });
-            lyricsFontDialog.open();
+            root.openFontPicker();
+        } else if (root.fontPickerOpen && ctl === "fontCancel") {
+            root.closeFontPicker();
+        } else if (root.fontPickerOpen && ctl === "fontApply") {
+            root.applyFontPicker();
+        } else if (root.fontPickerOpen && ctl.indexOf("fontRow") === 0) {
+            const chosen = parseInt(ctl.substring(7), 10);
+            if (!isNaN(chosen) && chosen >= 0 && chosen < root.fontFamilies.length) {
+                root.fontSelectedIndex = chosen;
+                root.ensureFontSelectionVisible();
+            }
+        } else if (root.fontPickerOpen) {
+            return;
         } else if (ctl === "layoutH") {
             DesktopLyrics.verticalLayout = false;
         } else if (ctl === "layoutV") {
@@ -647,6 +781,8 @@ Window {
         hoveredControl = "";
         pressedControl = "";
         sliderDragging = false;
+        fontPickerOpen = false;
+        fontScrollDragging = false;
         draggingByUser = false;
         resizingByUser = false;
         resizeDirty = false;
@@ -683,6 +819,8 @@ Window {
             hoveredControl = "";
             pressedControl = "";
             sliderDragging = false;
+            fontPickerOpen = false;
+            fontScrollDragging = false;
             if (geometryReady)
                 saveAnchor();
         }
@@ -919,7 +1057,7 @@ Window {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 lineHeight: 1.12
-                font.family: root.lyricFontFamily
+                font.family: root.activeLyricFontFamily
                 font.pixelSize: root.primaryPixelSize
                 font.weight: root.primaryWeight
                 color: root.primaryColor
@@ -941,7 +1079,7 @@ Window {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 lineHeight: 1.12
-                font.family: root.lyricFontFamily
+                font.family: root.activeLyricFontFamily
                 font.pixelSize: root.secondaryPixelSize
                 font.weight: Font.DemiBold
                 color: root.nextColor
@@ -976,7 +1114,7 @@ Window {
                     /* 固定像素行高：字距只跟字号挂钩，不受字体自然行距里的额外留白影响。 */
                     lineHeightMode: Text.FixedHeight
                     lineHeight: isPrimary ? root.vPrimaryAdvance : root.vNextAdvance
-                    font.family: root.lyricFontFamily
+                    font.family: root.activeLyricFontFamily
                     font.pixelSize: pixelSize
                     font.weight: isPrimary ? root.primaryWeight : Font.DemiBold
                     color: isPrimary ? root.primaryColor : root.nextColor
@@ -1070,15 +1208,18 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             y: root.stageHeight + root.settingsGap
             width: root.settingsPanelWidth
-            height: panelColumn.implicitHeight + root.panelPadV * 2
+            height: (root.fontPickerOpen ? fontPickerColumn.implicitHeight : panelColumn.implicitHeight)
+                    + root.panelPadV * 2
             radius: 16
             color: "#E611151A"
             border.width: 1
             border.color: "#40FFFFFF"
             visible: root.settingsOpen && !root.locked
+            onHeightChanged: if (root.settingsOpen && !root.resizingByUser) root.syncOuterSize()
 
             Column {
                 id: panelColumn
+                visible: !root.fontPickerOpen
                 x: 16
                 y: root.panelPadV
                 width: parent.width - 32
@@ -1330,6 +1471,174 @@ Window {
                     }
                 }
             }
+
+            /* 自定义深色字体选择器：与设置面板同底同圆角，不唤起原生 FontDialog。 */
+            Column {
+                id: fontPickerColumn
+                objectName: "desktopFontPicker"
+                visible: root.fontPickerOpen
+                x: 16
+                y: root.panelPadV
+                width: parent.width - 32
+                spacing: 10
+
+                /* 标题 + 当前候选字体 */
+                Row {
+                    width: parent.width
+                    height: 26
+                    spacing: 8
+                    Text { width: 64; height: 26; verticalAlignment: Text.AlignVCenter; text: "选择字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsBody; font.weight: Font.DemiBold; color: "#F4F4F5" }
+                    Text { width: 272; height: 26; verticalAlignment: Text.AlignVCenter; text: root.fontCandidate; elide: Text.ElideRight; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#38BDF8" }
+                    Text { width: parent.width - 64 - 272 - 16; height: 26; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; text: root.fontFamilies.length + " 款可用字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: "#8B93A1" }
+                }
+
+                /* 列表 + 右侧实时预览 */
+                Row {
+                    width: parent.width
+                    height: root.fontListHeight
+                    spacing: 12
+
+                    Rectangle {
+                        id: fontListViewport
+                        objectName: "desktopFontList"
+                        width: root.fontListWidth
+                        height: root.fontListHeight
+                        radius: 12
+                        color: "#A60B0E12"
+                        border.width: 1
+                        border.color: "#26FFFFFF"
+                        clip: true
+
+                        Column {
+                            x: 0; y: 0
+                            width: parent.width
+                            Repeater {
+                                id: fontListRows
+                                model: root.visibleFonts
+                                delegate: Item {
+                                    id: fontRow
+                                    objectName: "desktopFontRow" + modelData.index
+                                    readonly property bool selected: root.fontSelectedIndex === modelData.index
+                                    readonly property bool hovered: root.hoveredControl === ("fontRow" + modelData.index)
+                                    width: fontListViewport.width
+                                    height: root.fontRowHeight
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        color: fontRow.selected ? "#3338BDF8" : (fontRow.hovered ? "#14FFFFFF" : "transparent")
+                                        Behavior on color { ColorAnimation { duration: 70 } }
+                                    }
+                                    Rectangle {
+                                        visible: fontRow.selected
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 3; height: 18; radius: 1.5
+                                        color: "#38BDF8"
+                                    }
+                                    Text {
+                                        anchors.left: parent.left; anchors.leftMargin: 14
+                                        anchors.right: parent.right; anchors.rightMargin: 30
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: modelData.name
+                                        elide: Text.ElideRight
+                                        font.family: modelData.name
+                                        font.pixelSize: 16
+                                        color: fontRow.selected ? "#FFFFFF" : "#E5E7EB"
+                                    }
+                                }
+                            }
+                        }
+
+                        Item {
+                            id: fontScrollTrackArea
+                            objectName: "desktopFontScrollTrack"
+                            visible: root.fontMaxFirstIndex > 0
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            y: 4
+                            width: 16
+                            height: root.fontListHeight - 8
+                            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 4; anchors.top: parent.top; anchors.bottom: parent.bottom; radius: 2; color: "#1FFFFFFF" }
+                            Rectangle {
+                                id: fontScrollThumb
+                                objectName: "desktopFontScrollThumb"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: root.fontScrollDragging ? 6 : 4
+                                height: root.fontScrollThumbHeight
+                                radius: width / 2
+                                y: root.fontMaxFirstIndex <= 0 ? 0 : (parent.height - height) * root.fontFirstVisible / root.fontMaxFirstIndex
+                                color: (root.fontScrollDragging || root.hoveredControl === "fontScroll") ? "#38BDF8" : "#80FFFFFF"
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: fontPreviewCard
+                        objectName: "desktopFontPreview"
+                        width: root.fontPreviewWidth
+                        height: root.fontListHeight
+                        radius: 12
+                        color: "#A60B0E12"
+                        border.width: 1
+                        border.color: "#3338BDF8"
+
+                        Column {
+                            anchors.centerIn: parent
+                            width: parent.width - 16
+                            spacing: 6
+                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "实时预览"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: "#8B93A1" }
+                            Text {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "晚风吹过\n安静的街"
+                                wrapMode: Text.Wrap
+                                lineHeight: 1.12
+                                font.family: root.activeLyricFontFamily
+                                font.pixelSize: Math.max(18, Math.min(28, root.currentFontSize))
+                                font.weight: Font.Bold
+                                color: root.currentColor
+                            }
+                            Text {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "把歌写给明天"
+                                wrapMode: Text.Wrap
+                                lineHeight: 1.12
+                                font.family: root.activeLyricFontFamily
+                                font.pixelSize: Math.max(13, Math.min(20, root.nextFontSize))
+                                font.weight: Font.DemiBold
+                                color: root.nextColor
+                                opacity: 0.78
+                            }
+                            Item { width: 1; height: 2 }
+                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: root.fontCandidate; elide: Text.ElideMiddle; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: "#8B93A1" }
+                        }
+                    }
+                }
+
+                /* 提示 + 取消 / 应用 */
+                Row {
+                    width: parent.width
+                    height: 30
+                    spacing: 10
+                    Text { width: 200; height: 30; verticalAlignment: Text.AlignVCenter; text: "滚轮或拖动滑块浏览字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsTiny; color: "#8B93A1" }
+                    Item { width: Math.max(0, parent.width - 200 - 72 - 84 - 30); height: 1 }
+                    Rectangle {
+                        id: fontCancelButton
+                        objectName: "desktopFontCancel"
+                        width: 72; height: 30; radius: 8
+                        color: root.hoveredControl === "fontCancel" ? "#40FFFFFF" : "#1AFFFFFF"
+                        border.width: 1
+                        border.color: root.hoveredControl === "fontCancel" ? "#99FFFFFF" : "#33FFFFFF"
+                        Text { anchors.centerIn: parent; text: "取消"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
+                    }
+                    Rectangle {
+                        id: fontApplyButton
+                        objectName: "desktopFontApply"
+                        width: 84; height: 30; radius: 8
+                        color: root.hoveredControl === "fontApply" ? "#7DD3FC" : "#38BDF8"
+                        Text { anchors.centerIn: parent; text: "应用"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: "#0B1116" }
+                    }
+                }
+            }
         }
 
         /* 唯一的交互入口：覆盖整个悬浮窗（含工具条与内嵌设置面板），置于最上层。 */
@@ -1361,6 +1670,7 @@ Window {
                     root.hoveredControl = "";
                     root.pressedControl = "";
                     root.sliderDragging = false;
+                    root.fontScrollDragging = false;
                     root.hoveredResizeEdges = 0;
                     if (!pointer.pressed && root.draggingByUser) {
                         root.draggingByUser = false;
@@ -1389,6 +1699,10 @@ Window {
                     root.setOpacityFromX(mouse.x);
                     return;
                 }
+                if (root.fontScrollDragging && pointer.pressed) {
+                    root.setFontFirstFromY(mouse.y);
+                    return;
+                }
                 /* 拖动途中长时间停住导致兜底计时器先收起标记时，移动鼠标即恢复采集。 */
                 if (pointer.pressed && root.pressedButton.length === 0
                         && root.pressedControl.length === 0) {
@@ -1410,7 +1724,7 @@ Window {
                 const control = root.pressedControl;
                 if (control.length > 0) {
                     root.pressedControl = "";
-                    if (control !== "opacity")
+                    if (control !== "opacity" && control !== "fontScroll")
                         root.invokePanelControl(control);
                     return;
                 }
@@ -1436,6 +1750,11 @@ Window {
                     if (root.pressedControl === "opacity")
                         root.pressedControl = "";
                 }
+                if (root.fontScrollDragging) {
+                    root.fontScrollDragging = false;
+                    if (root.pressedControl === "fontScroll")
+                        root.pressedControl = "";
+                }
             }
 
             onCanceled: {
@@ -1444,6 +1763,7 @@ Window {
                 root.pressedControl = "";
                 root.hoveredControl = "";
                 root.sliderDragging = false;
+                root.fontScrollDragging = false;
                 if (root.resizingByUser) {
                     dragSettleTimer.stop();
                     root.finishUserResize();
@@ -1455,15 +1775,17 @@ Window {
                     root.saveAnchor();
                 }
             }
+
+            onWheel: function(wheel) {
+                if (root.fontPickerOpen && !root.locked && wheel.angleDelta.y !== 0) {
+                    root.scrollFontRows(wheel.angleDelta.y > 0 ? -3 : 3);
+                    root.hoveredControl = root.panelControlAt(pointer.mouseX, pointer.mouseY);
+                    wheel.accepted = true;
+                }
+            }
         }
 
-        /* 桌面歌词自己的取色与字体对话框（只在悬浮窗的设置面板里唤起） */
-        FontDialog {
-            id: lyricsFontDialog
-            title: "选择桌面歌词字体"
-            onAccepted: DesktopLyrics.fontFamily = selectedFont.family
-        }
-
+        /* 桌面歌词自己的取色对话框；字体已改为设置面板内嵌的深色自定义选择器。 */
         ColorDialog {
             id: lyricsCurrentColorDialog
             title: "选择当前句颜色"
