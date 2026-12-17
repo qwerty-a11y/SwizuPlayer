@@ -17,6 +17,19 @@ Item {
     property bool hexInvalid: false
     signal picked(color value)
 
+    /*! 外观可替换：主设置页沿用全局主题令牌；桌面歌词的固定深色面板传入自己的中性
+        黑灰白调色，其余取色逻辑、弹出层结构和交互完全共用。 */
+    property color surfaceColor: Constants.surfaceHigh
+    property color surfaceHoverColor: Constants.surfaceHover
+    property color panelColor: Constants.surfaceSolid
+    property color outlineColor: Constants.line
+    property color accentColor: Constants.accent
+    property color accentHoverColor: Constants.accentHover
+    property color accentInkColor: Constants.accentInk
+    property color textColor: Constants.ink
+    property color textMutedColor: Constants.inkMuted
+    property color invalidColor: Constants.danger
+
     function hex2(n) {
         var s = Math.round(Math.max(0, Math.min(255, n))).toString(16).toUpperCase();
         return s.length < 2 ? "0" + s : s;
@@ -106,9 +119,9 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Constants.radiusS + 2
-        color: fieldHover.hovered || popup.visible ? Constants.surfaceHover : Constants.surfaceHigh
+        color: fieldHover.hovered || popup.visible ? root.surfaceHoverColor : root.surfaceColor
         border.width: 1
-        border.color: popup.visible ? Constants.accent : Constants.line
+        border.color: popup.visible ? root.accentColor : root.outlineColor
         Behavior on color { ColorAnimation { duration: 90 } }
     }
 
@@ -120,10 +133,10 @@ Item {
             width: 20; height: 20; radius: 6
             color: root.value
             border.width: 1
-            border.color: Constants.withAlpha(Constants.ink, 0.28)
+            border.color: Constants.withAlpha(root.textColor, 0.28)
         }
-        Txt { anchors.verticalCenter: parent.verticalCenter; width: 68; text: root.hexText; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.ink }
-        IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "arrowDown"; size: 12; color: Constants.inkMuted }
+        Txt { anchors.verticalCenter: parent.verticalCenter; width: 68; text: root.hexText; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: root.textColor }
+        IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "arrowDown"; size: 12; color: root.textMutedColor }
     }
 
     HoverHandler { id: fieldHover; cursorShape: Qt.PointingHandCursor }
@@ -147,9 +160,9 @@ Item {
 
         background: Rectangle {
             radius: 16
-            color: Constants.surfaceSolid
+            color: root.panelColor
             border.width: 1
-            border.color: Constants.line
+            border.color: root.outlineColor
         }
 
         contentItem: Item {
@@ -242,24 +255,24 @@ Item {
                     anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                     width: 30; height: 30; radius: 9
                     color: root.value
-                    border.width: 1; border.color: Constants.withAlpha(Constants.ink, 0.28)
+                    border.width: 1; border.color: Constants.withAlpha(root.textColor, 0.28)
                 }
                 Rectangle {
                     x: 38; anchors.verticalCenter: parent.verticalCenter
                     width: 86; height: 30; radius: 8
-                    color: Constants.surfaceHigh
+                    color: root.surfaceColor
                     border.width: 1
-                    border.color: root.hexInvalid ? Constants.danger
-                                : hexField.activeFocus ? Constants.accent : Constants.line
+                    border.color: root.hexInvalid ? root.invalidColor
+                                : hexField.activeFocus ? root.accentColor : root.outlineColor
 
                     TextInput {
                         id: hexField
                         anchors.fill: parent
                         leftPadding: 8; rightPadding: 8
                         verticalAlignment: TextInput.AlignVCenter
-                        color: Constants.ink
-                        selectionColor: Constants.accent
-                        selectedTextColor: Constants.accentInk
+                        color: root.textColor
+                        selectionColor: root.accentColor
+                        selectedTextColor: root.accentInkColor
                         font.family: Constants.fontFamily
                         font.pixelSize: Constants.fsSmall
                         font.weight: Font.DemiBold
@@ -280,9 +293,9 @@ Item {
                     id: cancelButton
                     anchors.right: okButton.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                     width: 48; height: 30; radius: 8
-                    color: cancelHover.hovered ? Constants.surfaceHover : Constants.surfaceHigh
-                    border.width: 1; border.color: Constants.line
-                    Txt { anchors.centerIn: parent; text: "取消"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
+                    color: cancelHover.hovered ? root.surfaceHoverColor : root.surfaceColor
+                    border.width: 1; border.color: root.outlineColor
+                    Txt { anchors.centerIn: parent; text: "取消"; font.pixelSize: Constants.fsSmall; color: root.textColor }
                     HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {
                         anchors.fill: parent
@@ -304,8 +317,8 @@ Item {
                     id: okButton
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     width: 50; height: 30; radius: 8
-                    color: okHover.hovered ? Constants.accentHover : Constants.accent
-                    Txt { anchors.centerIn: parent; text: "确定"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.accentInk }
+                    color: okHover.hovered ? root.accentHoverColor : root.accentColor
+                    Txt { anchors.centerIn: parent; text: "确定"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: root.accentInkColor }
                     HoverHandler { id: okHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {
                         anchors.fill: parent

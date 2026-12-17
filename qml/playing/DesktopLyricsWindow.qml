@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Window
 import SwizuPlayer
 
@@ -19,11 +18,13 @@ Window {
     visible: DesktopLyrics.enabled
     color: "transparent"
     /* 独立顶层窗口，不跟随主窗口最小化；Qt.Tool 不占任务栏，也不出现在切换列表。
-       WindowDoesNotAcceptFocus 保证点击工具条不抢主窗口输入焦点；
-       WindowTransparentForInput 让锁定状态下的鼠标事件穿透到下层窗口。 */
+       平时用 WindowDoesNotAcceptFocus，点工具条不抢主窗口输入焦点；设置面板打开
+       期间撤掉该标志并激活本窗，这样面板取色器可接收键盘输入，且窗口失活即可
+       判断用户在桌面任意位置点了面板之外。WindowTransparentForInput 让锁定状态
+       下的鼠标事件穿透到下层窗口。 */
     transientParent: null
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-           | Qt.WindowDoesNotAcceptFocus
+           | (root.settingsOpen ? 0 : Qt.WindowDoesNotAcceptFocus)
            | (root.locked ? Qt.WindowTransparentForInput : 0)
 
     readonly property bool locked: DesktopLyrics.locked
@@ -625,6 +626,16 @@ Window {
         root.hoveredControl = "";
         root.pressedControl = "";
         root.sliderDragging = false;
+        /* 切换可聚焦标志会重建原生窗口：按锚点摆回。打开时主动取得激活，之后
+           任意应用或桌面的点击都会让 active 变假，由 onActiveChanged 收起面板。 */
+        if (root.geometryReady && root.visible)
+            lockTimer.restart();
+        if (next) {
+            Qt.callLater(function() {
+                if (root.settingsOpen && !root.locked && root.visible)
+                    root.requestActivate();
+            });
+        }
     }
 
     function toggleSettings() {
@@ -682,10 +693,6 @@ Window {
             if (root.insideItem(nextSwatches.itemAt(i), px, py))
                 return "next" + i;
         }
-        if (root.insideItem(currentCustomButton, px, py))
-            return "currentCustom";
-        if (root.insideItem(nextCustomButton, px, py))
-            return "nextCustom";
         if (root.insideItem(opacitySlider, px, py))
             return "opacity";
         if (root.insideItem(nextLineToggle, px, py))
@@ -722,12 +729,6 @@ Window {
             DesktopLyrics.setNextFontSize(root.nextFontSize + 2);
         } else if (ctl === "resetSize") {
             root.resetStageSize();
-        } else if (ctl === "currentCustom") {
-            lyricsCurrentColorDialog.selectedColor = root.currentColor;
-            lyricsCurrentColorDialog.open();
-        } else if (ctl === "nextCustom") {
-            lyricsNextColorDialog.selectedColor = root.nextColor;
-            lyricsNextColorDialog.open();
         } else if (ctl === "nextLine") {
             DesktopLyrics.showNextLine = !DesktopLyrics.showNextLine;
         } else if (ctl.indexOf("current") === 0) {
@@ -778,6 +779,13 @@ Window {
     onStageWidthChanged: if (!resizingByUser) syncOuterSize()
     onStageHeightChanged: if (!resizingByUser) syncOuterSize()
     onVerticalModeChanged: loadStageSize()
+
+    /* 设置面板打开时本窗持有激活；点桌面、其它应用或主界面都会先让本窗失活。
+       范围覆盖整个桌面，不再只依赖面板外那圈窗口内鼠标区。 */
+    onActiveChanged: {
+        if (!active && root.settingsOpen && !root.locked)
+            root.setSettingsOpen(false);
+    }
 
     onLockedChanged: {
         hoveredButton = "";
@@ -1011,6 +1019,22 @@ Window {
         }
     }
 
+    /* 与主设置页完全共用的 HSV 取色器，只把配色换成歌词面板的固定黑灰白。 */
+    component LyricColorField: ThemeColorField {
+        width: 168
+        height: 28
+        surfaceColor: Constants.withAlpha(Constants.lyricsChromeInk, 0.09)
+        surfaceHoverColor: Constants.withAlpha(Constants.lyricsChromeInk, 0.18)
+        panelColor: Constants.lyricsChromeBg
+        outlineColor: Constants.withAlpha(Constants.lyricsChromeInk, 0.18)
+        accentColor: Constants.lyricsChromePrimary
+        accentHoverColor: Constants.lyricsChromePrimaryHover
+        accentInkColor: Constants.lyricsChromePrimaryInk
+        textColor: Constants.lyricsChromeInk
+        textMutedColor: Constants.lyricsChromeInkMuted
+        invalidColor: Constants.lyricsChromeInvalid
+    }
+
     Rectangle {
         id: frame
         anchors.fill: parent
@@ -1212,6 +1236,9 @@ Window {
             width: root.settingsPanelWidth
             height: (root.fontPickerOpen ? fontPickerColumn.implicitHeight : panelColumn.implicitHeight)
                     + root.panelPadV * 2
+            /* 高于全窗 pointer：内嵌取色器自己接收鼠标；其余控件只是视觉件，
+               鼠标事件仍会落到底下的 pointer 统一处理。 */
+            z: 11
             radius: 16
             color: Constants.lyricsChromeBg
             border.width: 1
@@ -1372,13 +1399,10 @@ Window {
                         }
                     }
 
-                    Rectangle {
-                        id: currentCustomButton
-                        width: 68; height: 28; radius: 8
-                        color: root.hoveredControl === "currentCustom" ? Constants.withAlpha(Constants.lyricsChromeInk, 0.25) : Constants.withAlpha(Constants.lyricsChromeInk, 0.10)
-                        border.width: 1
-                        border.color: root.hoveredControl === "currentCustom" ? Constants.withAlpha(Constants.lyricsChromeInk, 0.60) : Constants.withAlpha(Constants.lyricsChromeInk, 0.20)
-                        Text { anchors.centerIn: parent; text: "自定义…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.lyricsChromeInk }
+                    LyricColorField {
+                        id: currentColorField
+                        value: root.currentColor
+                        onPicked: function(c) { DesktopLyrics.currentColor = c; }
                     }
                 }
 
@@ -1411,13 +1435,10 @@ Window {
                         }
                     }
 
-                    Rectangle {
-                        id: nextCustomButton
-                        width: 68; height: 28; radius: 8
-                        color: root.hoveredControl === "nextCustom" ? Constants.withAlpha(Constants.lyricsChromeInk, 0.25) : Constants.withAlpha(Constants.lyricsChromeInk, 0.10)
-                        border.width: 1
-                        border.color: root.hoveredControl === "nextCustom" ? Constants.withAlpha(Constants.lyricsChromeInk, 0.60) : Constants.withAlpha(Constants.lyricsChromeInk, 0.20)
-                        Text { anchors.centerIn: parent; text: "自定义…"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.lyricsChromeInk }
+                    LyricColorField {
+                        id: nextColorField
+                        value: root.nextColor
+                        onPicked: function(c) { DesktopLyrics.nextColor = c; }
                     }
                 }
 
@@ -1788,17 +1809,5 @@ Window {
             }
         }
 
-        /* 桌面歌词自己的取色对话框；字体已改为设置面板内嵌的深色自定义选择器。 */
-        ColorDialog {
-            id: lyricsCurrentColorDialog
-            title: "选择当前句颜色"
-            onAccepted: DesktopLyrics.currentColor = selectedColor
-        }
-
-        ColorDialog {
-            id: lyricsNextColorDialog
-            title: "选择下一句颜色"
-            onAccepted: DesktopLyrics.nextColor = selectedColor
-        }
     }
 }

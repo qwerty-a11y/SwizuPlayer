@@ -245,6 +245,7 @@ QtObject {
     readonly property color lyricsChromePrimary: Qt.rgba(1, 1, 1, 0.96)
     readonly property color lyricsChromePrimaryHover: Qt.rgba(1, 1, 1, 0.99)
     readonly property color lyricsChromePrimaryInk: Qt.rgba(0.07, 0.07, 0.07, 0.96)
+    readonly property color lyricsChromeInvalid: Qt.rgba(1, 0.62, 0.62, 0.92)
     /* 歌词字形描边阴影只是固定黑影，不随主题着色。 */
     readonly property color textShadowStrong: Qt.rgba(0, 0, 0, 0.85)
     readonly property color textShadowSoft: Qt.rgba(0, 0, 0, 0.70)
