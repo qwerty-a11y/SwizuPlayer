@@ -90,13 +90,14 @@ QtObject {
         return minimum + (1 - minimum) * p * p * p;
     }
 
-    /*! 统一的表面玻璃着色入口：有底图时只有一套浓度（与是否开启毛玻璃无关），
-        无底图的 DWM 透明模式用随背景不透明度平滑上升的保底浓度，其余情况实色。 */
-    function glassSurface(solid, minimum, imageAlpha) {
+    /*! 统一的表面玻璃着色入口。不论透明来自 DWM 还是任意背景图，前景都可能落在
+        任意明暗上，因此都使用同一组不可低于的玻璃下限；有底图时固定使用该下限，
+        DWM 透明模式则随背景不透明度平滑升向实色。普通主题保持实色。 */
+    function glassSurface(solid, minimum) {
         if (frostedWindowClear)
             return withAlpha(solid, frostedSurfaceAlpha(minimum));
         if (hasCustomBackdrop)
-            return withAlpha(solid, imageAlpha);
+            return withAlpha(solid, minimum);
         return solid;
     }
 
@@ -221,12 +222,12 @@ QtObject {
        不透明度到 100% 时退回普通不透明窗口，所以这里只覆盖小于 100% 的区间。 */
     readonly property bool frostedWindowClear: themeMode === 3 && customFrostedEnabled
                                                && !hasCustomBackdrop && customBackgroundOpacity < 0.999
-    readonly property color sidebar: glassSurface(sidebarSolid, dark ? 0.60 : 0.62, dark ? 0.64 : 0.54)
+    readonly property color sidebar: glassSurface(sidebarSolid, dark ? 0.60 : 0.62)
     /* 底部播放栏是另一块独立的玻璃边栏：比左侧栏更实一些，用来区分上下层次。 */
-    readonly property color playerBar: glassSurface(surfaceSolid, dark ? 0.70 : 0.72, dark ? 0.72 : 0.62)
-    readonly property color surface: glassSurface(surfaceSolid, dark ? 0.66 : 0.68, dark ? 0.66 : 0.56)
-    readonly property color surfaceHigh: glassSurface(surfaceHighSolid, dark ? 0.62 : 0.64, dark ? 0.62 : 0.50)
-    readonly property color surfaceHover: glassSurface(surfaceHoverSolid, dark ? 0.74 : 0.76, dark ? 0.72 : 0.62)
+    readonly property color playerBar: glassSurface(surfaceSolid, dark ? 0.70 : 0.72)
+    readonly property color surface: glassSurface(surfaceSolid, dark ? 0.66 : 0.68)
+    readonly property color surfaceHigh: glassSurface(surfaceHighSolid, dark ? 0.62 : 0.64)
+    readonly property color surfaceHover: glassSurface(surfaceHoverSolid, dark ? 0.74 : 0.76)
     /* 按钮、分段指示器、滑块旋钮等交互控件永远使用实色令牌，不参与玻璃透明；
        只有大卡片、遮罩面板与边栏才使用会透出背景的 surface*。 */
     readonly property bool solidControls: hasCustomBackdrop || frostedWindowClear
