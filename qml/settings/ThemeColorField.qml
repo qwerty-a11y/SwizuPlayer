@@ -12,11 +12,35 @@ Item {
     property real hue: 0
     property real sat: 0
     property real val: 1
+    /*! 指示环实际画在 SV 方块上的饱和度位置；与参与混色的原始 sat 分开，
+        只在暗部做感知收敛，拖动时仍严格跟随指针。 */
+    property real knobSat: 0
     property bool editing: false
     property string hexInput: ""
     property bool hexInvalid: false
     readonly property bool popupVisible: popup.visible
     signal picked(color value)
+
+    /* 标准 HSV 在接近纯黑时 S=(max-min)/max 会被极小的分母放大：#000001 的
+        一个蓝色最低位会被算成 100% 饱和，色块从最左端跳到最右端。极暗区域里
+        这点色差几乎不可见，因此显示位置按明度平滑收敛到无彩色。实际 hex 数值
+        与取色结果不变，只稳定暗部的旋钮位置和色相。 */
+    readonly property real darkStabilizeRange: 16.0 / 255.0
+    readonly property real hueFloor: 1.5 / 255.0
+
+    function stabilizedSat(s, v) {
+        var t = Math.max(0, Math.min(1, v / root.darkStabilizeRange));
+        return s * t * t * (3 - 2 * t);
+    }
+
+    function adoptHsv(hsv) {
+        /* 灰阶或仅一个最低位非零的极暗色没有可靠的色相，沿用当前色相。 */
+        if (hsv.s > 0.00001 && hsv.v > root.hueFloor)
+            root.hue = hsv.h;
+        root.sat = hsv.s;
+        root.val = hsv.v;
+        root.knobSat = root.stabilizedSat(hsv.s, hsv.v);
+    }
 
     /*! 外观可替换：主设置页沿用全局主题令牌；桌面歌词的固定深色面板传入自己的中性
         黑灰白调色，其余取色逻辑、弹出层结构和交互完全共用。 */
@@ -62,7 +86,7 @@ Item {
 
     function syncFromValue() {
         var hsv = Constants.rgbToHsv(root.value);
-        root.hue = hsv.h; root.sat = hsv.s; root.val = hsv.v;
+        root.adoptHsv(hsv);
         root.hexInput = root.toHex(root.value);
         root.hexInvalid = false;
     }
@@ -84,11 +108,7 @@ Item {
         }
         var c = root.colorFromHex(normalized);
         var hsv = Constants.rgbToHsv(c);
-        /* 灰阶/黑色没有色相：保留当前色相旋钮的位置，之后拖饱和度/明度仍从原色相出发 */
-        if (hsv.s > 0.00001)
-            root.hue = hsv.h;
-        root.sat = hsv.s;
-        root.val = hsv.v;
+        root.adoptHsv(hsv);
         root.hexInput = finalize ? normalized : String(text);
         root.hexInvalid = false;
         root.editing = true;
@@ -194,7 +214,7 @@ Item {
                 }
 
                 Item {
-                    x: root.sat * (svArea.width - 16)
+                    x: root.knobSat * (svArea.width - 16)
                     y: (1 - root.val) * (svArea.height - 16)
                     width: 16; height: 16
                     Rectangle { anchors.centerIn: parent; width: 15; height: 15; radius: 7.5; color: "transparent"; border.width: 3; border.color: Qt.rgba(0, 0, 0, 0.38) }
@@ -207,6 +227,8 @@ Item {
                     function pick(mx, my) {
                         root.sat = Math.max(0, Math.min(1, (mx - 8) / (svArea.width - 16)));
                         root.val = 1 - Math.max(0, Math.min(1, (my - 8) / (svArea.height - 16)));
+                        /* 手动选取时原始饱和度就是真实落点，旋钮贴着指针走。 */
+                        root.knobSat = root.sat;
                         root.emitHsv();
                     }
                     onPressed: function(mouse) { pick(mouse.x, mouse.y); }
@@ -306,9 +328,7 @@ Item {
                         onClicked: {
                             root.editing = true;
                             root.picked(root.originalColor);
-                            root.hue = Constants.rgbToHsv(root.originalColor).h;
-                            root.sat = Constants.rgbToHsv(root.originalColor).s;
-                            root.val = Constants.rgbToHsv(root.originalColor).v;
+                            root.adoptHsv(Constants.rgbToHsv(root.originalColor));
                             root.hexInput = root.toHex(root.originalColor);
                             root.hexInvalid = false;
                             Qt.callLater(function() { root.editing = false; });
