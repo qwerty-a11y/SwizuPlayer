@@ -105,8 +105,18 @@ Window {
     /* 只有用户按住空白处拖动窗口时才从实际 x/y 反推锚点；程序改写尺寸/位置
        产生的坐标变化（包括原生窗口延迟回报的）一律不回头改锚点，避免累积漂移。 */
     property bool draggingByUser: false
-    /* 用户正通过 startSystemResize 拖拽外框边缘；只有此时把原生宽高变化记成自定义尺寸。 */
+    /* 边缘缩放由 pointer 自己驱动（不交给 startSystemResize/startSystemMove），
+       避免无边框工具窗在 Windows 上被系统缩放路径或搬窗逻辑抢走。 */
     property bool resizingByUser: false
+    property bool resizeDirty: false
+    property int hoveredResizeEdges: 0
+    property int activeResizeEdges: 0
+    property real resizeStartPointerX: 0
+    property real resizeStartPointerY: 0
+    property real resizeStartX: 0
+    property real resizeStartY: 0
+    property real resizeStartWidth: 0
+    property real resizeStartHeight: 0
     property string hoveredButton: ""
     property string pressedButton: ""
     property bool settingsOpen: false
@@ -236,8 +246,8 @@ Window {
         DesktopLyrics.saveAnchor(root.lyricsAnchorX, root.lyricsAnchorY);
     }
 
-    /* 把舞台尺寸与下方 chrome 合成外框宽高。原生拖拽进行中由系统直接改
-       width/height，这里不参与，避免两边同时写尺寸。 */
+    /* 把舞台尺寸与下方 chrome 合成外框宽高。手动缩放进行中由
+       performManualResize 直接写 x/y/width/height，这里不参与。 */
     function syncOuterSize() {
         if (root.resizingByUser)
             return;
@@ -286,16 +296,70 @@ Window {
         DesktopLyrics.saveSize(root.verticalMode, Math.round(root.customStageWidth), Math.round(root.customStageHeight));
     }
 
-    /* 系统正在拖边缘改外框：外框宽=舞台宽（仅未开设置面板时允许），
-       外框高=舞台高+工具条区域。换算后立刻标记为自定义并防抖落盘。 */
-    function consumeNativeResize() {
+    /* ── 边缘缩放：由 pointer 自己跟踪鼠标，不调用 startSystemResize ──────
+       按下边缘时记下起始外框与屏幕指针位置；按住移动时用屏幕指针增量反算
+       新外框。外框宽=舞台宽，外框高=舞台高+下方固定 chrome（此时面板必关）。 */
+    function beginManualResize(edges, localX, localY) {
+        root.activeResizeEdges = edges;
+        root.resizeStartX = root.x;
+        root.resizeStartY = root.y;
+        root.resizeStartWidth = root.width;
+        root.resizeStartHeight = root.height;
+        root.resizeStartPointerX = root.x + localX;
+        root.resizeStartPointerY = root.y + localY;
+        root.resizeDirty = false;
+        root.resizingByUser = true;
+    }
+
+    function performManualResize(localX, localY) {
         if (!root.resizingByUser)
             return;
-        const w = Math.max(Math.round(root.minStageWidth), Math.round(root.width));
-        const h = Math.max(Math.round(root.minStageHeight), Math.round(root.height - root.chromeBelow));
-        root.customStageWidth = w;
-        root.customStageHeight = h;
+        const edges = root.activeResizeEdges;
+        const dx = root.x + localX - root.resizeStartPointerX;
+        const dy = root.y + localY - root.resizeStartPointerY;
+        const minW = Math.round(Math.max(root.minStageWidth, root.settingsOpen ? root.settingsOpenWidth : 0));
+        const chrome = root.locked ? 0
+                       : root.toolbarGap + root.toolbarHeight + root.chromeBottomPad
+                         + (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0);
+        const minH = Math.round(root.minStageHeight + chrome);
+        let nx = root.resizeStartX;
+        let ny = root.resizeStartY;
+        let nw = root.resizeStartWidth;
+        let nh = root.resizeStartHeight;
+
+        if (edges & Qt.LeftEdge) {
+            const rightBoundary = root.resizeStartX + root.resizeStartWidth;
+            nx = Math.round(root.resizeStartX + dx);
+            if (nx > rightBoundary - minW)
+                nx = rightBoundary - minW;
+            nw = rightBoundary - nx;
+        } else if (edges & Qt.RightEdge) {
+            nw = Math.max(minW, Math.round(root.resizeStartWidth + dx));
+        }
+        if (edges & Qt.TopEdge) {
+            const bottomBoundary = root.resizeStartY + root.resizeStartHeight;
+            ny = Math.round(root.resizeStartY + dy);
+            if (ny > bottomBoundary - minH)
+                ny = bottomBoundary - minH;
+            nh = bottomBoundary - ny;
+        } else if (edges & Qt.BottomEdge) {
+            nh = Math.max(minH, Math.round(root.resizeStartHeight + dy));
+        }
+
+        if (nx === root.x && ny === root.y && nw === root.width && nh === root.height)
+            return;
+        /* 先记舞台尺寸，再改外框；resizingByUser 期间 onWidth/onHeightChanged
+           不再把程序回写当成搬窗或重新约束。 */
+        /* 设置面板比竖排舞台宽时，外框宽度由面板决定：左右边缘不参与缩放，
+           只拖上下边时保留原舞台宽度。其余情况外框宽就是舞台宽。 */
+        root.customStageWidth = (edges & (Qt.LeftEdge | Qt.RightEdge)) !== 0 ? nw : root.stageWidth;
+        root.customStageHeight = nh - chrome;
         root.sizeCustomized = true;
+        root.resizeDirty = true;
+        root.x = nx;
+        root.y = ny;
+        root.width = nw;
+        root.height = nh;
         root.captureAnchor();
         sizeSaveTimer.restart();
         savePosTimer.restart();
@@ -306,17 +370,23 @@ Window {
             return;
         root.resizingByUser = false;
         sizeSaveTimer.stop();
-        root.customStageWidth = Math.max(root.minStageWidth, Math.round(root.customStageWidth));
-        root.customStageHeight = Math.max(root.minStageHeight, Math.round(root.customStageHeight));
-        root.syncOuterSize();
-        root.captureAnchor();
-        root.saveCustomSizeNow();
-        root.saveAnchor();
+        if (root.resizeDirty) {
+            root.customStageWidth = Math.max(root.minStageWidth, Math.round(root.customStageWidth));
+            root.customStageHeight = Math.max(root.minStageHeight, Math.round(root.customStageHeight));
+            root.syncOuterSize();
+            root.captureAnchor();
+            root.saveCustomSizeNow();
+            root.saveAnchor();
+        }
+        root.activeResizeEdges = 0;
+        root.resizeDirty = false;
+        root.hoveredResizeEdges = root.visible ? root.resizeEdgesAt(pointer.mouseX, pointer.mouseY) : 0;
     }
 
-    /* 未锁定且设置面板关闭时，外框四边与四角 6px 为缩放热区。 */
+    /* 未锁定时外框四边与四角 6px 为缩放热区。设置面板打开时若舞台比面板窄，
+       外框宽度由面板撑开，左右边不响应缩放，上下边仍可调整舞台高度。 */
     function resizeEdgesAt(px, py) {
-        if (root.locked || root.settingsOpen)
+        if (root.locked)
             return 0;
         const m = root.resizeMargin;
         let edges = 0;
@@ -328,6 +398,8 @@ Window {
             edges |= Qt.TopEdge;
         else if (py >= root.height - m)
             edges |= Qt.BottomEdge;
+        if (root.settingsOpen && root.stageWidth + 0.5 < root.settingsOpenWidth)
+            edges &= ~(Qt.LeftEdge | Qt.RightEdge);
         return edges;
     }
 
@@ -499,18 +571,14 @@ Window {
             dragSettleTimer.restart();
         }
     }
-    /* 原生缩放时宽高由系统改写，这里把它换算成舞台自定义尺寸；其余情况
-       （切横纵、开关面板、锁解锁、重置尺寸）是程序改外框，只需保持锚点。 */
+    /* 手动缩放期间宽高由 performManualResize 直接写入；其余情况（切横纵、
+       开关面板、锁解锁、重置尺寸）是程序改外框，只需保持锚点。 */
     onWidthChanged: {
-        if (resizingByUser)
-            consumeNativeResize();
-        else if (geometryReady)
+        if (!resizingByUser && geometryReady)
             repositionFromAnchor();
     }
     onHeightChanged: {
-        if (resizingByUser)
-            consumeNativeResize();
-        else if (geometryReady)
+        if (!resizingByUser && geometryReady)
             repositionFromAnchor();
     }
     onStageWidthChanged: if (!resizingByUser) syncOuterSize()
@@ -525,6 +593,9 @@ Window {
         sliderDragging = false;
         draggingByUser = false;
         resizingByUser = false;
+        resizeDirty = false;
+        activeResizeEdges = 0;
+        hoveredResizeEdges = 0;
         dragSettleTimer.stop();
         if (locked && settingsOpen)
             setSettingsOpen(false);
@@ -548,6 +619,9 @@ Window {
             sizeSaveTimer.stop();
             draggingByUser = false;
             resizingByUser = false;
+            resizeDirty = false;
+            activeResizeEdges = 0;
+            hoveredResizeEdges = 0;
             hoveredButton = "";
             pressedButton = "";
             hoveredControl = "";
@@ -591,8 +665,13 @@ Window {
         interval: 3000
         repeat: false
         onTriggered: {
-            if (root.resizingByUser)
+            if (root.resizingByUser) {
+                if (pointer.pressed) {
+                    dragSettleTimer.restart();
+                    return;
+                }
                 root.finishUserResize();
+            }
             root.draggingByUser = false;
         }
     }
@@ -1206,10 +1285,13 @@ Window {
             cursorShape: {
                 if (root.locked)
                     return Qt.ArrowCursor;
+                if (root.resizingByUser)
+                    return root.cursorForEdges(root.activeResizeEdges);
+                if (root.hoveredResizeEdges !== 0)
+                    return root.cursorForEdges(root.hoveredResizeEdges);
                 if (root.hoveredButton.length > 0 || root.hoveredControl.length > 0)
                     return Qt.PointingHandCursor;
-                const edges = root.resizeEdgesAt(pointer.mouseX, pointer.mouseY);
-                return edges !== 0 ? root.cursorForEdges(edges) : Qt.OpenHandCursor;
+                return Qt.OpenHandCursor;
             }
 
             onContainsMouseChanged: {
@@ -1219,6 +1301,7 @@ Window {
                     root.hoveredControl = "";
                     root.pressedControl = "";
                     root.sliderDragging = false;
+                    root.hoveredResizeEdges = 0;
                     if (!pointer.pressed && root.draggingByUser) {
                         root.draggingByUser = false;
                         dragSettleTimer.stop();
@@ -1231,22 +1314,30 @@ Window {
             }
 
             onPositionChanged: function(mouse) {
+                /* 缩放中鼠标可能已拖出窗口，MouseArea 仍持有按下抓取，继续按
+                   屏幕指针增量改外框；这里绝不能回落成 startSystemMove。 */
+                if (root.resizingByUser) {
+                    if (pointer.pressed) {
+                        root.performManualResize(mouse.x, mouse.y);
+                        dragSettleTimer.restart();
+                    }
+                    return;
+                }
                 if (!containsMouse)
                     return;
                 if (root.sliderDragging && pointer.pressed) {
                     root.setOpacityFromX(mouse.x);
                     return;
                 }
-                if (root.resizingByUser && pointer.pressed)
-                    dragSettleTimer.restart();
                 /* 拖动途中长时间停住导致兜底计时器先收起标记时，移动鼠标即恢复采集。 */
-                if (!root.resizingByUser && pointer.pressed && root.pressedButton.length === 0
+                if (pointer.pressed && root.pressedButton.length === 0
                         && root.pressedControl.length === 0) {
                     root.draggingByUser = true;
                     dragSettleTimer.restart();
                 }
                 root.hoveredButton = root.buttonAt(mouse.x, mouse.y);
                 root.hoveredControl = root.panelControlAt(mouse.x, mouse.y);
+                root.hoveredResizeEdges = root.resizeEdgesAt(mouse.x, mouse.y);
             }
 
             onPressed: function(mouse) {
@@ -1255,17 +1346,15 @@ Window {
                 root.draggingByUser = false;
                 dragSettleTimer.stop();
                 const edges = root.resizeEdgesAt(mouse.x, mouse.y);
+                root.hoveredResizeEdges = edges;
                 if (edges !== 0) {
                     root.pressedButton = "";
                     root.hoveredButton = "";
                     root.pressedControl = "";
                     root.hoveredControl = "";
-                    root.resizingByUser = true;
-                    if (root.startSystemResize(edges)) {
-                        dragSettleTimer.restart();
-                        return;
-                    }
-                    root.resizingByUser = false;
+                    root.beginManualResize(edges, mouse.x, mouse.y);
+                    dragSettleTimer.restart();
+                    return;
                 }
                 const control = root.panelControlAt(mouse.x, mouse.y);
                 if (control.length > 0) {
