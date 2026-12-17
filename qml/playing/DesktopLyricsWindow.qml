@@ -8,7 +8,9 @@ import SwizuPlayer
     只使用 LRC 的整行时间轴：当前句用「当前句颜色」加粗放大，下一句用「下一句颜色」
     缩小淡显，不做逐字染色。支持横向两行排版与纵向排版（字从上到下、列从右到左）。
     字体、当前句/下一句各自的字号与颜色、排版方向、透明度和是否显示下一句均可调整并持久化。
-    解锁时悬停浮窗可显示工具条，按住拖动；锁定后鼠标穿透。 */
+    歌词显示在独立舞台里：未锁定且悬停/打开面板时舞台铺半透明黑底并显示工具条；
+    按住空白处拖动窗口，拖四边或四角改舞台尺寸（横纵各自持久化，可恢复默认）；
+    锁定后鼠标穿透。 */
 Window {
     id: root
     objectName: "desktopLyricsWindow"
@@ -39,43 +41,72 @@ Window {
     readonly property real textOpacity: DesktopLyrics.opacity
     readonly property bool showNextLine: DesktopLyrics.showNextLine
 
-    readonly property real topPad: 18
-    readonly property real bottomPad: 12
     readonly property real toolbarGap: 8
     readonly property real toolbarHeight: 40
-    readonly property real verticalPadding: 24
     readonly property real settingsPanelWidth: 520
     readonly property real settingsGap: 8
+    /* 工具条下方留一点透明边，底边拖拽热区不会压到按钮上。 */
+    readonly property real chromeBottomPad: 8
+    readonly property real resizeMargin: 6
     readonly property int panelPadV: 14
     readonly property var lyricColorPresets: ["#FFFFFF", "#38BDF8", "#FDE047", "#F9A8D4", "#86EFAC", "#FB923C"]
 
-    /* 横向排版的宽度按屏幕可用宽度收放，高度由换行结果决定。
-       纵向排版则是窄条：列数由文字长短决定，窗口跟随内容收放。
-       桌面歌词的设置面板直接嵌在悬浮窗底部，打开时窗口临时加宽加高，
-       关闭后收回到歌词本身的大小。 */
-    readonly property real horizontalWidth: Math.max(360, Math.min(1160, Screen.desktopAvailableWidth - 80))
-    readonly property real hPad: Math.max(24, Math.round(width * 0.04))
-    readonly property real lyricsHeight: root.verticalMode ? verticalRow.implicitHeight : lyricColumn.implicitHeight
-    readonly property real baseWidth: root.verticalMode
-                                            ? Math.max(toolbarRow.implicitWidth + 36,
-                                                       verticalRow.implicitWidth + root.verticalPadding * 2)
-                                            : root.horizontalWidth
-    readonly property real settingsOpenWidth: Math.max(root.horizontalWidth, root.settingsPanelWidth + 24)
-    width: root.settingsOpen ? Math.max(root.baseWidth, root.settingsOpenWidth) : root.baseWidth
-    height: root.topPad + root.lyricsHeight + root.bottomPad
-            + (root.locked ? 0 : root.toolbarGap + root.toolbarHeight
-               + (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0))
+    /* ── 歌词舞台与窗口尺寸 ───────────────────────────────────
+       歌词显示区（舞台）是窗口顶部一块独立于逐句内容的矩形：换句、换行不再
+       改变窗口大小。未拖过尺寸时，默认舞台随当前字号按比例伸缩——横排约
+       5:1 宽幅，纵排约 0.56:1 竖幅，并受屏幕可用区域约束；一旦拖拽边缘调过
+       尺寸就固定下来并按横/纵分别持久化，之后字号变化也不动它。
+       工具条与设置面板挂在舞台下方，打开面板只把窗口向下、必要时向两侧撑开，
+       舞台本身和它的底部中心锚点保持不动。 */
+    readonly property real settingsOpenWidth: root.settingsPanelWidth + 24
+    readonly property real minStageWidth: Math.max(240, Math.ceil(toolbarRow.implicitWidth) + 36)
+    readonly property real minStageHeight: root.verticalMode ? 200 : 110
+    readonly property int largestFontSize: Math.max(root.currentFontSize, root.nextFontSize)
+    /* 默认尺寸随当前字号成比例伸缩：横排约 5:1 宽幅，高度容纳当前句与下一句
+      两行并留上下呼吸；纵排约 0.56:1 竖幅，高度随字号增长并在屏幕内封顶。
+       没有拖过尺寸时改字号，舞台围绕底部锚点伸缩，工具条与面板位置不动。 */
+    readonly property real horizontalDefaultHeight: Math.max(root.minStageHeight,
+                                                             Math.round(root.currentFontSize * 1.6 + root.nextFontSize * 1.15 + 48))
+    readonly property real horizontalDefaultWidth: Math.round(Math.max(root.minStageWidth,
+                                    Math.min(960, Screen.desktopAvailableWidth - 80, root.horizontalDefaultHeight * 5)))
+    readonly property real verticalDefaultHeight: Math.max(320,
+                                                           Math.min(560, Math.round(Screen.desktopAvailableHeight * 0.54),
+                                                                    Math.round(root.largestFontSize * 13 + 80)))
+    readonly property real verticalDefaultWidth: Math.round(Math.max(root.minStageWidth, root.verticalDefaultHeight * 0.56))
+    readonly property real defaultStageWidth: Math.max(root.minStageWidth,
+                                                       root.verticalMode ? root.verticalDefaultWidth : root.horizontalDefaultWidth)
+    readonly property real defaultStageHeight: root.verticalMode ? root.verticalDefaultHeight : root.horizontalDefaultHeight
+    property bool sizeCustomized: false
+    property real customStageWidth: 0
+    property real customStageHeight: 0
+    readonly property real stageWidth: root.sizeCustomized ? root.customStageWidth : root.defaultStageWidth
+    readonly property real stageHeight: root.sizeCustomized ? root.customStageHeight : root.defaultStageHeight
+    /* 外框 = 舞台 + 下方工具条/面板；宽度至少容纳当前打开的面板。 */
+    readonly property real chromeBelow: (root.locked ? 0
+                                                      : root.toolbarGap + root.toolbarHeight + root.chromeBottomPad
+                                                        + (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0))
+    readonly property real outerWidth: Math.max(root.stageWidth, root.settingsOpen ? root.settingsOpenWidth : 0)
+    readonly property real outerHeight: root.stageHeight + root.chromeBelow
+    /* 横向/纵向各自合适的舞台内边距与文字可用高度。 */
+    readonly property real hPad: Math.max(20, Math.round(root.stageWidth * 0.04))
+    readonly property real stageInsetV: Math.max(8, Math.min(20, Math.round(root.stageHeight * 0.05)))
+    width: 720
+    height: 200
+    minimumWidth: root.settingsOpen ? Math.max(root.minStageWidth, root.settingsOpenWidth) : root.minStageWidth
+    minimumHeight: root.minStageHeight + root.chromeBelow
 
     property var lines: []
     property bool geometryReady: false
-    /* 位置锚点：歌词块在屏幕上的底部中心。换句、换行、改字号或显隐工具条时，
-       窗口围绕这个锚点伸缩，歌词底部与工具条/设置面板在屏幕上保持不动。
-       x/y 仍随窗口尺寸变化，但只把锚点作为用户拖动与持久化的依据。 */
+    /* 位置锚点：歌词舞台的底部中心。切换横纵排版、打开设置面板、恢复默认尺寸
+       或重置屏幕约束时窗口围绕它伸缩；换句不改舞台尺寸，调字号只在尚未自定
+       尺寸时按默认规则伸缩舞台。 */
     property real lyricsAnchorX: 0
     property real lyricsAnchorY: 0
     /* 只有用户按住空白处拖动窗口时才从实际 x/y 反推锚点；程序改写尺寸/位置
        产生的坐标变化（包括原生窗口延迟回报的）一律不回头改锚点，避免累积漂移。 */
     property bool draggingByUser: false
+    /* 用户正通过 startSystemResize 拖拽外框边缘；只有此时把原生宽高变化记成自定义尺寸。 */
+    property bool resizingByUser: false
     property string hoveredButton: ""
     property string pressedButton: ""
     property bool settingsOpen: false
@@ -131,18 +162,17 @@ Window {
     readonly property real vColumnGap: Math.max(8, Math.round(Math.max(root.primaryPixelSize, root.secondaryPixelSize) * 0.28))
     readonly property real vColumnWidth: Math.ceil(root.primaryPixelSize * 1.18)
     readonly property real vNextColumnWidth: Math.ceil(root.secondaryPixelSize * 1.25)
-    /* 每列能放多少字仍按较宽松的 1.42em 估算，而不是按紧行高算满：多出来的
-       屏幕高度正好留给工具条与内嵌设置面板，开合面板也不会重排列数。 */
-    readonly property int vCapacityAdvance: Math.max(1, Math.ceil(Math.max(root.primaryPixelSize, root.secondaryPixelSize) * 1.42))
-    readonly property int vMaxChars: Math.max(3, Math.floor(Math.max(120,
-        Screen.desktopAvailableHeight - root.topPad - root.bottomPad
-        - root.toolbarHeight - root.toolbarGap - 24) / root.vCapacityAdvance))
+    /* 列容量由舞台可用高度决定，而且当前句与下一句各按自己的字号列内换行，
+       保证每列都落在舞台上下内边距之间；舞台变高会逐字加长列、变矮则多拆列。 */
+    readonly property int vAvailableHeight: Math.max(1, Math.floor(root.stageHeight - root.stageInsetV * 2))
+    readonly property int vPrimaryMaxChars: Math.max(1, Math.floor(root.vAvailableHeight / root.vPrimaryAdvance))
+    readonly property int vNextMaxChars: Math.max(1, Math.floor(root.vAvailableHeight / root.vNextAdvance))
     readonly property var verticalColumns: {
         if (!root.verticalMode)
             return [];
         var result = [];
-        var maxChars = root.vMaxChars;
         var addText = function(text, isPrimary) {
+            var maxChars = isPrimary ? root.vPrimaryMaxChars : root.vNextMaxChars;
             if (!text || text.length === 0)
                 return;
             var paragraphs = String(text).split("\n");
@@ -183,18 +213,18 @@ Window {
         root.lines = Lyrics.lines();
     }
 
-    /* ── 窗口位置：歌词底部中心锚点、屏幕约束与持久化 ─────────
-       窗口尺寸随歌词内容变化，但锚点固定在屏幕坐标上：x 按宽度居中反算，
-       y 按歌词块高度反算。这样切句/改字号时歌词从底部向上生长，工具条和
-       已打开的设置面板留在原位，鼠标不必追着控件跑。 */
+    /* ── 窗口位置：舞台底部中心锚点、屏幕约束与持久化 ─────────
+       舞台在窗口顶部；外框多出来的宽度用于两侧对称容纳设置面板，多出来的
+       高度只容纳下方工具条与面板。锚点固定在屏幕坐标上：x 由外框居中反算，
+       y 由舞台高度反算，所以舞台始终钉在锚点上方。 */
     function captureAnchor() {
         root.lyricsAnchorX = root.x + root.width / 2;
-        root.lyricsAnchorY = root.y + root.topPad + root.lyricsHeight;
+        root.lyricsAnchorY = root.y + root.stageHeight;
     }
 
     function repositionFromAnchor() {
         const nx = Math.round(root.lyricsAnchorX - root.width / 2);
-        const ny = Math.round(root.lyricsAnchorY - root.topPad - root.lyricsHeight);
+        const ny = Math.round(root.lyricsAnchorY - root.stageHeight);
         const p = DesktopLyrics.clampedPosition(nx, ny, Math.round(root.width), Math.round(root.height));
         root.x = Math.round(p.x);
         root.y = Math.round(p.y);
@@ -204,6 +234,115 @@ Window {
         if (!root.geometryReady)
             return;
         DesktopLyrics.saveAnchor(root.lyricsAnchorX, root.lyricsAnchorY);
+    }
+
+    /* 把舞台尺寸与下方 chrome 合成外框宽高。原生拖拽进行中由系统直接改
+       width/height，这里不参与，避免两边同时写尺寸。 */
+    function syncOuterSize() {
+        if (root.resizingByUser)
+            return;
+        /* 直接由原始状态计算：stageWidth/stageHeight 改变时，依赖它们的 outerWidth/
+           outerHeight 绑定可能还没重新求值，读缓存值会拿到上一帧的高度。 */
+        const chrome = root.locked ? 0
+                         : root.toolbarGap + root.toolbarHeight + root.chromeBottomPad
+                           + (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0);
+        const w = Math.round(Math.max(root.stageWidth, root.settingsOpen ? root.settingsOpenWidth : 0));
+        const h = Math.round(root.stageHeight + chrome);
+        if (Math.round(root.width) !== w)
+            root.width = w;
+        if (Math.round(root.height) !== h)
+            root.height = h;
+    }
+
+    /* 从持久化偏好载入当前排版方向的尺寸：有自定义用自定义，否则用默认。 */
+    function loadStageSize() {
+        const vertical = root.verticalMode;
+        /* 不读 minStageHeight 绑定：方向刚切换时它可能还是另一方向的值。 */
+        const minHeight = vertical ? 200 : 110;
+        if (DesktopLyrics.hasSavedSize(vertical)) {
+            const s = DesktopLyrics.restoredSize(vertical);
+            root.customStageWidth = Math.max(root.minStageWidth, Math.round(s.x));
+            root.customStageHeight = Math.max(minHeight, Math.round(s.y));
+            root.sizeCustomized = true;
+        } else {
+            root.sizeCustomized = false;
+            root.customStageWidth = 0;
+            root.customStageHeight = 0;
+        }
+        root.syncOuterSize();
+    }
+
+    function resetStageSize() {
+        root.sizeCustomized = false;
+        root.customStageWidth = 0;
+        root.customStageHeight = 0;
+        DesktopLyrics.clearSize(root.verticalMode);
+        root.syncOuterSize();
+    }
+
+    function saveCustomSizeNow() {
+        if (!root.sizeCustomized)
+            return;
+        DesktopLyrics.saveSize(root.verticalMode, Math.round(root.customStageWidth), Math.round(root.customStageHeight));
+    }
+
+    /* 系统正在拖边缘改外框：外框宽=舞台宽（仅未开设置面板时允许），
+       外框高=舞台高+工具条区域。换算后立刻标记为自定义并防抖落盘。 */
+    function consumeNativeResize() {
+        if (!root.resizingByUser)
+            return;
+        const w = Math.max(Math.round(root.minStageWidth), Math.round(root.width));
+        const h = Math.max(Math.round(root.minStageHeight), Math.round(root.height - root.chromeBelow));
+        root.customStageWidth = w;
+        root.customStageHeight = h;
+        root.sizeCustomized = true;
+        root.captureAnchor();
+        sizeSaveTimer.restart();
+        savePosTimer.restart();
+    }
+
+    function finishUserResize() {
+        if (!root.resizingByUser)
+            return;
+        root.resizingByUser = false;
+        sizeSaveTimer.stop();
+        root.customStageWidth = Math.max(root.minStageWidth, Math.round(root.customStageWidth));
+        root.customStageHeight = Math.max(root.minStageHeight, Math.round(root.customStageHeight));
+        root.syncOuterSize();
+        root.captureAnchor();
+        root.saveCustomSizeNow();
+        root.saveAnchor();
+    }
+
+    /* 未锁定且设置面板关闭时，外框四边与四角 6px 为缩放热区。 */
+    function resizeEdgesAt(px, py) {
+        if (root.locked || root.settingsOpen)
+            return 0;
+        const m = root.resizeMargin;
+        let edges = 0;
+        if (px <= m)
+            edges |= Qt.LeftEdge;
+        else if (px >= root.width - m)
+            edges |= Qt.RightEdge;
+        if (py <= m)
+            edges |= Qt.TopEdge;
+        else if (py >= root.height - m)
+            edges |= Qt.BottomEdge;
+        return edges;
+    }
+
+    function cursorForEdges(edges) {
+        const horizontal = (edges & (Qt.LeftEdge | Qt.RightEdge)) !== 0;
+        const vertical = (edges & (Qt.TopEdge | Qt.BottomEdge)) !== 0;
+        if (horizontal && vertical) {
+            const mainDiagonal = edges === (Qt.LeftEdge | Qt.TopEdge) || edges === (Qt.RightEdge | Qt.BottomEdge);
+            return mainDiagonal ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor;
+        }
+        if (horizontal)
+            return Qt.SizeHorCursor;
+        if (vertical)
+            return Qt.SizeVerCursor;
+        return Qt.ArrowCursor;
     }
 
     function restorePosition() {
@@ -235,13 +374,13 @@ Window {
         root.saveAnchor();
     }
 
-    /* 打开 / 关闭内嵌设置面板。宽度变化由 onWidthChanged 按锚点对称补偿，
-       高度只向下长出面板，歌词与锚点都不动。 */
+    /* 打开 / 关闭内嵌设置面板：只改外框，舞台和锚点不动。 */
     function setSettingsOpen(open) {
         const next = open && !root.locked;
         if (root.settingsOpen === next)
             return;
         root.settingsOpen = next;
+        root.syncOuterSize();
         root.hoveredControl = "";
         root.pressedControl = "";
         root.sliderDragging = false;
@@ -280,6 +419,8 @@ Window {
             return "nextFontDown";
         if (nextFontUpButton.available && root.insideItem(nextFontUpButton, px, py))
             return "nextFontUp";
+        if (resetSizeButton.actionable && root.insideItem(resetSizeButton, px, py))
+            return "resetSize";
         for (let i = 0; i < root.lyricColorPresets.length; ++i) {
             if (root.insideItem(currentSwatches.itemAt(i), px, py))
                 return "current" + i;
@@ -313,6 +454,8 @@ Window {
             DesktopLyrics.setNextFontSize(root.nextFontSize - 2);
         } else if (ctl === "nextFontUp") {
             DesktopLyrics.setNextFontSize(root.nextFontSize + 2);
+        } else if (ctl === "resetSize") {
+            root.resetStageSize();
         } else if (ctl === "currentCustom") {
             lyricsCurrentColorDialog.selectedColor = DesktopLyrics.currentColor;
             lyricsCurrentColorDialog.open();
@@ -338,18 +481,41 @@ Window {
         DesktopLyrics.opacity = 0.2 + Math.max(0, Math.min(1, ratio)) * 0.8;
     }
 
-    onXChanged: if (geometryReady && visible && draggingByUser) {
-        captureAnchor();
-        savePosTimer.restart();
-        dragSettleTimer.restart();
+    onXChanged: {
+        if (!geometryReady || !visible)
+            return;
+        if (resizingByUser || draggingByUser) {
+            captureAnchor();
+            savePosTimer.restart();
+            dragSettleTimer.restart();
+        }
     }
-    onYChanged: if (geometryReady && visible && draggingByUser) {
-        captureAnchor();
-        savePosTimer.restart();
-        dragSettleTimer.restart();
+    onYChanged: {
+        if (!geometryReady || !visible)
+            return;
+        if (resizingByUser || draggingByUser) {
+            captureAnchor();
+            savePosTimer.restart();
+            dragSettleTimer.restart();
+        }
     }
-    onWidthChanged: if (geometryReady) repositionFromAnchor()
-    onHeightChanged: if (geometryReady) repositionFromAnchor()
+    /* 原生缩放时宽高由系统改写，这里把它换算成舞台自定义尺寸；其余情况
+       （切横纵、开关面板、锁解锁、重置尺寸）是程序改外框，只需保持锚点。 */
+    onWidthChanged: {
+        if (resizingByUser)
+            consumeNativeResize();
+        else if (geometryReady)
+            repositionFromAnchor();
+    }
+    onHeightChanged: {
+        if (resizingByUser)
+            consumeNativeResize();
+        else if (geometryReady)
+            repositionFromAnchor();
+    }
+    onStageWidthChanged: if (!resizingByUser) syncOuterSize()
+    onStageHeightChanged: if (!resizingByUser) syncOuterSize()
+    onVerticalModeChanged: loadStageSize()
 
     onLockedChanged: {
         hoveredButton = "";
@@ -357,8 +523,12 @@ Window {
         hoveredControl = "";
         pressedControl = "";
         sliderDragging = false;
+        draggingByUser = false;
+        resizingByUser = false;
+        dragSettleTimer.stop();
         if (locked && settingsOpen)
             setSettingsOpen(false);
+        syncOuterSize();
         if (geometryReady)
             saveAnchor();
         /* 切换穿透标志会重建原生窗口；锚点已保存，稍等片刻由它把窗口摆回去。 */
@@ -375,7 +545,9 @@ Window {
                 Qt.callLater(root.ensureOnScreen);
         } else {
             savePosTimer.stop();
+            sizeSaveTimer.stop();
             draggingByUser = false;
+            resizingByUser = false;
             hoveredButton = "";
             pressedButton = "";
             hoveredControl = "";
@@ -388,6 +560,8 @@ Window {
 
     Component.onCompleted: {
         reloadLyrics();
+        loadStageSize();
+        syncOuterSize();
         Qt.callLater(root.restorePosition);
     }
 
@@ -414,9 +588,20 @@ Window {
     /* 原生拖动若没有回传释放事件，靠静止超时兜底结束拖动状态。 */
     Timer {
         id: dragSettleTimer
-        interval: 500
+        interval: 3000
         repeat: false
-        onTriggered: root.draggingByUser = false
+        onTriggered: {
+            if (root.resizingByUser)
+                root.finishUserResize();
+            root.draggingByUser = false;
+        }
+    }
+
+    Timer {
+        id: sizeSaveTimer
+        interval: 250
+        repeat: false
+        onTriggered: root.saveCustomSizeNow()
     }
 
     Timer {
@@ -555,13 +740,38 @@ Window {
         anchors.fill: parent
         color: "transparent"
 
-        /* 横向排版：当前句在上，下一句在下；超长自动折行 */
+        /* 歌词舞台：固定的歌词显示矩形。悬停/面板打开且未锁定时铺半透明黑底，
+           标出歌词实际占用的范围；工具条与面板在舞台下方，不属于舞台。 */
+        Rectangle {
+            id: stage
+            objectName: "desktopLyricsStage"
+            x: Math.round((root.width - root.stageWidth) / 2)
+            y: 0
+            width: root.stageWidth
+            height: root.stageHeight
+            color: "transparent"
+            clip: true
+
+            Rectangle {
+                id: stageBackdrop
+                objectName: "desktopLyricsStageBackdrop"
+                anchors.fill: parent
+                radius: 18
+                color: "#A6000000"
+                opacity: root.toolbarShown ? 1 : 0
+                visible: opacity > 0.01
+                Behavior on opacity {
+                    NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                }
+            }
+
+        /* 横向排版：当前句在上，下一句在下；在舞台内水平居中、纵向居中，超长自动折行 */
         Column {
             id: lyricColumn
             visible: !root.verticalMode
             x: root.hPad
-            y: root.topPad
-            width: root.width - root.hPad * 2
+            y: Math.max(root.stageInsetV, Math.round((root.stageHeight - lyricColumn.implicitHeight) / 2))
+            width: root.stageWidth - root.hPad * 2
             spacing: Math.max(4, Math.round(Math.max(root.currentFontSize, root.nextFontSize) * 0.16))
 
             Text {
@@ -605,13 +815,13 @@ Window {
             }
         }
 
-        /* 纵向排版：每个 Text 是一列，字符用换行符纵向堆叠；行方向从右到左 */
+        /* 纵向排版：每个 Text 是一列，字符用换行符纵向堆叠；列在舞台内居中，行方向从右到左 */
         Row {
             id: verticalRow
             objectName: "desktopLyricsVerticalRow"
             visible: root.verticalMode
             anchors.horizontalCenter: parent.horizontalCenter
-            y: root.topPad
+            y: Math.max(root.stageInsetV, Math.round((root.stageHeight - verticalRow.implicitHeight) / 2))
             layoutDirection: Qt.RightToLeft
             spacing: root.vColumnGap
 
@@ -639,12 +849,13 @@ Window {
                 }
             }
         }
+        }
 
         Rectangle {
             id: toolbar
             objectName: "desktopLyricsToolbar"
             anchors.horizontalCenter: parent.horizontalCenter
-            y: root.topPad + root.lyricsHeight + root.toolbarGap
+            y: root.stageHeight + root.toolbarGap
             width: toolbarRow.implicitWidth + 20
             height: root.toolbarHeight
             radius: height / 2
@@ -694,7 +905,7 @@ Window {
 
                 LyricToolButton {
                     id: settingsButton
-                    glyph: "palette"
+                    glyph: "settings"
                     active: root.settingsOpen
                     hovered: root.hoveredButton === "settings"
                 }
@@ -822,6 +1033,32 @@ Window {
                             label: "A+"
                             available: root.nextFontSize < root.maxFontSize
                         }
+                    }
+                }
+
+                /* 窗口尺寸：显示当前舞台大小；拖过边缘后出现可用的恢复默认按钮。 */
+                Row {
+                    height: 28
+                    spacing: 8
+
+                    Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "窗口尺寸"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                    Text {
+                        width: 138; height: 28; verticalAlignment: Text.AlignVCenter
+                        text: Math.round(root.stageWidth) + " × " + Math.round(root.stageHeight)
+                              + (root.sizeCustomized ? "  自定义" : "  默认")
+                        font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall
+                        color: root.sizeCustomized ? "#F4F4F5" : "#9CA3AF"
+                    }
+                    Rectangle {
+                        id: resetSizeButton
+                        width: 104; height: 28; radius: 8
+                        readonly property bool actionable: root.sizeCustomized
+                        opacity: actionable ? 1.0 : 0.4
+                        color: !actionable ? "#0DFFFFFF"
+                                           : (root.hoveredControl === "resetSize" ? "#40FFFFFF" : "#1AFFFFFF")
+                        border.width: 1
+                        border.color: actionable && root.hoveredControl === "resetSize" ? "#99FFFFFF" : "#33FFFFFF"
+                        Text { anchors.centerIn: parent; text: "恢复默认尺寸"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#F4F4F5" }
                     }
                 }
 
@@ -966,8 +1203,14 @@ Window {
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton
             preventStealing: true
-            cursorShape: (root.hoveredButton.length > 0 || root.hoveredControl.length > 0)
-                         ? Qt.PointingHandCursor : Qt.OpenHandCursor
+            cursorShape: {
+                if (root.locked)
+                    return Qt.ArrowCursor;
+                if (root.hoveredButton.length > 0 || root.hoveredControl.length > 0)
+                    return Qt.PointingHandCursor;
+                const edges = root.resizeEdgesAt(pointer.mouseX, pointer.mouseY);
+                return edges !== 0 ? root.cursorForEdges(edges) : Qt.OpenHandCursor;
+            }
 
             onContainsMouseChanged: {
                 if (!containsMouse) {
@@ -982,6 +1225,8 @@ Window {
                         root.captureAnchor();
                         root.saveAnchor();
                     }
+                    if (!pointer.pressed && root.resizingByUser)
+                        root.finishUserResize();
                 }
             }
 
@@ -992,8 +1237,11 @@ Window {
                     root.setOpacityFromX(mouse.x);
                     return;
                 }
+                if (root.resizingByUser && pointer.pressed)
+                    dragSettleTimer.restart();
                 /* 拖动途中长时间停住导致兜底计时器先收起标记时，移动鼠标即恢复采集。 */
-                if (pointer.pressed && root.pressedButton.length === 0 && root.pressedControl.length === 0) {
+                if (!root.resizingByUser && pointer.pressed && root.pressedButton.length === 0
+                        && root.pressedControl.length === 0) {
                     root.draggingByUser = true;
                     dragSettleTimer.restart();
                 }
@@ -1006,6 +1254,19 @@ Window {
                     return;
                 root.draggingByUser = false;
                 dragSettleTimer.stop();
+                const edges = root.resizeEdgesAt(mouse.x, mouse.y);
+                if (edges !== 0) {
+                    root.pressedButton = "";
+                    root.hoveredButton = "";
+                    root.pressedControl = "";
+                    root.hoveredControl = "";
+                    root.resizingByUser = true;
+                    if (root.startSystemResize(edges)) {
+                        dragSettleTimer.restart();
+                        return;
+                    }
+                    root.resizingByUser = false;
+                }
                 const control = root.panelControlAt(mouse.x, mouse.y);
                 if (control.length > 0) {
                     root.pressedControl = control;
@@ -1043,6 +1304,10 @@ Window {
             }
 
             onReleased: {
+                if (root.resizingByUser) {
+                    dragSettleTimer.stop();
+                    root.finishUserResize();
+                }
                 if (root.draggingByUser) {
                     root.draggingByUser = false;
                     dragSettleTimer.stop();
@@ -1062,6 +1327,10 @@ Window {
                 root.pressedControl = "";
                 root.hoveredControl = "";
                 root.sliderDragging = false;
+                if (root.resizingByUser) {
+                    dragSettleTimer.stop();
+                    root.finishUserResize();
+                }
                 if (root.draggingByUser) {
                     root.draggingByUser = false;
                     dragSettleTimer.stop();

@@ -202,9 +202,13 @@ QPointF DesktopLyricsService::defaultPosition(int width, int height) const
     if (!primary)
         return QPointF(0, 0);
     const QRect area = primary->availableGeometry();
-    /* 水平居中；纵向放在屏幕下部约 72% 处（避开底部任务栏与播放器窗口）。 */
-    const qreal x = area.x() + (area.width() - width) / 2.0;
-    const qreal y = area.y() + area.height() * 0.72 - height / 2.0;
+    /* 水平居中；纵向把窗口中心放在屏幕可用区域约 72% 处（避开底部任务栏与
+       播放器窗口）。中心目标不能把窗口底边推出屏幕：竖排默认尺寸较高时
+       向上收，整窗始终落在可用区域内。 */
+    const qreal maxX = qMax<qreal>(area.x(), area.x() + area.width() - width);
+    const qreal maxY = qMax<qreal>(area.y(), area.y() + area.height() - height);
+    const qreal x = qBound<qreal>(area.x(), area.x() + (area.width() - width) / 2.0, maxX);
+    const qreal y = qBound<qreal>(area.y(), area.y() + area.height() * 0.72 - height / 2.0, maxY);
     return QPointF(qRound(x), qRound(y));
 }
 
@@ -272,6 +276,57 @@ void DesktopLyricsService::saveAnchor(qreal centerX, qreal bottom)
     s.beginGroup(kPositionGroup);
     s.setValue(QStringLiteral("anchorX"), qRound(centerX));
     s.setValue(QStringLiteral("anchorY"), qRound(bottom));
+    s.endGroup();
+    s.sync();
+}
+
+namespace {
+
+QString sizeKey(bool vertical, const char *part)
+{
+    return (vertical ? QStringLiteral("vertical") : QStringLiteral("horizontal"))
+           + QLatin1String(part);
+}
+
+} // namespace
+
+bool DesktopLyricsService::hasSavedSize(bool vertical) const
+{
+    QSettings s;
+    s.beginGroup(kPositionGroup);
+    const bool saved = s.contains(sizeKey(vertical, "Width")) && s.contains(sizeKey(vertical, "Height"));
+    s.endGroup();
+    return saved;
+}
+
+QPointF DesktopLyricsService::restoredSize(bool vertical) const
+{
+    QSettings s;
+    s.beginGroup(kPositionGroup);
+    const QPointF size(s.value(sizeKey(vertical, "Width")).toDouble(),
+                       s.value(sizeKey(vertical, "Height")).toDouble());
+    s.endGroup();
+    return size;
+}
+
+void DesktopLyricsService::saveSize(bool vertical, int width, int height)
+{
+    if (width <= 0 || height <= 0)
+        return;
+    QSettings s;
+    s.beginGroup(kPositionGroup);
+    s.setValue(sizeKey(vertical, "Width"), width);
+    s.setValue(sizeKey(vertical, "Height"), height);
+    s.endGroup();
+    s.sync();
+}
+
+void DesktopLyricsService::clearSize(bool vertical)
+{
+    QSettings s;
+    s.beginGroup(kPositionGroup);
+    s.remove(sizeKey(vertical, "Width"));
+    s.remove(sizeKey(vertical, "Height"));
     s.endGroup();
     s.sync();
 }

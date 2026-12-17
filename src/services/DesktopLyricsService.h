@@ -63,6 +63,13 @@ public:
     Q_INVOKABLE bool hasSavedAnchor() const;
     Q_INVOKABLE QPointF restoredAnchor() const;
     Q_INVOKABLE void saveAnchor(qreal centerX, qreal bottom);
+    /*! 用户拖拽边缘自定义的歌词舞台尺寸，按排版方向分别记住。保存的是歌词显示区域
+       本身的宽高（不含工具条与设置面板），返回 QPointF(width, height)。 */
+    Q_INVOKABLE bool hasSavedSize(bool vertical) const;
+    Q_INVOKABLE QPointF restoredSize(bool vertical) const;
+    Q_INVOKABLE void saveSize(bool vertical, int width, int height);
+    /*! 清除某一排版方向的自定义尺寸，回到内置默认大小。 */
+    Q_INVOKABLE void clearSize(bool vertical);
 
 signals:
     void enabledChanged();
