@@ -195,7 +195,6 @@ QtObject {
     readonly property color surface: hasCustomBackdrop ? withAlpha(surfaceSolid, dark ? 0.82 : 0.84) : surfaceSolid
     readonly property color surfaceHigh: hasCustomBackdrop ? withAlpha(surfaceHighSolid, dark ? 0.78 : 0.80) : surfaceHighSolid
     readonly property color surfaceHover: hasCustomBackdrop ? withAlpha(surfaceHoverSolid, dark ? 0.86 : 0.88) : surfaceHoverSolid
-    readonly property color backdropVeil: withAlpha(bgBase, dark ? 0.56 : 0.64)
 
     readonly property color line: dark ? lift(bgBase, 0.14) : shade(bgBase, 0.88)
     readonly property color lineSoft: dark ? lift(bgBase, 0.075) : shade(bgBase, 0.96)

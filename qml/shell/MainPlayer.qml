@@ -59,8 +59,9 @@ Item {
     }
 
     /* 自定义主题的背景图：原比例裁切铺满，经 MultiEffect 按设置做高斯模糊并控制
-       不透明度；之后再叠一层由背景色推导的薄纱保证文字对比度。侧栏、卡片、
-       播放条在 Constants 中自动切到半透明版本。 */
+       不透明度。底图直接叠在纯背景色上，不再额外压一层遮罩：滑杆 100% 就是原图
+       完整亮度，50% 就是原图与背景色各占一半，0% 完全露出背景色。侧栏、卡片、
+       播放条在 Constants 中自动切到半透明版本，只在各自面板范围内透出底图。 */
     Image {
         id: backdropSource
         anchors.fill: parent
@@ -81,12 +82,6 @@ Item {
         blurEnabled: Constants.customBackgroundBlur > 0.001
         blur: Constants.customBackgroundBlur / Constants.customBackgroundBlurMax
         blurMax: Constants.customBackgroundBlurMax
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        visible: Constants.hasCustomBackdrop
-        color: Constants.backdropVeil
     }
 
     Item {
