@@ -53,13 +53,15 @@ void WindowEffects::applyAcrylic(QObject *windowObject, bool enabled,
 
     AccentPolicy policy{};
     if (enabled) {
-        /* 0：完全关闭；2：透明渐变（无模糊）；3：旧式模糊；4：Acrylic。
-       radius 为 0 时只保留透明，不启用背后模糊；开启后由系统合成模糊。 */
-        policy.state = blurRadius < 0.5 ? 2u : (blurRadius <= 16.0 ? 3u : 4u);
-        /* DWM 只负责提供背后的模糊；自定义底色和整体不透明度由 QML 的根背景层
-           绘制，这样自定义背景色不会被系统 Acrylic 的默认灰色替换。给一个几乎
-           全透明的黑色渐变仅用于启用合成。 */
-        policy.gradientColor = 0x01000000u;
+        /* 0：完全关闭；2：透明渐变（无模糊）；3：BlurBehind。
+           Win11 上未文档化的 Acrylic 状态会忽略很低的 tint alpha 并回退成不透明
+           纯色，导致窗口看起来是白底；BlurBehind 保留真实的背后合成，也更轻量。
+           radius 为 0 时不启用模糊，只让 QML 的半透明底色透出真实背景。 */
+        policy.state = blurRadius < 0.5 ? 2u : 3u;
+        policy.flags = 2u;
+        /* DWM 只提供模糊，几乎透明的黑色渐变仅用于启用合成；自定义底色仍由 QML
+           根背景层着色，避免被系统默认的灰白 tint 覆盖。 */
+        policy.gradientColor = 0x20000000u;
     } else {
         policy.state = 0;
         policy.gradientColor = 0;
