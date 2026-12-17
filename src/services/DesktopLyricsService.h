@@ -93,8 +93,9 @@ private:
     bool m_locked = false;
     int m_currentFontSize = 40;
     int m_nextFontSize = 26;
-    QColor m_currentColor = QColor(QStringLiteral("#38BDF8"));
-    QColor m_nextColor = QColor(QStringLiteral("#FFFFFF"));
+    /* 透明哨兵＝用户还没挑过颜色，由 QML 从当前主题强调色/对比色实时推导。 */
+    QColor m_currentColor = QColor(Qt::transparent);
+    QColor m_nextColor = QColor(Qt::transparent);
     QString m_fontFamily = QStringLiteral("Microsoft YaHei UI");
     bool m_verticalLayout = false;
     qreal m_opacity = 1.0;

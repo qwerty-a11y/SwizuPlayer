@@ -40,16 +40,21 @@ DesktopLyricsService::DesktopLyricsService(QObject *parent)
     m_currentFontSize = qBound(kMinFontSize, s.value(QStringLiteral("currentFontSize"), legacySize).toInt(), kMaxFontSize);
     const int derivedNext = qBound(kMinNextFontSize, qRound(legacySize * 0.66), kMaxFontSize);
     m_nextFontSize = qBound(kMinNextFontSize, s.value(QStringLiteral("nextFontSize"), derivedNext).toInt(), kMaxFontSize);
-    /* 旧版本只有一个 color 设置（当时作用于当前句）：读不到新键时沿用它，
-        下一句的颜色默认白色。 */
+    /* 旧版本只有一个 color 设置（当时作用于当前句）：读不到新键时沿用它。
+        两个新键都没存过时保持透明哨兵，QML 端按主题 accent/对比色推导默认值。 */
     const QVariant oldColor = s.value(QStringLiteral("color"));
-    const QColor current(s.value(QStringLiteral("currentColor"),
-                                 oldColor.isValid() ? oldColor : QStringLiteral("#38BDF8")).toString());
-    if (current.isValid())
-        m_currentColor = QColor(current.red(), current.green(), current.blue());
-    const QColor next(s.value(QStringLiteral("nextColor"), QStringLiteral("#FFFFFF")).toString());
-    if (next.isValid())
-        m_nextColor = QColor(next.red(), next.green(), next.blue());
+    const QVariant savedCurrent = s.value(QStringLiteral("currentColor"), oldColor);
+    if (savedCurrent.isValid() && !savedCurrent.toString().isEmpty()) {
+        const QColor current(savedCurrent.toString());
+        if (current.isValid() && current.alpha() > 0)
+            m_currentColor = QColor(current.red(), current.green(), current.blue());
+    }
+    const QVariant savedNext = s.value(QStringLiteral("nextColor"));
+    if (savedNext.isValid() && !savedNext.toString().isEmpty()) {
+        const QColor next(savedNext.toString());
+        if (next.isValid() && next.alpha() > 0)
+            m_nextColor = QColor(next.red(), next.green(), next.blue());
+    }
     const QString family = s.value(QStringLiteral("fontFamily"), QStringLiteral("Microsoft YaHei UI")).toString().trimmed();
     if (!family.isEmpty())
         m_fontFamily = family;

@@ -34,8 +34,12 @@ Window {
     readonly property int minCurrentFontSize: 24
     readonly property int minNextFontSize: 14
     readonly property int maxFontSize: 96
-    readonly property color currentColor: DesktopLyrics.currentColor
-    readonly property color nextColor: DesktopLyrics.nextColor
+    /* 用户没自选过歌词颜色时（服务端 alpha=0 哨兵），跟随主题推导：
+       当前句取强调色的亮阶，下一句取强调色上的对比亮色。 */
+    readonly property color currentColor: DesktopLyrics.currentColor.a > 0.001
+                                          ? DesktopLyrics.currentColor : Constants.accentHover
+    readonly property color nextColor: DesktopLyrics.nextColor.a > 0.001
+                                       ? DesktopLyrics.nextColor : Constants.accentInk
     readonly property string lyricFontFamily: DesktopLyrics.fontFamily.length > 0
                                               ? DesktopLyrics.fontFamily : Constants.fontFamily
     readonly property real textOpacity: DesktopLyrics.opacity
@@ -719,10 +723,10 @@ Window {
         } else if (ctl === "resetSize") {
             root.resetStageSize();
         } else if (ctl === "currentCustom") {
-            lyricsCurrentColorDialog.selectedColor = DesktopLyrics.currentColor;
+            lyricsCurrentColorDialog.selectedColor = root.currentColor;
             lyricsCurrentColorDialog.open();
         } else if (ctl === "nextCustom") {
-            lyricsNextColorDialog.selectedColor = DesktopLyrics.nextColor;
+            lyricsNextColorDialog.selectedColor = root.nextColor;
             lyricsNextColorDialog.open();
         } else if (ctl === "nextLine") {
             DesktopLyrics.showNextLine = !DesktopLyrics.showNextLine;
@@ -1356,7 +1360,7 @@ Window {
                             model: root.lyricColorPresets
                             delegate: Item {
                                 width: 26; height: 28
-                                readonly property bool selected: root.sameColor(DesktopLyrics.currentColor, modelData)
+                                readonly property bool selected: root.sameColor(root.currentColor, modelData)
                                 Rectangle {
                                     anchors.centerIn: parent
                                     width: 20; height: 20; radius: 10
@@ -1395,7 +1399,7 @@ Window {
                             model: root.lyricColorPresets
                             delegate: Item {
                                 width: 26; height: 28
-                                readonly property bool selected: root.sameColor(DesktopLyrics.nextColor, modelData)
+                                readonly property bool selected: root.sameColor(root.nextColor, modelData)
                                 Rectangle {
                                     anchors.centerIn: parent
                                     width: 20; height: 20; radius: 10
