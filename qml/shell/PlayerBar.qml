@@ -360,12 +360,6 @@ Rectangle {
                      action: function() { DesktopLyrics.locked = !DesktopLyrics.locked; } });
         items.push({ label: DesktopLyrics.verticalLayout ? "切换为横向排版" : "切换为纵向排版",
                      action: function() { DesktopLyrics.verticalLayout = !DesktopLyrics.verticalLayout; } });
-        items.push({ label: "减小字号",
-                     enabled: DesktopLyrics.fontSize > 24,
-                     action: function() { DesktopLyrics.setFontSize(DesktopLyrics.fontSize - 2); } });
-        items.push({ label: "增大字号",
-                     enabled: DesktopLyrics.fontSize < 96,
-                     action: function() { DesktopLyrics.setFontSize(DesktopLyrics.fontSize + 2); } });
         items.push({ label: "降低不透明度",
                      enabled: DesktopLyrics.opacity > 0.2001,
                      action: function() { DesktopLyrics.adjustOpacity(-0.1); } });

@@ -14,7 +14,8 @@ class DesktopLyricsService : public QObject
     Q_OBJECT
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(bool locked READ locked WRITE setLocked NOTIFY lockedChanged)
-    Q_PROPERTY(int fontSize READ fontSize WRITE setFontSize NOTIFY fontSizeChanged)
+    Q_PROPERTY(int currentFontSize READ currentFontSize WRITE setCurrentFontSize NOTIFY currentFontSizeChanged)
+    Q_PROPERTY(int nextFontSize READ nextFontSize WRITE setNextFontSize NOTIFY nextFontSizeChanged)
     Q_PROPERTY(QColor currentColor READ currentColor WRITE setCurrentColor NOTIFY currentColorChanged)
     Q_PROPERTY(QColor nextColor READ nextColor WRITE setNextColor NOTIFY nextColorChanged)
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY fontFamilyChanged)
@@ -23,6 +24,7 @@ class DesktopLyricsService : public QObject
     Q_PROPERTY(bool showNextLine READ showNextLine WRITE setShowNextLine NOTIFY showNextLineChanged)
 public:
     static constexpr int kMinFontSize = 24;
+    static constexpr int kMinNextFontSize = 14;
     static constexpr int kMaxFontSize = 96;
     static constexpr qreal kMinOpacity = 0.2;
 
@@ -32,8 +34,10 @@ public:
     void setEnabled(bool on);
     bool locked() const { return m_locked; }
     void setLocked(bool on);
-    int fontSize() const { return m_fontSize; }
-    Q_INVOKABLE void setFontSize(int px);
+    int currentFontSize() const { return m_currentFontSize; }
+    Q_INVOKABLE void setCurrentFontSize(int px);
+    int nextFontSize() const { return m_nextFontSize; }
+    Q_INVOKABLE void setNextFontSize(int px);
     QColor currentColor() const { return m_currentColor; }
     void setCurrentColor(const QColor &color);
     QColor nextColor() const { return m_nextColor; }
@@ -49,18 +53,22 @@ public:
     bool showNextLine() const { return m_showNextLine; }
     void setShowNextLine(bool on);
 
-    /*! 读取上次保存的悬浮窗左上角位置；没保存过或已不在任何屏幕的可用区域内时，
-        回到主屏可用区域的底部居中。返回位置会按窗口尺寸约束在屏幕范围内。 */
+    /*! 读取旧版本保存的悬浮窗左上角位置（只作没有新锚点时的回退）；没保存过或已不在
+        任何屏幕的可用区域内时，回到主屏可用区域的底部居中。 */
     Q_INVOKABLE QPointF restoredPosition(int width, int height) const;
     /*! 把给定位置约束到存续屏幕的可用区域内；完全脱离所有屏幕时回到底部居中。 */
     Q_INVOKABLE QPointF clampedPosition(int x, int y, int width, int height) const;
-    /*! 记住悬浮窗位置（窗口坐标，逻辑像素）。 */
-    Q_INVOKABLE void savePosition(int x, int y);
+    /*! 新版本按「歌词块底部中心」锚点记录位置：内容变长、换行或改字号时窗口向四周
+        伸缩，锚点在屏幕上保持不动。是否有锚点由 hasSavedAnchor() 判断。 */
+    Q_INVOKABLE bool hasSavedAnchor() const;
+    Q_INVOKABLE QPointF restoredAnchor() const;
+    Q_INVOKABLE void saveAnchor(qreal centerX, qreal bottom);
 
 signals:
     void enabledChanged();
     void lockedChanged();
-    void fontSizeChanged();
+    void currentFontSizeChanged();
+    void nextFontSizeChanged();
     void currentColorChanged();
     void nextColorChanged();
     void fontFamilyChanged();
@@ -76,7 +84,8 @@ private:
 
     bool m_enabled = false;
     bool m_locked = false;
-    int m_fontSize = 40;
+    int m_currentFontSize = 40;
+    int m_nextFontSize = 26;
     QColor m_currentColor = QColor(QStringLiteral("#38BDF8"));
     QColor m_nextColor = QColor(QStringLiteral("#FFFFFF"));
     QString m_fontFamily = QStringLiteral("Microsoft YaHei UI");

@@ -6,7 +6,10 @@
 
 namespace {
 
-const QString kSettingsGroup = QStringLiteral("desktopLyrics");
+/* 外观偏好由各 setter 写在 ui/desktopLyrics/... 下；窗口位置单独放在 desktopLyrics/...，
+   与旧版本保存的 x/y 及新锚点保持同一分组。 */
+const QString kPreferencesGroup = QStringLiteral("ui/desktopLyrics");
+const QString kPositionGroup = QStringLiteral("desktopLyrics");
 
 qreal clampOpacity(qreal value)
 {
@@ -28,10 +31,15 @@ DesktopLyricsService::DesktopLyricsService(QObject *parent)
     : QObject(parent)
 {
     QSettings s;
-    s.beginGroup(kSettingsGroup);
+    s.beginGroup(kPreferencesGroup);
     m_enabled = s.value(QStringLiteral("enabled"), false).toBool();
     m_locked = s.value(QStringLiteral("locked"), false).toBool();
-    m_fontSize = qBound(kMinFontSize, s.value(QStringLiteral("fontSize"), 40).toInt(), kMaxFontSize);
+    /* 旧版本只有一个 fontSize（当时是当前句字号，下一句按 0.66 倍推导）。
+       新键缺失时从旧值迁移，之后两项各自独立持久化。 */
+    const int legacySize = qBound(kMinFontSize, s.value(QStringLiteral("fontSize"), 40).toInt(), kMaxFontSize);
+    m_currentFontSize = qBound(kMinFontSize, s.value(QStringLiteral("currentFontSize"), legacySize).toInt(), kMaxFontSize);
+    const int derivedNext = qBound(kMinNextFontSize, qRound(legacySize * 0.66), kMaxFontSize);
+    m_nextFontSize = qBound(kMinNextFontSize, s.value(QStringLiteral("nextFontSize"), derivedNext).toInt(), kMaxFontSize);
     /* 旧版本只有一个 color 设置（当时作用于当前句）：读不到新键时沿用它，
         下一句的颜色默认白色。 */
     const QVariant oldColor = s.value(QStringLiteral("color"));
@@ -84,16 +92,28 @@ void DesktopLyricsService::setLocked(bool on)
     emit lockedChanged();
 }
 
-void DesktopLyricsService::setFontSize(int px)
+void DesktopLyricsService::setCurrentFontSize(int px)
 {
     const int clamped = qBound(kMinFontSize, px, kMaxFontSize);
-    if (m_fontSize == clamped)
+    if (m_currentFontSize == clamped)
         return;
-    m_fontSize = clamped;
+    m_currentFontSize = clamped;
     QSettings s;
-    s.setValue(QStringLiteral("ui/desktopLyrics/fontSize"), clamped);
+    s.setValue(QStringLiteral("ui/desktopLyrics/currentFontSize"), clamped);
     s.sync();
-    emit fontSizeChanged();
+    emit currentFontSizeChanged();
+}
+
+void DesktopLyricsService::setNextFontSize(int px)
+{
+    const int clamped = qBound(kMinNextFontSize, px, kMaxFontSize);
+    if (m_nextFontSize == clamped)
+        return;
+    m_nextFontSize = clamped;
+    QSettings s;
+    s.setValue(QStringLiteral("ui/desktopLyrics/nextFontSize"), clamped);
+    s.sync();
+    emit nextFontSizeChanged();
 }
 
 void DesktopLyricsService::setCurrentColor(const QColor &color)
@@ -211,7 +231,7 @@ QPointF DesktopLyricsService::constrain(const QPointF &saved, int width, int hei
 QPointF DesktopLyricsService::restoredPosition(int width, int height) const
 {
     QSettings s;
-    s.beginGroup(kSettingsGroup);
+    s.beginGroup(kPositionGroup);
     const bool hasX = s.contains(QStringLiteral("x"));
     const bool hasY = s.contains(QStringLiteral("y"));
     const QPointF saved(s.value(QStringLiteral("x")).toDouble(),
@@ -227,12 +247,31 @@ QPointF DesktopLyricsService::clampedPosition(int x, int y, int width, int heigh
     return constrain(QPointF(x, y), width, height);
 }
 
-void DesktopLyricsService::savePosition(int x, int y)
+bool DesktopLyricsService::hasSavedAnchor() const
 {
     QSettings s;
-    s.beginGroup(kSettingsGroup);
-    s.setValue(QStringLiteral("x"), x);
-    s.setValue(QStringLiteral("y"), y);
+    s.beginGroup(kPositionGroup);
+    const bool saved = s.contains(QStringLiteral("anchorX")) && s.contains(QStringLiteral("anchorY"));
+    s.endGroup();
+    return saved;
+}
+
+QPointF DesktopLyricsService::restoredAnchor() const
+{
+    QSettings s;
+    s.beginGroup(kPositionGroup);
+    const QPointF anchor(s.value(QStringLiteral("anchorX")).toDouble(),
+                         s.value(QStringLiteral("anchorY")).toDouble());
+    s.endGroup();
+    return anchor;
+}
+
+void DesktopLyricsService::saveAnchor(qreal centerX, qreal bottom)
+{
+    QSettings s;
+    s.beginGroup(kPositionGroup);
+    s.setValue(QStringLiteral("anchorX"), qRound(centerX));
+    s.setValue(QStringLiteral("anchorY"), qRound(bottom));
     s.endGroup();
     s.sync();
 }

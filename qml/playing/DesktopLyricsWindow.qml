@@ -7,8 +7,8 @@ import SwizuPlayer
 
     只使用 LRC 的整行时间轴：当前句用「当前句颜色」加粗放大，下一句用「下一句颜色」
     缩小淡显，不做逐字染色。支持横向两行排版与纵向排版（字从上到下、列从右到左）。
-    字体、字号、两种颜色、排版方向、透明度和是否显示下一句均可调整并持久化。
-    解锁时悬停浮窗可显示工具条，按住拖动，Ctrl + 滚轮调字号；锁定后鼠标穿透。 */
+    字体、当前句/下一句各自的字号与颜色、排版方向、透明度和是否显示下一句均可调整并持久化。
+    解锁时悬停浮窗可显示工具条，按住拖动；锁定后鼠标穿透。 */
 Window {
     id: root
     objectName: "desktopLyricsWindow"
@@ -26,7 +26,12 @@ Window {
 
     readonly property bool locked: DesktopLyrics.locked
     readonly property bool verticalMode: DesktopLyrics.verticalLayout
-    readonly property int fontSize: DesktopLyrics.fontSize
+    readonly property int currentFontSize: DesktopLyrics.currentFontSize
+    readonly property int nextFontSize: DesktopLyrics.nextFontSize
+    /* 与 DesktopLyricsService 的取值范围保持一致。 */
+    readonly property int minCurrentFontSize: 24
+    readonly property int minNextFontSize: 14
+    readonly property int maxFontSize: 96
     readonly property color currentColor: DesktopLyrics.currentColor
     readonly property color nextColor: DesktopLyrics.nextColor
     readonly property string lyricFontFamily: DesktopLyrics.fontFamily.length > 0
@@ -56,13 +61,21 @@ Window {
                                                        verticalRow.implicitWidth + root.verticalPadding * 2)
                                             : root.horizontalWidth
     readonly property real settingsOpenWidth: Math.max(root.horizontalWidth, root.settingsPanelWidth + 24)
-    width: root.settingsOpen ? root.settingsOpenWidth : root.baseWidth
+    width: root.settingsOpen ? Math.max(root.baseWidth, root.settingsOpenWidth) : root.baseWidth
     height: root.topPad + root.lyricsHeight + root.bottomPad
             + (root.locked ? 0 : root.toolbarGap + root.toolbarHeight
                + (root.settingsOpen ? root.settingsGap + settingsPanel.height : 0))
 
     property var lines: []
     property bool geometryReady: false
+    /* 位置锚点：歌词块在屏幕上的底部中心。换句、换行、改字号或显隐工具条时，
+       窗口围绕这个锚点伸缩，歌词底部与工具条/设置面板在屏幕上保持不动。
+       x/y 仍随窗口尺寸变化，但只把锚点作为用户拖动与持久化的依据。 */
+    property real lyricsAnchorX: 0
+    property real lyricsAnchorY: 0
+    /* 只有用户按住空白处拖动窗口时才从实际 x/y 反推锚点；程序改写尺寸/位置
+       产生的坐标变化（包括原生窗口延迟回报的）一律不回头改锚点，避免累积漂移。 */
+    property bool draggingByUser: false
     property string hoveredButton: ""
     property string pressedButton: ""
     property bool settingsOpen: false
@@ -74,38 +87,56 @@ Window {
     readonly property bool timed: lines.length > 0 && lines[0].time >= 0
     readonly property int currentIndex: Lyrics.currentIndex
     readonly property bool hint: lines.length === 0
+    /* 时间轴还没走到首句（前奏、开头或回退到首句之前）时，当前句位置没有可高亮的
+       歌词：主位用音符占位，首句退到下一句位按「下一句颜色」预告。占位符沿用
+       当前句的配色，这样前奏里调「当前句颜色」也能立刻看到效果。 */
+    readonly property string pendingText: "♪"
+    readonly property bool waitingFirstLine: root.timed && root.currentIndex < 0
 
     readonly property string primaryText: {
         if (root.lines.length === 0)
             return root.hasTrack ? "暂无歌词" : "未在播放";
         if (!root.timed)
             return root.lineText(0);
-        return root.lineText(Math.max(0, root.currentIndex));
+        if (root.waitingFirstLine)
+            return root.pendingText;
+        return root.lineText(root.currentIndex);
     }
     readonly property string secondaryText: {
         if (!root.showNextLine || root.lines.length === 0)
             return "";
         if (!root.timed)
             return root.lineText(1);
-        return root.lineText(Math.max(0, root.currentIndex) + 1);
+        if (root.waitingFirstLine)
+            return root.lineText(0);
+        return root.lineText(root.currentIndex + 1);
     }
-    /* 只有时间轴歌词走过首句时间戳之后，当前行才使用高亮色；前奏里首句只是预告。 */
-    readonly property bool primaryActive: lines.length > 0 && (!timed || currentIndex >= 0)
-    readonly property int primaryPixelSize: hint ? Math.max(16, Math.round(fontSize * 0.6))
-                                                 : fontSize
-    readonly property int secondaryPixelSize: Math.max(14, Math.round(fontSize * 0.66))
+    readonly property int primaryPixelSize: hint ? Math.max(16, Math.round(currentFontSize * 0.6))
+                                                 : currentFontSize
+    readonly property int secondaryPixelSize: nextFontSize
+    readonly property color primaryColor: root.hint ? "#FFFFFF" : root.currentColor
+    readonly property real primaryFillOpacity: root.textOpacity
+                                               * (root.hint || root.waitingFirstLine ? 0.72 : 1.0)
+    readonly property int primaryWeight: root.hint || root.waitingFirstLine ? Font.Normal : Font.Bold
     readonly property bool toolbarShown: !root.locked && (pointer.containsMouse || root.settingsOpen)
 
     /* ── 纵向排版 ─────────────────────────────────────────────
        每列放一段文字，超过屏幕可用高度的长句自动拆成多列。
-       列顺序：当前句的列在右，下一句的列排在左边（传统竖排从右向左读）。 */
-    readonly property real vColumnGap: Math.max(8, Math.round(fontSize * 0.28))
-    readonly property real vColumnWidth: Math.ceil(fontSize * 1.18)
-    readonly property real vNextColumnWidth: Math.ceil(secondaryPixelSize * 1.25)
-    readonly property int vAdvance: Math.max(1, Math.ceil(fontSize * 1.42))
+       列顺序：当前句的列在右，下一句的列排在左边（传统竖排从右向左读）。
+       列内每个字占一行，行高用固定像素而不是字体的自然行距（自然行距本身
+       带很大的行间留白，再乘 1.05 会显得字与字之间空得厉害）。 */
+    readonly property real vLineHeightFactor: 1.08
+    readonly property int vPrimaryAdvance: Math.max(1, Math.round(root.primaryPixelSize * root.vLineHeightFactor))
+    readonly property int vNextAdvance: Math.max(1, Math.round(root.secondaryPixelSize * root.vLineHeightFactor))
+    readonly property real vColumnGap: Math.max(8, Math.round(Math.max(root.primaryPixelSize, root.secondaryPixelSize) * 0.28))
+    readonly property real vColumnWidth: Math.ceil(root.primaryPixelSize * 1.18)
+    readonly property real vNextColumnWidth: Math.ceil(root.secondaryPixelSize * 1.25)
+    /* 每列能放多少字仍按较宽松的 1.42em 估算，而不是按紧行高算满：多出来的
+       屏幕高度正好留给工具条与内嵌设置面板，开合面板也不会重排列数。 */
+    readonly property int vCapacityAdvance: Math.max(1, Math.ceil(Math.max(root.primaryPixelSize, root.secondaryPixelSize) * 1.42))
     readonly property int vMaxChars: Math.max(3, Math.floor(Math.max(120,
         Screen.desktopAvailableHeight - root.topPad - root.bottomPad
-        - root.toolbarHeight - root.toolbarGap - 24) / root.vAdvance))
+        - root.toolbarHeight - root.toolbarGap - 24) / root.vCapacityAdvance))
     readonly property var verticalColumns: {
         if (!root.verticalMode)
             return [];
@@ -152,43 +183,65 @@ Window {
         root.lines = Lyrics.lines();
     }
 
-    /* ── 窗口位置：恢复、约束与持久化 ───────────────────────── */
-    function restorePosition() {
-        const p = DesktopLyrics.restoredPosition(Math.round(root.width), Math.round(root.height));
+    /* ── 窗口位置：歌词底部中心锚点、屏幕约束与持久化 ─────────
+       窗口尺寸随歌词内容变化，但锚点固定在屏幕坐标上：x 按宽度居中反算，
+       y 按歌词块高度反算。这样切句/改字号时歌词从底部向上生长，工具条和
+       已打开的设置面板留在原位，鼠标不必追着控件跑。 */
+    function captureAnchor() {
+        root.lyricsAnchorX = root.x + root.width / 2;
+        root.lyricsAnchorY = root.y + root.topPad + root.lyricsHeight;
+    }
+
+    function repositionFromAnchor() {
+        const nx = Math.round(root.lyricsAnchorX - root.width / 2);
+        const ny = Math.round(root.lyricsAnchorY - root.topPad - root.lyricsHeight);
+        const p = DesktopLyrics.clampedPosition(nx, ny, Math.round(root.width), Math.round(root.height));
         root.x = Math.round(p.x);
         root.y = Math.round(p.y);
-        root.geometryReady = true;
     }
 
-    function ensureOnScreen() {
-        if (!root.visible || !root.geometryReady)
-            return;
-        const p = DesktopLyrics.clampedPosition(Math.round(root.x), Math.round(root.y),
-                                                Math.round(root.width), Math.round(root.height));
-        if (p.x !== root.x || p.y !== root.y) {
-            root.x = Math.round(p.x);
-            root.y = Math.round(p.y);
-        }
-    }
-
-    function savePosition() {
+    function saveAnchor() {
         if (!root.geometryReady)
             return;
-        DesktopLyrics.savePosition(Math.round(root.x), Math.round(root.y));
+        DesktopLyrics.saveAnchor(root.lyricsAnchorX, root.lyricsAnchorY);
     }
 
-    /* 打开 / 关闭内嵌设置面板。面板只改变窗口宽度（纵向排版时窗口会加宽）；
-       为保持歌词视觉中心不跳，左右对称地挪动窗口左边界。 */
+    function restorePosition() {
+        const w = Math.round(root.width);
+        const h = Math.round(root.height);
+        if (DesktopLyrics.hasSavedAnchor()) {
+            const a = DesktopLyrics.restoredAnchor();
+            root.lyricsAnchorX = a.x;
+            root.lyricsAnchorY = a.y;
+            root.geometryReady = true;
+            root.repositionFromAnchor();
+        } else {
+            /* 旧版本只存过左上角，按当时的窗口尺寸恢复后换算成锚点。 */
+            const p = DesktopLyrics.restoredPosition(w, h);
+            root.x = Math.round(p.x);
+            root.y = Math.round(p.y);
+            root.geometryReady = true;
+        }
+        root.captureAnchor();
+        DesktopLyrics.saveAnchor(root.lyricsAnchorX, root.lyricsAnchorY);
+    }
+
+    /* 屏幕拓扑/可用区域变化后重新约束，并把约束后的位置作为新锚点。 */
+    function ensureOnScreen() {
+        if (!root.geometryReady)
+            return;
+        root.repositionFromAnchor();
+        root.captureAnchor();
+        root.saveAnchor();
+    }
+
+    /* 打开 / 关闭内嵌设置面板。宽度变化由 onWidthChanged 按锚点对称补偿，
+       高度只向下长出面板，歌词与锚点都不动。 */
     function setSettingsOpen(open) {
         const next = open && !root.locked;
         if (root.settingsOpen === next)
             return;
-        const oldWidth = root.width;
         root.settingsOpen = next;
-        const newWidth = next ? root.settingsOpenWidth : root.baseWidth;
-        const dx = Math.round((newWidth - oldWidth) / 2);
-        if (dx !== 0 && root.geometryReady)
-            root.x = Math.round(root.x) - dx;
         root.hoveredControl = "";
         root.pressedControl = "";
         root.sliderDragging = false;
@@ -219,6 +272,14 @@ Window {
             return "layoutH";
         if (root.insideItem(layoutVerticalButton, px, py))
             return "layoutV";
+        if (currentFontDownButton.available && root.insideItem(currentFontDownButton, px, py))
+            return "curFontDown";
+        if (currentFontUpButton.available && root.insideItem(currentFontUpButton, px, py))
+            return "curFontUp";
+        if (nextFontDownButton.available && root.insideItem(nextFontDownButton, px, py))
+            return "nextFontDown";
+        if (nextFontUpButton.available && root.insideItem(nextFontUpButton, px, py))
+            return "nextFontUp";
         for (let i = 0; i < root.lyricColorPresets.length; ++i) {
             if (root.insideItem(currentSwatches.itemAt(i), px, py))
                 return "current" + i;
@@ -244,6 +305,14 @@ Window {
             DesktopLyrics.verticalLayout = false;
         } else if (ctl === "layoutV") {
             DesktopLyrics.verticalLayout = true;
+        } else if (ctl === "curFontDown") {
+            DesktopLyrics.setCurrentFontSize(root.currentFontSize - 2);
+        } else if (ctl === "curFontUp") {
+            DesktopLyrics.setCurrentFontSize(root.currentFontSize + 2);
+        } else if (ctl === "nextFontDown") {
+            DesktopLyrics.setNextFontSize(root.nextFontSize - 2);
+        } else if (ctl === "nextFontUp") {
+            DesktopLyrics.setNextFontSize(root.nextFontSize + 2);
         } else if (ctl === "currentCustom") {
             lyricsCurrentColorDialog.selectedColor = DesktopLyrics.currentColor;
             lyricsCurrentColorDialog.open();
@@ -269,10 +338,18 @@ Window {
         DesktopLyrics.opacity = 0.2 + Math.max(0, Math.min(1, ratio)) * 0.8;
     }
 
-    onXChanged: if (geometryReady && visible) savePosTimer.restart()
-    onYChanged: if (geometryReady && visible) savePosTimer.restart()
-    onWidthChanged: if (geometryReady && visible) clampTimer.restart()
-    onHeightChanged: if (geometryReady && visible) clampTimer.restart()
+    onXChanged: if (geometryReady && visible && draggingByUser) {
+        captureAnchor();
+        savePosTimer.restart();
+        dragSettleTimer.restart();
+    }
+    onYChanged: if (geometryReady && visible && draggingByUser) {
+        captureAnchor();
+        savePosTimer.restart();
+        dragSettleTimer.restart();
+    }
+    onWidthChanged: if (geometryReady) repositionFromAnchor()
+    onHeightChanged: if (geometryReady) repositionFromAnchor()
 
     onLockedChanged: {
         hoveredButton = "";
@@ -282,9 +359,9 @@ Window {
         sliderDragging = false;
         if (locked && settingsOpen)
             setSettingsOpen(false);
-        if (locked && geometryReady)
-            savePosition();
-        /* 切换穿透标志会重建原生窗口；稍等片刻按已保存的位置复位，避免窗口跳回屏幕左上角 */
+        if (geometryReady)
+            saveAnchor();
+        /* 切换穿透标志会重建原生窗口；锚点已保存，稍等片刻由它把窗口摆回去。 */
         if (geometryReady && visible)
             lockTimer.restart();
     }
@@ -298,13 +375,14 @@ Window {
                 Qt.callLater(root.ensureOnScreen);
         } else {
             savePosTimer.stop();
+            draggingByUser = false;
             hoveredButton = "";
             pressedButton = "";
             hoveredControl = "";
             pressedControl = "";
             sliderDragging = false;
             if (geometryReady)
-                savePosition();
+                saveAnchor();
         }
     }
 
@@ -330,14 +408,15 @@ Window {
         id: savePosTimer
         interval: 250
         repeat: false
-        onTriggered: root.savePosition()
+        onTriggered: root.saveAnchor()
     }
 
+    /* 原生拖动若没有回传释放事件，靠静止超时兜底结束拖动状态。 */
     Timer {
-        id: clampTimer
-        interval: 120
+        id: dragSettleTimer
+        interval: 500
         repeat: false
-        onTriggered: root.ensureOnScreen()
+        onTriggered: root.draggingByUser = false
     }
 
     Timer {
@@ -347,9 +426,7 @@ Window {
         onTriggered: {
             if (!root.visible)
                 return;
-            const p = DesktopLyrics.restoredPosition(Math.round(root.width), Math.round(root.height));
-            root.x = Math.round(p.x);
-            root.y = Math.round(p.y);
+            root.repositionFromAnchor();
         }
     }
 
@@ -358,8 +435,6 @@ Window {
         { name: "prev", item: prevButton },
         { name: "toggle", item: toggleButton },
         { name: "next", item: nextButton },
-        { name: "fontDown", item: fontDownButton },
-        { name: "fontUp", item: fontUpButton },
         { name: "settings", item: settingsButton },
         { name: "lock", item: lockButton },
         { name: "close", item: closeButton }
@@ -386,14 +461,12 @@ Window {
         case "prev": Playback.playPrevious(); break;
         case "toggle": Player.toggle(); break;
         case "next": Playback.playNext(); break;
-        case "fontDown": DesktopLyrics.setFontSize(root.fontSize - 2); break;
-        case "fontUp": DesktopLyrics.setFontSize(root.fontSize + 2); break;
         case "settings": root.toggleSettings(); break;
         case "lock":
             root.hoveredButton = "";
             if (root.settingsOpen)
                 root.setSettingsOpen(false);
-            root.savePosition();
+            root.saveAnchor();
             DesktopLyrics.locked = true;
             break;
         case "close":
@@ -446,6 +519,37 @@ Window {
         }
     }
 
+    /* 设置面板里的步进按钮（A- / A+）：和面板其它控件一样只负责显示，
+       命中与点击由 pointer 统一处理。 */
+    component PanelStepButton: Rectangle {
+        id: step
+
+        property string controlName: ""
+        property string label: ""
+        property bool available: true
+        readonly property bool hovered: step.available && root.hoveredControl === step.controlName
+        readonly property bool pressed: step.hovered && root.pressedControl === step.controlName
+
+        width: 36
+        height: 28
+        radius: 8
+        color: !step.available ? "#0DFFFFFF"
+                               : (step.pressed ? "#5538BDF8" : (step.hovered ? "#40FFFFFF" : "#1AFFFFFF"))
+        border.width: 1
+        border.color: step.hovered ? "#99FFFFFF" : "#33FFFFFF"
+        opacity: step.available ? 1.0 : 0.38
+        Behavior on color { ColorAnimation { duration: 70 } }
+
+        Text {
+            anchors.centerIn: parent
+            text: step.label
+            font.family: Constants.fontFamily
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            color: "#F4F4F5"
+        }
+    }
+
     Rectangle {
         id: frame
         anchors.fill: parent
@@ -458,7 +562,7 @@ Window {
             x: root.hPad
             y: root.topPad
             width: root.width - root.hPad * 2
-            spacing: Math.max(4, Math.round(root.fontSize * 0.16))
+            spacing: Math.max(4, Math.round(Math.max(root.currentFontSize, root.nextFontSize) * 0.16))
 
             Text {
                 id: primaryText
@@ -471,10 +575,9 @@ Window {
                 lineHeight: 1.12
                 font.family: root.lyricFontFamily
                 font.pixelSize: root.primaryPixelSize
-                font.weight: root.hint ? Font.Normal : Font.Bold
-                color: root.hint ? "#FFFFFF"
-                                 : (root.primaryActive ? root.currentColor : "#FFFFFF")
-                opacity: root.textOpacity * (root.hint ? 0.72 : 1.0)
+                font.weight: root.primaryWeight
+                color: root.primaryColor
+                opacity: root.primaryFillOpacity
                 style: Text.Outline
                 styleColor: "#D9000000"
                 Behavior on color {
@@ -517,22 +620,20 @@ Window {
 
                 delegate: Text {
                     readonly property bool isPrimary: modelData.primary
+                    readonly property int pixelSize: isPrimary ? root.primaryPixelSize : root.secondaryPixelSize
 
                     width: isPrimary ? root.vColumnWidth : root.vNextColumnWidth
                     text: modelData.columnText
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.NoWrap
-                    lineHeight: 1.05
+                    /* 固定像素行高：字距只跟字号挂钩，不受字体自然行距里的额外留白影响。 */
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: isPrimary ? root.vPrimaryAdvance : root.vNextAdvance
                     font.family: root.lyricFontFamily
-                    font.pixelSize: isPrimary ? root.primaryPixelSize : root.secondaryPixelSize
-                    font.weight: isPrimary ? (root.hint ? Font.Normal : Font.Bold) : Font.DemiBold
-                    color: isPrimary
-                           ? (root.hint ? "#FFFFFF"
-                                        : (root.primaryActive ? root.currentColor : "#FFFFFF"))
-                           : root.nextColor
-                    opacity: isPrimary
-                             ? root.textOpacity * (root.hint ? 0.72 : 1.0)
-                             : root.textOpacity * 0.78
+                    font.pixelSize: pixelSize
+                    font.weight: isPrimary ? root.primaryWeight : Font.DemiBold
+                    color: isPrimary ? root.primaryColor : root.nextColor
+                    opacity: isPrimary ? root.primaryFillOpacity : root.textOpacity * 0.78
                     style: Text.Outline
                     styleColor: isPrimary ? "#D9000000" : "#B3000000"
                 }
@@ -578,40 +679,6 @@ Window {
                     id: nextButton
                     glyph: "next"
                     hovered: root.hoveredButton === "next"
-                }
-
-                Item {
-                    width: 9
-                    height: root.toolbarHeight
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 1
-                        height: 16
-                        color: "#33FFFFFF"
-                    }
-                }
-
-                LyricToolButton {
-                    id: fontDownButton
-                    caption: "A-"
-                    hovered: root.hoveredButton === "fontDown"
-                }
-
-                Text {
-                    width: 30
-                    height: root.toolbarHeight
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    text: DesktopLyrics.fontSize
-                    font.family: Constants.fontFamily
-                    font.pixelSize: 11
-                    color: "#C7CDD6"
-                }
-
-                LyricToolButton {
-                    id: fontUpButton
-                    caption: "A+"
-                    hovered: root.hoveredButton === "fontUp"
                 }
 
                 Item {
@@ -707,6 +774,53 @@ Window {
                             readonly property bool selected: DesktopLyrics.verticalLayout
                             color: selected ? "#38BDF8" : (root.hoveredControl === "layoutV" ? "#40FFFFFF" : "#1AFFFFFF")
                             Text { anchors.centerIn: parent; text: "纵向"; font.family: Constants.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: parent.selected ? "#0B1116" : "#E5E7EB" }
+                        }
+                    }
+                }
+
+                /* 字号：当前句与下一句各自独立步进。按钮留在面板内，调字号时
+                   窗口只让歌词向上生长，工具条和面板在屏幕上不动。 */
+                Row {
+                    height: 28
+                    spacing: 18
+
+                    Row {
+                        height: 28
+                        spacing: 6
+
+                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "当前句字号"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        PanelStepButton {
+                            id: currentFontDownButton
+                            controlName: "curFontDown"
+                            label: "A-"
+                            available: root.currentFontSize > root.minCurrentFontSize
+                        }
+                        Text { width: 34; height: 28; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: root.currentFontSize; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: "#F4F4F5" }
+                        PanelStepButton {
+                            id: currentFontUpButton
+                            controlName: "curFontUp"
+                            label: "A+"
+                            available: root.currentFontSize < root.maxFontSize
+                        }
+                    }
+
+                    Row {
+                        height: 28
+                        spacing: 6
+
+                        Text { width: 64; height: 28; verticalAlignment: Text.AlignVCenter; text: "下一句字号"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: "#C7CDD6" }
+                        PanelStepButton {
+                            id: nextFontDownButton
+                            controlName: "nextFontDown"
+                            label: "A-"
+                            available: root.nextFontSize > root.minNextFontSize
+                        }
+                        Text { width: 34; height: 28; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: root.nextFontSize; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: "#F4F4F5" }
+                        PanelStepButton {
+                            id: nextFontUpButton
+                            controlName: "nextFontUp"
+                            label: "A+"
+                            available: root.nextFontSize < root.maxFontSize
                         }
                     }
                 }
@@ -862,6 +976,12 @@ Window {
                     root.hoveredControl = "";
                     root.pressedControl = "";
                     root.sliderDragging = false;
+                    if (!pointer.pressed && root.draggingByUser) {
+                        root.draggingByUser = false;
+                        dragSettleTimer.stop();
+                        root.captureAnchor();
+                        root.saveAnchor();
+                    }
                 }
             }
 
@@ -872,6 +992,11 @@ Window {
                     root.setOpacityFromX(mouse.x);
                     return;
                 }
+                /* 拖动途中长时间停住导致兜底计时器先收起标记时，移动鼠标即恢复采集。 */
+                if (pointer.pressed && root.pressedButton.length === 0 && root.pressedControl.length === 0) {
+                    root.draggingByUser = true;
+                    dragSettleTimer.restart();
+                }
                 root.hoveredButton = root.buttonAt(mouse.x, mouse.y);
                 root.hoveredControl = root.panelControlAt(mouse.x, mouse.y);
             }
@@ -879,6 +1004,8 @@ Window {
             onPressed: function(mouse) {
                 if (mouse.button !== Qt.LeftButton)
                     return;
+                root.draggingByUser = false;
+                dragSettleTimer.stop();
                 const control = root.panelControlAt(mouse.x, mouse.y);
                 if (control.length > 0) {
                     root.pressedControl = control;
@@ -894,6 +1021,7 @@ Window {
                 root.hoveredButton = hit;
                 if (hit.length === 0) {
                     /* 交还给窗口管理器拖动，多屏、DPI 与吸附都由系统处理 */
+                    root.draggingByUser = true;
                     root.startSystemMove();
                 }
             }
@@ -915,6 +1043,12 @@ Window {
             }
 
             onReleased: {
+                if (root.draggingByUser) {
+                    root.draggingByUser = false;
+                    dragSettleTimer.stop();
+                    root.captureAnchor();
+                    root.saveAnchor();
+                }
                 if (root.sliderDragging) {
                     root.sliderDragging = false;
                     if (root.pressedControl === "opacity")
@@ -928,11 +1062,12 @@ Window {
                 root.pressedControl = "";
                 root.hoveredControl = "";
                 root.sliderDragging = false;
-            }
-
-            onWheel: function(wheel) {
-                if ((wheel.modifiers & Qt.ControlModifier) && wheel.angleDelta.y !== 0)
-                    DesktopLyrics.setFontSize(root.fontSize + (wheel.angleDelta.y > 0 ? 2 : -2));
+                if (root.draggingByUser) {
+                    root.draggingByUser = false;
+                    dragSettleTimer.stop();
+                    root.captureAnchor();
+                    root.saveAnchor();
+                }
             }
         }
 
