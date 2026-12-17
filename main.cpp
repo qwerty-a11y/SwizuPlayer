@@ -8,7 +8,6 @@
 #include "src/audio/AudioPlayer.h"
 #include "src/models/TrackModels.h"
 #include "src/library/CoverImageProvider.h"
-#include "src/platform/BackdropCapture.h"
 
 int main(int argc, char *argv[])
 {
@@ -16,6 +15,8 @@ int main(int argc, char *argv[])
        从终端或重定向启动时按控制台处理，排查才有依据。 */
     qputenv("QT_ASSUME_STDERR_HAS_CONSOLE", "1");
 
+    /* 无底图透明玻璃需要带 alpha 的交换链；由 Qt 自己合成半透明背景。 */
+    QQuickWindow::setDefaultAlphaBuffer(true);
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SwizuPlayer"));
     app.setOrganizationName(QStringLiteral("Swizu"));
@@ -74,9 +75,6 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("Ui"), controller.settings());
     engine.rootContext()->setContextProperty(QStringLiteral("Player"), controller.player());
     engine.rootContext()->setContextProperty(QStringLiteral("Health"), controller.health());
-    auto *backdropCapture = new BackdropCapture;
-    engine.addImageProvider(QStringLiteral("swizu-backdrop"), backdropCapture);
-    engine.rootContext()->setContextProperty(QStringLiteral("BackdropCapture"), backdropCapture);
 
     /* QML 运行期错误（未定义的 id、类型错误等）默认不会写入 stderr，
        这里统一转成日志，避免出现"点了没反应"却查不到原因的情况。 */

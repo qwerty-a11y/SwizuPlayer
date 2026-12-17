@@ -60,39 +60,10 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        /* 普通状态与采集首帧到达前的兜底底色。 */
-        color: Constants.bgBase
-    }
-
-    /* 无底图毛玻璃：抓取窗口身后的真实界面作为纹理，由 MultiEffect 按用户设置的
-       半径真正模糊；再叠自定义底色的半透明着色。窗口本体、文字和图片保持不透明。 */
-    Image {
-        id: behindWindowSource
-        anchors.fill: parent
-        source: Constants.frostedWindowClear && BackdropCapture.ready ? BackdropCapture.source : ""
-        fillMode: Image.Stretch
-        cache: false
-        asynchronous: false
-        smooth: true
-        visible: false
-        layer.enabled: true
-    }
-
-    MultiEffect {
-        anchors.fill: parent
-        visible: Constants.frostedWindowClear && BackdropCapture.ready
-        source: behindWindowSource
-        autoPaddingEnabled: false
-        blurEnabled: Constants.customBackgroundBlur > 0.001
-        blur: Math.min(1.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax)
-        blurMax: Constants.customBackgroundBlurQualityMax
-        blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        visible: Constants.frostedWindowClear && BackdropCapture.ready
-        color: Constants.withAlpha(Constants.bgBase, Constants.customBackgroundOpacity)
+        /* 无底图的透明玻璃只让这层底色带 alpha，之上的文字、图标和图片始终不透明。 */
+        color: Constants.frostedWindowClear
+               ? Constants.withAlpha(Constants.bgBase, Constants.customBackgroundOpacity)
+               : Constants.bgBase
     }
 
     /* 自定义主题的背景图：原比例裁切铺满，保持清晰原图，只由不透明度控制与底色
