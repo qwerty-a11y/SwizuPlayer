@@ -153,10 +153,19 @@ Rectangle {
         const nw = Math.round(root.width + b * 2);
         const nh = Math.round(root.height + b * 2);
         const rc = root.liveCaptureRect;
-        if (rc.x !== nx || rc.y !== ny || rc.width !== nw || rc.height !== nh)
+        let dirty = false;
+        if (rc.x !== nx || rc.y !== ny || rc.width !== nw || rc.height !== nh) {
             root.liveCaptureRect = Qt.rect(nx, ny, nw, nh);
-        if (!root.liveWanted)
+            dirty = true;
+        }
+        if (!root.liveWanted) {
             root.liveWanted = true;
+            dirty = true;
+        }
+        /* 快照只在弹窗出现或几何变化时录一次，之后空闲不再重录；
+           模态框打开期间底层本来就被遮住，不需要跟着后台画面逐帧更新。 */
+        if (dirty)
+            liveSnapshot.scheduleUpdate();
     }
 
     /* 异步 Loader 中的面板可能在窗口/蒙版尚未就绪时完成创建；延后一帧再试一次。 */
@@ -214,7 +223,8 @@ Rectangle {
             id: liveSnapshot
             sourceItem: root.sceneSource
             sourceRect: root.liveCaptureRect
-            live: root.liveWanted
+            /* 不用 live：这里的源是整窗底层场景，live 会让它与所有动画一起持续重录。 */
+            live: false
             recursive: true
         }
 

@@ -264,7 +264,7 @@ Item {
             /* 只取页面这一列的底图，和下方条带等宽，避免整窗底图被横向压扁。 */
             sourceRect: Qt.rect(pageHost.x, backdropSource.height - barFrost.height - barFrost.bleed,
                                 pageHost.width, barFrost.height + barFrost.bleed)
-            live: barFrost.visible
+            live: false
             recursive: true
         }
 
@@ -273,9 +273,62 @@ Item {
             sourceItem: pageHost
             sourceRect: Qt.rect(0, pageHost.height - barFrost.height - barFrost.bleed,
                                 pageHost.width, barFrost.height + barFrost.bleed)
-            live: barFrost.visible
+            live: false
             recursive: true
         }
+
+        /* 两个源都不常驻 live：live 会让它们每帧重录条带并重算两次模糊，空闲时也在持续占 GPU。
+           改为只在窗口本来就有帧要出（滚动、悬停动画、图片加载等）时补录一次，
+           窗口静止后不再调度任何新帧，GPU 占用自然回落到零。 */
+        function refreshCapture() {
+            barBackdropSource.scheduleUpdate();
+            barContentSource.scheduleUpdate();
+        }
+
+        property bool selfScheduled: false
+        property var watchedWindow: null
+        property var frameCallback: null
+
+        /* 手动补录一帧并记下这一帧是自己排的，避免帧回调再次排帧形成自激循环。 */
+        function requestCapture() {
+            refreshCapture();
+            selfScheduled = true;
+        }
+
+        /* 仅在窗口因为别的内容变化正在出帧时跟随刷新。自己排出的那一帧直接跳过，
+           后续没有真实变化就再也没有新帧，空闲时不会持续重录。 */
+        function onFrameAnimating() {
+            if (!visible)
+                return;
+            if (selfScheduled) {
+                selfScheduled = false;
+                return;
+            }
+            refreshCapture();
+            selfScheduled = true;
+        }
+
+        Component.onCompleted: {
+            if (visible)
+                Qt.callLater(requestCapture);
+            watchedWindow = Window.window;
+            frameCallback = onFrameAnimating;
+            if (watchedWindow)
+                watchedWindow.afterAnimating.connect(frameCallback);
+        }
+        Component.onDestruction: {
+            if (watchedWindow && frameCallback)
+                watchedWindow.afterAnimating.disconnect(frameCallback);
+        }
+        onVisibleChanged: {
+            if (!visible) {
+                selfScheduled = false;
+                return;
+            }
+            Qt.callLater(requestCapture);
+        }
+        onWidthChanged: if (visible) requestCapture()
+        onHeightChanged: if (visible) requestCapture()
 
         /* 底图强度低于 100% 时，这里与全窗底色保持一致。 */
         Rectangle {
