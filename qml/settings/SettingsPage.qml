@@ -11,7 +11,6 @@ Item {
     property int fadeMode: Ui.value("fadeMode", 1)
     property int outputDevice: Ui.value("outputDevice", 0)
     property bool exclusive: Ui.value("exclusive", false)
-    property bool autoScan: Ui.value("autoScan", true)
     property bool dynamicCover: Ui.value("dynamicCover", true)
 
     /* 自定义主题：颜色改动实时预览，短暂合并后写盘；背景图直接存文件 URL。 */
@@ -83,14 +82,14 @@ Item {
     readonly property real pad: Constants.pagePadding
     readonly property real contentWidth: width - pad * 2
 
-    /* 选项卡：固定三页 + 每个声明了设置项的插件各占一页 + 外观 + 关于 */
+    /* 选项卡：主程序固定页 + 每个声明了设置项的插件各占一页 */
     property int currentTab: 0
 
     readonly property var pluginTabs: Plugins.settingOwners()
-    readonly property int pluginTabBase: 7          // 主程序固定七页，插件页追加在后面
+    readonly property int pluginTabBase: 6          // 主程序固定六页，插件页追加在后面
 
     readonly property var tabTitles: {
-        var titles = ["播放", "音频输出", "外观", "音量均衡", "存储", "曲目检查", "关于"];
+        var titles = ["播放", "音频输出", "外观", "音量均衡", "存储", "关于"];
         for (var i = 0; i < pluginTabs.length; ++i)
             titles.push(Plugins.displayName(pluginTabs[i]));
         return titles;
@@ -681,13 +680,60 @@ Item {
                         }
                     }
 
-                    SettingRow {
+                    /* 曲目检查并入存储页：导入、扫描与文件体检统一在这里管理 */
+                    Column {
                         width: parent.width
-                        title: "自动扫描音乐文件夹"
+                        spacing: 10
 
-                        ToggleSwitch {
-                            checked: root.autoScan
-                            onToggled: function(v) { root.autoScan = v; Ui.setValue("autoScan", v); }
+                        Item { width: 1; height: 8 }
+
+                        Row {
+                            height: 26
+                            spacing: 9
+
+                            IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 17; color: Constants.accent }
+                            Txt { anchors.verticalCenter: parent.verticalCenter; text: "音乐库文件检查"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
+                        }
+
+                        Txt {
+                            width: parent.width
+                            text: "逐个检查音乐库曲目登记的每一条存放路径。有多个位置的文件会依次核对；"
+                                + "一个副本都找不到的曲目与至少还有一个可用副本的曲目分开列出，并可选择文件或文件夹自动补齐、更新单个条目、清理失效路径或移除不可用曲目。"
+                            font.pixelSize: Constants.fsSmall
+                            color: Constants.inkMuted
+                            wrapMode: Text.WordWrap
+                            lineHeight: 1.4
+                        }
+
+                        SettingRow {
+                            width: parent.width
+                            title: "检查音乐库中音乐的可用性"
+                            subtitle: Health.hasReport ? Health.lastSummary : "尚未检查"
+
+                            Rectangle {
+                                width: 132
+                                height: 34
+                                radius: Constants.radiusS + 2
+                                color: checkHover.hovered && !Health.checking ? Constants.accentHover : Constants.accent
+                                opacity: Health.checking ? 0.55 : 1.0
+
+                                Txt {
+                                    anchors.centerIn: parent
+                                    text: Health.checking ? "正在检查…" : "一键检查"
+                                    font.pixelSize: Constants.fsSmall
+                                    font.weight: Font.DemiBold
+                                    color: Constants.accentInk
+                                }
+                                HoverHandler { id: checkHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: !Health.checking
+                                    onClicked: {
+                                        Health.check();
+                                        root.healthRequested();
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -955,76 +1001,9 @@ Item {
                 }
             }
 
-            /* ── 曲目检查：音乐库文件体检入口 ── */
-            GlassPanel {
-                visible: root.currentTab === 5
-                width: body.width
-                height: checkCard.height + 36
-                radius: Constants.radiusL
-                color: Constants.surface
-
-                Column {
-                    id: checkCard
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 18
-                    spacing: 10
-
-                    Row {
-                        height: 26
-                        spacing: 9
-
-                        IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 17; color: Constants.accent }
-                        Txt { anchors.verticalCenter: parent.verticalCenter; text: "音乐库文件检查"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
-                    }
-
-                    Txt {
-                        width: parent.width
-                        text: "逐个检查音乐库曲目登记的每一条存放路径。有多个位置的文件会依次核对；"
-                            + "一个副本都找不到的曲目与至少还有一个可用副本的曲目分开列出，并可选择文件或文件夹自动补齐、更新单个条目、清理失效路径或移除不可用曲目。"
-                        font.pixelSize: Constants.fsSmall
-                        color: Constants.inkMuted
-                        wrapMode: Text.WordWrap
-                        lineHeight: 1.4
-                    }
-
-                    SettingRow {
-                        width: parent.width
-                        title: "检查音乐库中音乐的可用性"
-                        subtitle: Health.hasReport ? Health.lastSummary : "尚未检查"
-
-                        Rectangle {
-                            width: 132
-                            height: 34
-                            radius: Constants.radiusS + 2
-                            color: checkHover.hovered && !Health.checking ? Constants.accentHover : Constants.accent
-                            opacity: Health.checking ? 0.55 : 1.0
-
-                            Txt {
-                                anchors.centerIn: parent
-                                text: Health.checking ? "正在检查…" : "一键检查"
-                                font.pixelSize: Constants.fsSmall
-                                font.weight: Font.DemiBold
-                                color: Constants.accentInk
-                            }
-                            HoverHandler { id: checkHover; cursorShape: Qt.PointingHandCursor }
-                            MouseArea {
-                                anchors.fill: parent
-                                enabled: !Health.checking
-                                onClicked: {
-                                    Health.check();
-                                    root.healthRequested();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             /* ── 关于 ── */
             GlassPanel {
-                visible: root.currentTab === 6
+                visible: root.currentTab === 5
                 width: body.width
                 height: 84
                 radius: Constants.radiusL
