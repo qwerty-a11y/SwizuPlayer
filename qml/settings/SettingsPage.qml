@@ -477,6 +477,40 @@ Item {
                                 }
                             }
                         }
+
+                        /* MIDI 是独立格式插件，相关许可只随其设置页展示，不混入本体关于页 */
+                        Column {
+                            visible: pluginCard.pluginId === "midi"
+                            width: pluginBody.width
+                            spacing: 8
+
+                            Rectangle {
+                                width: parent.width
+                                height: 1
+                                color: Constants.lineSoft
+                            }
+
+                            Txt {
+                                width: parent.width
+                                text: "MIDI 开源组件声明"
+                                font.pixelSize: Constants.fsBody
+                                font.weight: Font.DemiBold
+                            }
+
+                            Txt {
+                                width: parent.width
+                                text: "MIDI 支持由独立格式插件提供，使用了以下开源组件：\n"
+                                    + "• FluidSynth — GNU Lesser General Public License v2.1 or later\n"
+                                    + "• TinyMidiLoader — zlib License\n"
+                                    + "• libsndfile — GNU Lesser General Public License v2.1 or later\n"
+                                    + "• MuseScore General SoundFont — MIT License"
+                                font.pixelSize: Constants.fsSmall
+                                color: Constants.inkMuted
+                                wrapMode: Text.WordWrap
+                                elide: Text.ElideNone
+                                lineHeight: 1.5
+                            }
+                        }
                     }
                 }
             }
@@ -1167,10 +1201,6 @@ Item {
                         text: "本软件以 GNU General Public License v3.0 协议开源，并使用了以下开源项目：\n"
                             + "• Qt — GNU Lesser General Public License v3.0 / GNU General Public License v3.0\n"
                             + "• FFmpeg — GNU General Public License v3.0\n"
-                            + "• FluidSynth — GNU Lesser General Public License v2.1 or later\n"
-                            + "• TinyMidiLoader — zlib License\n"
-                            + "• libsndfile — GNU Lesser General Public License v2.1 or later\n"
-                            + "• MuseScore General SoundFont — MIT License\n"
                             + "• Material Icons — Apache License 2.0\n"
                             + "• 拖拽排序结构参考 agateau 的 Drag'n'drop 系列 — CC BY-SA"
                             + "\n• 部分图标素材：阿里巴巴矢量图标库（iconfont）— https://www.iconfont.cn/"

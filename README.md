@@ -18,7 +18,7 @@ Swizu Player 是一款面向本地音乐收藏的播放器，提供音乐库管�
 ### 音乐播放与队列
 
 - 支持 MP3、FLAC、AAC、WAV、OGG 等常见本地音频格式播放。
-- 支持 MIDI 音乐播放（.mid、.midi、.rmi、.kar），可配置音色库、合成缓冲、插值精度、混响、合唱与复音上限，并可将 MIDI 转为 FLAC 缓存。
+- 带 MIDI 支持的版本支持 MIDI 音乐播放（.mid、.midi、.rmi、.kar），可配置音色库、合成缓冲、插值精度、混响、合唱与复音上限，并可将 MIDI 转为 FLAC 缓存；无 MIDI 版本不包含此功能，其余功能与 MIDI 版相同。
 - 支持播放与暂停、上一首与下一首、进度跳转、音量调节与静音。
 - 支持列表循环、单曲循环与随机播放。
 - 支持关闭、预载与统一格式三种无缝播放方式；统一格式模式下可指定输出声道数。
@@ -67,10 +67,10 @@ Swizu Player 以 GNU General Public License v3.0（GPLv3）协议开源。
 
 - [Qt](https://www.qt.io/) — GNU Lesser General Public License v3.0 / GNU General Public License v3.0
 - [FFmpeg](https://ffmpeg.org/) — GNU General Public License v3.0
-- [FluidSynth](https://www.fluidsynth.org/) — GNU Lesser General Public License v2.1 or later
-- [TinyMidiLoader](https://github.com/schellingb/TinySoundFont) — zlib License
-- [libsndfile](https://libsndfile.github.io/libsndfile/) — GNU Lesser General Public License v2.1 or later
-- [MuseScore General SoundFont](https://musescore.org/) — MIT License
+- [FluidSynth](https://www.fluidsynth.org/) — GNU Lesser General Public License v2.1 or later（仅 MIDI 版）
+- [TinyMidiLoader](https://github.com/schellingb/TinySoundFont) — zlib License（仅 MIDI 版）
+- [libsndfile](https://libsndfile.github.io/libsndfile/) — GNU Lesser General Public License v2.1 or later（仅 MIDI 版）
+- [MuseScore General SoundFont](https://musescore.org/) — MIT License（仅 MIDI 版）
 - [Material Icons](https://fonts.google.com/icons) — Apache License 2.0
 
 曲目拖拽排序交互结构参考了 agateau 的 Drag'n'drop 系列文章，遵循 CC BY-SA 许可。
