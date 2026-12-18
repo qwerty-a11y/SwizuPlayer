@@ -285,12 +285,6 @@ GlassPanel {
         /* ── 底部：设置入口 ─────────────────── */
         Item { width: 1; height: 12 }
 
-        Rectangle {
-            width: shell.width
-            height: 1
-            color: Constants.lineSoft
-        }
-
         Item { width: 1; height: 6 }
 
         Rectangle {

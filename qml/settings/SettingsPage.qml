@@ -195,13 +195,6 @@ Item {
                         }
                     }
 
-                    Rectangle {
-                        width: parent.width
-                        height: 1
-                        color: Constants.lineSoft
-                        visible: Player.gaplessMode === Constants.GaplessMode.UnifyFormat
-                    }
-
                     /* 采样率与位深不设选项：共享模式下输出规格由设备混音格式唯一决定，
                        给了也只是摆设。这里如实说明，只保留还有意义的声道数。 */
                     Txt {
@@ -213,13 +206,6 @@ Item {
                         color: Constants.inkMuted
                         wrapMode: Text.WordWrap
                         elide: Text.ElideNone
-                    }
-
-                    Rectangle {
-                        width: parent.width
-                        height: 1
-                        color: Constants.lineSoft
-                        visible: Player.gaplessMode === Constants.GaplessMode.UnifyFormat
                     }
 
                     SettingRow {
@@ -244,8 +230,6 @@ Item {
                             }
                         }
                     }
-
-                    Rectangle { width: parent.width; height: 1; color: Constants.lineSoft }
 
                     SettingRow {
                         width: parent.width
@@ -329,8 +313,6 @@ Item {
                             }
                         }
                     }
-
-                    Rectangle { width: parent.width; height: 1; color: Constants.lineSoft }
 
                     SettingRow {
                         width: parent.width
@@ -538,12 +520,6 @@ Item {
                     }
 
                     /* ── 自定义主题：背景图 + 前景色 + 背景色 ── */
-                    Rectangle {
-                        visible: Constants.themeMode === 3
-                        width: parent.width; height: 1
-                        color: Constants.lineSoft
-                    }
-
                     SettingRow {
                         visible: Constants.themeMode === 3
                         width: parent.width
@@ -649,12 +625,6 @@ Item {
                         }
                     }
 
-                    Rectangle {
-                        visible: Constants.themeMode === 3
-                        width: parent.width; height: 1
-                        color: Constants.lineSoft
-                    }
-
                     SettingRow {
                         visible: Constants.themeMode === 3
                         width: parent.width
@@ -674,8 +644,6 @@ Item {
                             onPicked: function(c) { root.setCustomBackground(c); }
                         }
                     }
-
-                    Rectangle { width: parent.width; height: 1; color: Constants.lineSoft }
 
                     SettingRow {
                         width: parent.width
@@ -726,8 +694,6 @@ Item {
                         }
                     }
 
-                    Rectangle { width: parent.width; height: 1; color: Constants.lineSoft }
-
                     SettingRow {
                         width: parent.width
                         title: "自动扫描音乐文件夹"
@@ -774,13 +740,6 @@ Item {
                             small: true
                             onActivated: function(i) { Loudness.mode = i; }
                         }
-                    }
-
-                    Rectangle {
-                        width: parent.width
-                        height: 1
-                        color: Constants.lineSoft
-                        visible: Loudness.mode === 1
                     }
 
                     SettingRow {
@@ -834,13 +793,6 @@ Item {
                                 color: Constants.inkFaint
                             }
                         }
-                    }
-
-                    Rectangle {
-                        width: parent.width
-                        height: 1
-                        color: Constants.lineSoft
-                        visible: Loudness.mode === 2
                     }
 
                     SettingRow {
@@ -928,13 +880,6 @@ Item {
                                        ? Constants.danger : Constants.inkFaint
                             }
                         }
-                    }
-
-                    Rectangle {
-                        width: parent.width
-                        height: 1
-                        color: Constants.lineSoft
-                        visible: Loudness.mode === 2
                     }
 
                     SettingRow {

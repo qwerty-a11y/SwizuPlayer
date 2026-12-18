@@ -131,14 +131,6 @@ Item {
             width: root.contentWidth
             height: 34
 
-            Rectangle {
-                anchors.bottom: parent.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                height: 1
-                color: Constants.lineSoft
-            }
-
             Row {
                 anchors.fill: parent
                 anchors.leftMargin: 10

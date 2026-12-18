@@ -143,12 +143,6 @@ Item {
                 }
             }
 
-            Rectangle {
-                width: parent.width
-                height: 1
-                color: Constants.lineSoft
-            }
-
             /* 存放路径：一个文件可能在多处，逐条列出并各给一个浏览入口 */
             Column {
                 width: parent.width

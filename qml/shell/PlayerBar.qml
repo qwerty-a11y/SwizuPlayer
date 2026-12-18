@@ -21,14 +21,6 @@ GlassPanel {
 
     color: Constants.playerBar
 
-    Rectangle {
-        height: 1
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        color: Constants.line
-    }
-
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 20
@@ -305,12 +297,6 @@ GlassPanel {
                         localVolume = ratio;
                         Player.volume = ratio;
                     }
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: 1
-                    Layout.preferredHeight: 20
-                    color: Constants.line
                 }
 
                 Item {

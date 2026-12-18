@@ -1214,17 +1214,6 @@ Window {
                     hovered: root.hoveredButton === "next"
                 }
 
-                Item {
-                    width: 9
-                    height: root.toolbarHeight
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 1
-                        height: 16
-                        color: Constants.withAlpha(Constants.lyricsChromeInk, 0.20)
-                    }
-                }
-
                 LyricToolButton {
                     id: settingsButton
                     glyph: "settings"
