@@ -42,6 +42,7 @@ Item {
     }
 
     GlassPanel {
+        blursBehind: true
         anchors.centerIn: parent
         width: Math.min(920, root.width - 64)
         height: Math.min(780, root.height - 80)

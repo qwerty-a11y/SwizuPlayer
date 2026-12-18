@@ -113,6 +113,7 @@ Item {
 
     /* ── 卡片 ─────────────────────────────── */
     GlassPanel {
+        blursBehind: true
         anchors.centerIn: parent
         width: Math.min(880, root.width - 64)
         height: Math.min(700, root.height - 64)

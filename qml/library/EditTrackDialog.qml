@@ -46,6 +46,7 @@ Item {
     }
 
     GlassPanel {
+        blursBehind: true
         id: card
 
         anchors.centerIn: parent

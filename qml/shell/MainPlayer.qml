@@ -65,6 +65,13 @@ Item {
         anchors.fill: parent
     }
 
+    /* 底层场景容器：模态窗口的实时磨砂从这里捕获底图、页面、播放条等真实画面。
+       所有模态对话框都挂在它外面，捕获时不会把对话框自己算进去。 */
+    Item {
+        id: sceneRoot
+        objectName: "swizuScene"
+        anchors.fill: parent
+
     Rectangle {
         anchors.fill: parent
         /* 无底图的透明玻璃只让这层底色带 alpha，之上的文字、图标和图片始终不透明。 */
@@ -186,6 +193,7 @@ Item {
                 asynchronous: true
                 sourceComponent: Component {
                     PlaylistDetailPage {
+                        overlayHost: root
                         playlistId: root.openPlaylistId
                         onBack: root.openPlaylistId = -1
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
@@ -212,6 +220,7 @@ Item {
                 asynchronous: true
                 sourceComponent: Component {
                     LibraryPage {
+                        overlayHost: root
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
                         onLoudnessRequested: { Loudness.activate(0); loudnessDialog.open(); }
@@ -418,6 +427,8 @@ Item {
         id: queueExitTimer
         interval: 220
         onTriggered: queuePanel.fading = false
+    }
+
     }
 
     /* 全局上下文菜单：始终位于播放条、队列面板之上 */

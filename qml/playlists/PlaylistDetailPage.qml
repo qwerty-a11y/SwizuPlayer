@@ -8,6 +8,19 @@ import SwizuPlayer
 Item {
     id: root
 
+    /*! 主界面根节点。模态对话框挂到它下面，才能位于可捕获的底层场景之外。 */
+    property Item overlayHost: null
+
+    /* 挂出去的对话框不再是本页的子项，页面销毁时手动收走，避免留在浮层上。 */
+    Component.onDestruction: {
+        if (confirm)
+            confirm.destroy();
+        if (convertConfirm)
+            convertConfirm.destroy();
+        if (cleanDbConfirm)
+            cleanDbConfirm.destroy();
+    }
+
     property int playlistId: -1
 
     signal menuRequested(var items, real sceneX, real sceneY)
@@ -551,6 +564,7 @@ Item {
 
     ConfirmDialog {
         id: confirm
+        parent: root.overlayHost ? root.overlayHost : root
         confirmText: "删除"
         onConfirmed: {
             Playlists.remove(root.playlistId);
@@ -561,6 +575,7 @@ Item {
     /* 独立歌单转常规歌单：导入曲目并原地改类型，不删目录与独立数据库 */
     ConfirmDialog {
         id: convertConfirm
+        parent: root.overlayHost ? root.overlayHost : root
         title: "导入为常规歌单"
         confirmText: "导入"
         danger: false
@@ -577,6 +592,7 @@ Item {
     /* 独立歌单清理数据库：二次确认后删除全部不可用缓存行 */
     ConfirmDialog {
         id: cleanDbConfirm
+        parent: root.overlayHost ? root.overlayHost : root
         title: "清理独立歌单数据库"
         message: "将永久删除 " + Playlists.currentUnavailableCount
             + " 条不可用记录及其缓存的元数据与封面。已失效的记录被清理后不会自动复活；目录里的音频文件不受影响。"

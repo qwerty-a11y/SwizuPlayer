@@ -7,6 +7,17 @@ import SwizuPlayer
 Item {
     id: root
 
+    /*! 主界面根节点。模态对话框挂到它下面，才能位于可捕获的底层场景之外。 */
+    property Item overlayHost: null
+
+    /* 挂出去的对话框不再是本页的子项，页面销毁时手动收走，避免留在浮层上。 */
+    Component.onDestruction: {
+        if (editor)
+            editor.destroy();
+        if (confirm)
+            confirm.destroy();
+    }
+
     readonly property var model: Library.tracks
 
     /* 分组维度与枚举值一一对应，Segmented 的下标可以直接当枚举值用 */
@@ -475,6 +486,7 @@ Item {
 
     EditTrackDialog {
         id: editor
+        parent: root.overlayHost ? root.overlayHost : root
         anchors.centerIn: parent
         z: 100
         onSaved: function(title, artist, album) {
@@ -494,6 +506,7 @@ Item {
 
     ConfirmDialog {
         id: confirm
+        parent: root.overlayHost ? root.overlayHost : root
         onConfirmed: {
             if (pendingDeleteIds.length > 0) {
                 Library.removeTracks(pendingDeleteIds);
