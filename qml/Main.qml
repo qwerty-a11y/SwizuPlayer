@@ -15,8 +15,12 @@ Window {
     minimumHeight: Math.min(Constants.minimumHeight, fitHeight)
     visible: true
     title: "Swizu Player"
-    /* 自绘标题栏：去掉原生非客户区，透明交换链覆盖包括标题栏在内的整个窗口。 */
+    /* 自绘标题栏：去掉原生非客户区，透明交换链覆盖包括标题栏在内的整个窗口。
+       FramelessWindowHint 会把窗口降成纯 WS_POPUP；显式保留最小化/最大化/系统菜单样式位，
+       否则任务栏按钮点击和「显示桌面」发出的系统最小化指令不会生效。 */
     flags: Qt.Window | Qt.FramelessWindowHint
+           | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
+           | Qt.WindowSystemMenuHint | Qt.WindowCloseButtonHint
     /* 必须从第一帧起就是透明 clear color，Qt 的 D3D 交换链才会按 alpha 模式创建；
        若启动时用不透明颜色、之后再切 transparent，RHI 已创建的表面仍是不透明的。
        普通界面的不透明背景由 MainPlayer 内最底层 Rectangle 负责铺满。 */
