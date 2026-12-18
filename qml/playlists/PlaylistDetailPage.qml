@@ -43,6 +43,8 @@ Item {
         trackTable.clearSelection();
     }
 
+    /*! 请求打开独立歌单自己的音量均衡视图 */
+    signal loudnessRequested()
     /*! 编辑歌单：名字和封面都在全局那个对话框里改 */
     signal editRequested()
 
@@ -142,8 +144,8 @@ Item {
             HeaderIconButton {
                 id: reorderBtn
 
-                anchors.right: Playlists.currentIsIndependent ? parent.right : selectBtn.left
-                anchors.rightMargin: Playlists.currentIsIndependent ? 0 : 10
+                anchors.right: Playlists.currentIsIndependent ? loudBtn.left : selectBtn.left
+                anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: "sort"
                 tip: root.reorderMode ? "完成排序" : "排序"
@@ -157,6 +159,19 @@ Item {
                         root.reorderMode = true;
                     }
                 }
+            }
+
+            HeaderIconButton {
+                id: loudBtn
+                /* 独立歌单拥有与音乐库分开的均衡配置，入口只对它显示 */
+                visible: Playlists.currentIsIndependent
+
+                anchors.right: parent.right
+                anchors.rightMargin: 0
+                anchors.verticalCenter: parent.verticalCenter
+                glyph: "equalizer"
+                tip: "音量均衡"
+                onClicked: root.loudnessRequested()
             }
         }
 
@@ -289,7 +304,7 @@ Item {
                         Txt {
                             text: "正在后台测算音量均衡数据 "
                                   + Loudness.done + " / " + Loudness.total
-                                  + "，完成后可在设置的「音量均衡」中查看"
+                                  + "，完成后可点「音量均衡」查看"
                             font.pixelSize: Constants.fsSmall
                             color: Constants.accent
                         }

@@ -143,7 +143,7 @@ Item {
             onNavigate: function(page) {
                 root.currentPage = page;
                 root.openPlaylistId = -1;
-                /* 均衡设置统一收在设置页；进入设置页时切回音乐库均衡上下文 */
+                /* 音乐库均衡的设置入口在设置页；独立歌单保留自己的均衡入口 */
                 if (page === 2)
                     Loudness.activate(0);
             }
@@ -198,6 +198,10 @@ Item {
                         onBack: root.openPlaylistId = -1
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
+                        onLoudnessRequested: {
+                            Loudness.activate(Playlists.currentIsIndependent ? Playlists.currentId : 0);
+                            loudnessDialog.open();
+                        }
                         onPropertiesRequested: function(trackId) {
                             if (Playlists.currentIsIndependent)
                                 trackProperties.openInfo(Playlists.trackProperties(trackId));
@@ -512,7 +516,7 @@ Item {
         onAccepted: playlistEditor.openCreateIndependent(selectedFolder)
     }
 
-    /* 音量均衡：唯一入口在设置页，对话框挂在最外层供设置页唤起 */
+    /* 音量均衡：音乐库入口在设置页，独立歌单从自己的详情页唤起同一个对话框 */
     LoudnessDialog {
         id: loudnessDialog
     }
