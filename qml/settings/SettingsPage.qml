@@ -1173,6 +1173,7 @@ Item {
                             + "• MuseScore General SoundFont — MIT License\n"
                             + "• Material Icons — Apache License 2.0\n"
                             + "• 拖拽排序结构参考 agateau 的 Drag'n'drop 系列 — CC BY-SA"
+                            + "\n• 部分图标素材：阿里巴巴矢量图标库（iconfont）— https://www.iconfont.cn/"
                         font.pixelSize: Constants.fsSmall
                         color: Constants.inkMuted
                         wrapMode: Text.WordWrap

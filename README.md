@@ -74,3 +74,5 @@ Swizu Player 以 GNU General Public License v3.0（GPLv3）协议开源。
 - [Material Icons](https://fonts.google.com/icons) — Apache License 2.0
 
 曲目拖拽排序交互结构参考了 agateau 的 Drag'n'drop 系列文章，遵循 CC BY-SA 许可。
+
+部分界面图标素材来自阿里巴巴矢量图标库：[iconfont](https://www.iconfont.cn/)。

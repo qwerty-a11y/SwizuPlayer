@@ -85,3 +85,6 @@ CMakeLists.txt.user*
 /cmake-build-debug/
 /cmake-build-release/
 /third_party/
+
+# Release installer output
+/dist/
