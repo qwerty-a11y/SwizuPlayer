@@ -234,6 +234,74 @@ Item {
         }
     }
 
+    /* 播放条身后的内容一起磨砂：页面可以延伸到播放条后面，但进入这条带之后，
+       底图和页面内容必须一起模糊，不能再露出清晰的行文字。
+       这里把条带重新合成一遍：模糊后的底图条带垫底，再叠模糊后的页面内容条带，
+       盖住原来的清晰绘制；播放条自身的半透明玻璃仍按原样叠在最上面。 */
+    Item {
+        id: barFrost
+        /* 多取一截上方内容作为模糊采样的余量，只显示播放条范围内的部分。 */
+        readonly property real bleed: Constants.customBackgroundBlurMax
+        visible: Constants.frostedSurfaceActive
+        x: pageHost.x
+        y: root.height - Constants.playerHeight
+        width: pageHost.width
+        height: Constants.playerHeight
+        clip: true
+
+        ShaderEffectSource {
+            id: barBackdropSource
+            sourceItem: backdropSource
+            /* 只取页面这一列的底图，和下方条带等宽，避免整窗底图被横向压扁。 */
+            sourceRect: Qt.rect(pageHost.x, backdropSource.height - barFrost.height - barFrost.bleed,
+                                pageHost.width, barFrost.height + barFrost.bleed)
+            live: barFrost.visible
+            recursive: true
+        }
+
+        ShaderEffectSource {
+            id: barContentSource
+            sourceItem: pageHost
+            sourceRect: Qt.rect(0, pageHost.height - barFrost.height - barFrost.bleed,
+                                pageHost.width, barFrost.height + barFrost.bleed)
+            live: barFrost.visible
+            recursive: true
+        }
+
+        /* 底图强度低于 100% 时，这里与全窗底色保持一致。 */
+        Rectangle {
+            anchors.fill: parent
+            color: Constants.bgBase
+        }
+
+        MultiEffect {
+            x: 0
+            y: -barFrost.bleed
+            width: barFrost.width
+            height: barFrost.height + barFrost.bleed
+            source: barBackdropSource
+            opacity: Constants.customBackgroundOpacity
+            autoPaddingEnabled: false
+            blurEnabled: Constants.customBackgroundBlur > 0.001
+            blur: Math.min(1.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax)
+            blurMax: Constants.customBackgroundBlurQualityMax
+            blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
+        }
+
+        MultiEffect {
+            x: 0
+            y: -barFrost.bleed
+            width: barFrost.width
+            height: barFrost.height + barFrost.bleed
+            source: barContentSource
+            autoPaddingEnabled: false
+            blurEnabled: Constants.customBackgroundBlur > 0.001
+            blur: Math.min(1.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax)
+            blurMax: Constants.customBackgroundBlurQualityMax
+            blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
+        }
+    }
+
     PlayerBar {
         id: playerBar
         anchors.left: parent.left
