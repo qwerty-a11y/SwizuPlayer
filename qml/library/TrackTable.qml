@@ -180,12 +180,19 @@ Item {
             id: listView
             /* 留出滚动条条带，避免行背景被压在滚动条下面 */
             width: root.contentWidth
-            height: Math.max(0, parent.height - 34 - root.bottomInset)
+            height: Math.max(0, parent.height - 34)
             rightMargin: 12
             clip: true
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
             model: root.trackModel
+
+            /* 列表末尾补一段等于播放条高度的空位，让最后一行能滚到播放条上方。
+               这段空间只属于内容末尾，不常驻占用列表高度。 */
+            footer: Item {
+                width: listView.width
+                height: root.rowCount > 0 ? root.bottomInset : 0
+            }
 
             /* 补位完全交给视图。拖动过程中每跨过一行就调用一次模型移动，
                行是真换位，displaced 从这里起播，不需要任何手算偏移。 */
@@ -480,7 +487,7 @@ Item {
         anchors.top: parent.top
         anchors.topMargin: trackTop
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: root.bottomInset + 6
+        anchors.bottomMargin: 6
 
         opacity: needed ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 140 } }
