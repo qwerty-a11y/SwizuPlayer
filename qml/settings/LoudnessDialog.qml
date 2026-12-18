@@ -16,6 +16,7 @@ Item {
     property int detailIndex: -1
     /*! 与 LoudnessService::Sort 一致 */
     property int sortMode: 0
+    readonly property var sortOptions: ["默认", "按峰值", "按响度", "按增益"]
 
     readonly property var rows: Loudness.rows
     /*! 调过偏移的曲目数 */
@@ -41,14 +42,17 @@ Item {
 
     /* 关掉界面时把试听一起收掉，否则它会一直响下去 */
     onVisibleChanged: {
-        if (!visible)
+        if (!visible) {
+            sortMenu.visible = false;
             Loudness.stopAudition();
+        }
     }
 
     signal closed()
 
     function open() {
         detailIndex = -1;
+        sortMenu.visible = false;
         fixedTargetInput.text = Loudness.fixedTargetDb.toFixed(1);
         opened = true;
     }
@@ -419,20 +423,10 @@ Item {
                 }
             }
 
-            /* 排序方式 + 状态 */
+            /* 排序方式 + 状态：排序收在右侧图标菜单里，仅非默认排序时图标点亮 */
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
-
-                Segmented {
-                    options: ["默认", "按峰值", "按响度", "按增益"]
-                    currentIndex: root.sortMode
-                    small: true
-                    onActivated: function(i) {
-                        root.sortMode = i;
-                        Loudness.setSort(i);
-                    }
-                }
 
                 Item { Layout.fillWidth: true }
 
@@ -475,6 +469,38 @@ Item {
                     text: Loudness.clipCount + " 首可能损失音质"
                     font.pixelSize: Constants.fsSmall
                     color: Constants.inkMuted
+                }
+
+                Item {
+                    id: sortButton
+                    Layout.preferredWidth: 30
+                    Layout.preferredHeight: 28
+                    Layout.alignment: Qt.AlignVCenter
+
+                    IconGlyph {
+                        anchors.centerIn: parent
+                        name: "sort"
+                        size: 20
+                        color: root.sortMode !== 0
+                               ? Constants.accent
+                               : ((sortHover.hovered || sortMenu.visible) ? Constants.ink : Constants.inkMuted)
+                    }
+
+                    HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            if (sortMenu.visible) {
+                                sortMenu.visible = false;
+                                return;
+                            }
+                            const p = sortButton.mapToItem(root, 0, sortButton.height + 6);
+                            sortMenu.x = Math.max(16, Math.min(root.width - sortMenu.width - 16,
+                                                              p.x + sortButton.width - sortMenu.width));
+                            sortMenu.y = Math.min(p.y, root.height - sortMenu.height - 16);
+                            sortMenu.visible = true;
+                        }
+                    }
                 }
             }
 
@@ -749,6 +775,77 @@ Item {
                 }
             }
         }
+    }
+
+    /* ── 排序菜单 ───────────────────────────── */
+    Rectangle {
+        id: sortMenu
+
+        visible: false
+        z: 30
+        width: 136
+        height: sortMenuColumn.implicitHeight + 12
+        radius: Constants.radiusM
+        color: Constants.controlHigh
+        border.width: 1
+        border.color: Constants.line
+
+        Column {
+            id: sortMenuColumn
+            y: 6
+            width: parent.width
+
+            Repeater {
+                model: root.sortOptions
+
+                delegate: Rectangle {
+                    width: sortMenuColumn.width
+                    height: 34
+                    radius: Constants.radiusS
+                    color: itemHover.hovered ? Constants.controlHover
+                                             : Constants.transparentOf(Constants.controlHover)
+
+                    Txt {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData
+                        font.pixelSize: Constants.fsSmall
+                        font.weight: index === root.sortMode ? Font.DemiBold : Font.Normal
+                        color: index === root.sortMode ? Constants.accent : Constants.ink
+                    }
+
+                    IconGlyph {
+                        visible: index === root.sortMode
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "check"
+                        size: 13
+                        color: Constants.accent
+                    }
+
+                    HoverHandler { id: itemHover; cursorShape: Qt.PointingHandCursor }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            root.sortMode = index;
+                            Loudness.setSort(index);
+                            sortMenu.visible = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /* 排序菜单开着时点其它地方先收起菜单，不关闭对话框 */
+    MouseArea {
+        anchors.fill: parent
+        visible: sortMenu.visible
+        z: 29
+        onClicked: sortMenu.visible = false
+        onWheel: function(event) { event.accepted = true; }
     }
 
     /* ── 口径说明 ───────────────────────────── */

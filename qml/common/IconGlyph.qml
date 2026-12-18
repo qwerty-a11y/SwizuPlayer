@@ -16,12 +16,13 @@ Item {
     implicitHeight: size
 
     readonly property string pathData: IconData.map[root.name] !== undefined ? IconData.map[root.name] : ""
+    readonly property real viewBoxSize: IconData.viewBoxes[root.name] !== undefined ? IconData.viewBoxes[root.name] : 24
 
     Shape {
         anchors.centerIn: parent
-        width: 24
-        height: 24
-        scale: root.size / 24
+        width: root.viewBoxSize
+        height: root.viewBoxSize
+        scale: root.size / root.viewBoxSize
         antialiasing: true
 
         ShapePath {
