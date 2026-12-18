@@ -33,13 +33,20 @@ Item {
             width: grid.cellWidth
             height: grid.cellHeight
 
-            Rectangle {
+            /* 与其他页面的卡片一致，用 GlassPanel 登记形状，毛玻璃开启时
+               卡片区域背后的底图才会一起模糊。 */
+            GlassPanel {
                 anchors.fill: parent
                 anchors.topMargin: 4
                 anchors.bottomMargin: 4
                 anchors.rightMargin: 8
                 radius: Constants.radiusM
                 color: cardHover.hovered ? Constants.surfaceHover : Constants.surface
+
+                Behavior on color {
+                    enabled: !Constants.suppressColorAnimation
+                    ColorAnimation { duration: 130 }
+                }
 
                 Row {
                     anchors.fill: parent

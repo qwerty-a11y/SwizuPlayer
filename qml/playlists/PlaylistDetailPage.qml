@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import SwizuPlayer
@@ -33,6 +34,38 @@ Item {
     signal loudnessRequested()
     /*! 编辑歌单：名字和封面都在全局那个对话框里改 */
     signal editRequested()
+
+    /* 头部工具按钮：纯图标，悬停提示补充说明；激活态只换描边与图标颜色。 */
+    component HeaderIconButton: Rectangle {
+        id: button
+        property string glyph: ""
+        property string tip: ""
+        property bool active: false
+        signal clicked()
+
+        width: 32
+        height: 32
+        radius: Constants.radiusS + 2
+        color: hover.hovered ? Constants.controlHover : Constants.controlHigh
+        border.width: 1
+        border.color: button.active ? Constants.accent : Constants.line
+
+        IconGlyph {
+            anchors.centerIn: parent
+            name: button.glyph
+            size: 17
+            color: button.active ? Constants.accent : Constants.ink
+        }
+
+        HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: button.clicked()
+        }
+
+        ToolTip.visible: hover.hovered
+        ToolTip.text: button.tip
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -75,7 +108,7 @@ Item {
                 }
             }
 
-            Rectangle {
+            HeaderIconButton {
                 id: selectBtn
                 /* 独立歌单不允许手动增删曲目，多选批量移除入口不出现 */
                 visible: !Playlists.currentIsIndependent
@@ -83,94 +116,48 @@ Item {
                 anchors.right: loudBtn.left
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
-                width: 74
-                height: 30
-                radius: Constants.radiusS + 2
-                color: selectHover.hovered ? Constants.controlHover : Constants.controlHigh
-                border.width: 1
-                border.color: Constants.line
-
-                Txt {
-                    anchors.centerIn: parent
-                    text: root.selectionMode ? "取消" : "选择"
-                    font.pixelSize: Constants.fsSmall
-                    color: Constants.ink
-                }
-
-                HoverHandler { id: selectHover; cursorShape: Qt.PointingHandCursor }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: {
-                        if (root.selectionMode) {
-                            trackTable.clearSelection();
-                            root.selectionMode = false;
-                        } else {
-                            root.reorderMode = false;
-                            root.selectionMode = true;
-                        }
+                glyph: "check"
+                tip: root.selectionMode ? "取消选择" : "选择曲目"
+                active: root.selectionMode
+                onClicked: {
+                    if (root.selectionMode) {
+                        trackTable.clearSelection();
+                        root.selectionMode = false;
+                    } else {
+                        root.reorderMode = false;
+                        root.selectionMode = true;
                     }
                 }
             }
 
-            Rectangle {
+            HeaderIconButton {
                 id: reorderBtn
 
                 anchors.right: Playlists.currentIsIndependent ? loudBtn.left : selectBtn.left
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
-                width: 74
-                height: 30
-                radius: Constants.radiusS + 2
-                color: reorderHover.hovered ? Constants.controlHover : Constants.controlHigh
-                border.width: 1
-                border.color: root.reorderMode ? Constants.accent : Constants.line
-
-                Txt {
-                    anchors.centerIn: parent
-                    text: root.reorderMode ? "完成" : "排序"
-                    font.pixelSize: Constants.fsSmall
-                    color: root.reorderMode ? Constants.accent : Constants.ink
-                }
-
-                HoverHandler { id: reorderHover; cursorShape: Qt.PointingHandCursor }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: {
-                        if (root.reorderMode) {
-                            root.reorderMode = false;
-                        } else {
-                            trackTable.clearSelection();
-                            root.selectionMode = false;
-                            root.reorderMode = true;
-                        }
+                glyph: "dragHandle"
+                tip: root.reorderMode ? "完成排序" : "排序"
+                active: root.reorderMode
+                onClicked: {
+                    if (root.reorderMode) {
+                        root.reorderMode = false;
+                    } else {
+                        trackTable.clearSelection();
+                        root.selectionMode = false;
+                        root.reorderMode = true;
                     }
                 }
             }
 
-            Rectangle {
+            HeaderIconButton {
                 id: loudBtn
 
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: 92
-                height: 30
-                radius: Constants.radiusS + 2
-                color: loudHover.hovered ? Constants.controlHover : Constants.controlHigh
-                border.width: 1
-                border.color: Constants.line
-
-                Txt {
-                    anchors.centerIn: parent
-                    text: "音量均衡"
-                    font.pixelSize: Constants.fsSmall
-                    color: Constants.ink
-                }
-
-                HoverHandler { id: loudHover; cursorShape: Qt.PointingHandCursor }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: root.loudnessRequested()
-                }
+                glyph: "equalizer"
+                tip: "音量均衡"
+                onClicked: root.loudnessRequested()
             }
         }
 
