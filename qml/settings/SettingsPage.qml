@@ -1088,27 +1088,96 @@ Item {
             GlassPanel {
                 visible: root.currentTab === 5
                 width: body.width
-                height: 84
+                height: aboutBody.height + 36
                 radius: Constants.radiusL
                 color: Constants.surface
 
-                Row {
-                    anchors.fill: parent
+                Column {
+                    id: aboutBody
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
                     anchors.margins: 18
-                    spacing: 12
+                    spacing: 10
 
-                    IconGlyph {
-                        name: "info"
-                        size: 18
-                        color: Constants.inkMuted
-                        anchors.verticalCenter: parent.verticalCenter
+                    Row {
+                        height: 26
+                        spacing: 9
+
+                        IconGlyph {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "info"
+                            size: 18
+                            color: Constants.accent
+                        }
+
+                        Txt {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Swizu Player 0.1.0"
+                            font.pixelSize: Constants.fsH3
+                            font.weight: Font.DemiBold
+                        }
+
+                        Txt {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "GNU GPL v3 开源许可"
+                            font.pixelSize: Constants.fsSmall
+                            color: Constants.inkMuted
+                        }
+                    }
+
+                    Row {
+                        spacing: 8
+
+                        Txt {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "GitHub"
+                            font.pixelSize: Constants.fsBody
+                            color: Constants.inkMuted
+                        }
+
+                        Txt {
+                            id: githubLink
+                            anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.StyledText
+                            linkColor: githubHover.hovered ? Constants.accentHover : Constants.accent
+                            text: '<a href="https://github.com/qwerty-a11y/SwizuPlayer">https://github.com/qwerty-a11y/SwizuPlayer</a>'
+                            font.pixelSize: Constants.fsBody
+                            onLinkActivated: function(link) { Qt.openUrlExternally(link); }
+
+                            HoverHandler { id: githubHover; cursorShape: Qt.PointingHandCursor }
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Constants.lineSoft
                     }
 
                     Txt {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Swizu Player 0.1.0"
+                        width: parent.width
+                        text: "开源项目声明"
                         font.pixelSize: Constants.fsBody
                         font.weight: Font.DemiBold
+                    }
+
+                    Txt {
+                        width: parent.width
+                        text: "本软件以 GNU General Public License v3.0 协议开源，并使用了以下开源项目：\n"
+                            + "• Qt — GNU Lesser General Public License v3.0 / GNU General Public License v3.0\n"
+                            + "• FFmpeg — GNU General Public License v3.0\n"
+                            + "• FluidSynth — GNU Lesser General Public License v2.1 or later\n"
+                            + "• TinyMidiLoader — zlib License\n"
+                            + "• libsndfile — GNU Lesser General Public License v2.1 or later\n"
+                            + "• MuseScore General SoundFont — MIT License\n"
+                            + "• Material Icons — Apache License 2.0\n"
+                            + "• 拖拽排序结构参考 agateau 的 Drag'n'drop 系列 — CC BY-SA"
+                        font.pixelSize: Constants.fsSmall
+                        color: Constants.inkMuted
+                        wrapMode: Text.WordWrap
+                        elide: Text.ElideNone
+                        lineHeight: 1.5
                     }
                 }
             }
