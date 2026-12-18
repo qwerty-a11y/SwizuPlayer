@@ -7,7 +7,7 @@
 
 /*! 界面偏好的持久化。
 
-    themeMode、density、fadeMode 这类只跟观感有关的键都走这里，
+    themeMode、fadeMode 这类只跟观感有关的键都走这里，
     存在 QSettings 的 ui/ 组下。业务层不该知道它们的存在——
     需要某项设置时由组合根取出来传下去，而不是自己去读。 */
 class UiSettings : public QObject

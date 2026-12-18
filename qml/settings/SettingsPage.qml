@@ -9,7 +9,6 @@ Item {
 
     /* 全部从持久化存储初始化 */
     property int fadeMode: Ui.value("fadeMode", 1)
-    property int density: Ui.value("density", 1)
     property int outputDevice: Ui.value("outputDevice", 0)
     property bool exclusive: Ui.value("exclusive", false)
     property bool autoScan: Ui.value("autoScan", true)
@@ -642,18 +641,6 @@ Item {
                         ThemeColorField {
                             value: Constants.customBackgroundColor
                             onPicked: function(c) { root.setCustomBackground(c); }
-                        }
-                    }
-
-                    SettingRow {
-                        width: parent.width
-                        title: "列表密度"
-
-                        Segmented {
-                            options: ["紧凑", "标准", "宽松"]
-                            currentIndex: root.density
-                            small: true
-                            onActivated: function(i) { root.density = i; Ui.setValue("density", i); }
                         }
                     }
 
