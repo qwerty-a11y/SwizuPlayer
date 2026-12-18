@@ -35,8 +35,9 @@ Item {
     /*! 编辑歌单：名字和封面都在全局那个对话框里改 */
     signal editRequested()
 
-    /* 头部工具按钮：纯图标，悬停提示补充说明；激活态只换描边与图标颜色。 */
-    component HeaderIconButton: Rectangle {
+    /* 头部工具按钮：没有边框和底板，直接放矢量图标；悬停给颜色反馈，
+        激活态变成强调色，文字含义只在悬停提示里补充。 */
+    component HeaderIconButton: Item {
         id: button
         property string glyph: ""
         property string tip: ""
@@ -45,16 +46,13 @@ Item {
 
         width: 32
         height: 32
-        radius: Constants.radiusS + 2
-        color: hover.hovered ? Constants.controlHover : Constants.controlHigh
-        border.width: 1
-        border.color: button.active ? Constants.accent : Constants.line
 
         IconGlyph {
             anchors.centerIn: parent
             name: button.glyph
-            size: 17
-            color: button.active ? Constants.accent : Constants.ink
+            size: 21
+            color: button.active ? Constants.accent
+                   : (hover.hovered ? Constants.ink : Constants.inkMuted)
         }
 
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
@@ -116,8 +114,8 @@ Item {
                 anchors.right: loudBtn.left
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
-                glyph: "check"
-                tip: root.selectionMode ? "取消选择" : "选择曲目"
+                glyph: "checklist"
+                tip: root.selectionMode ? "退出多选" : "多选"
                 active: root.selectionMode
                 onClicked: {
                     if (root.selectionMode) {
@@ -136,7 +134,7 @@ Item {
                 anchors.right: Playlists.currentIsIndependent ? loudBtn.left : selectBtn.left
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
-                glyph: "dragHandle"
+                glyph: "sort"
                 tip: root.reorderMode ? "完成排序" : "排序"
                 active: root.reorderMode
                 onClicked: {
