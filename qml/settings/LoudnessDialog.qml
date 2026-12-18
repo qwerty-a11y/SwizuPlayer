@@ -17,8 +17,22 @@ Item {
     /*! 与 LoudnessService::Sort 一致 */
     property int sortMode: 0
     readonly property var sortOptions: ["默认", "按峰值", "按响度", "按增益"]
+    /*! 搜索词：按标题 / 作者 / 专辑名过滤；空串显示全部 */
+    property string searchText: ""
 
-    readonly property var rows: Loudness.rows
+    /* 过滤结果仍然交给 Qt 内置的 ListView：它只实例化可见区域的委托，
+       长列表的虚拟化由视图自身负责，这里只做轻量的数据筛选。 */
+    readonly property var rows: {
+        const all = Loudness.rows;
+        const needle = searchText.trim().toLowerCase();
+        if (needle.length === 0)
+            return all;
+        return all.filter(function(row) {
+            return (row.title || "").toLowerCase().indexOf(needle) >= 0
+                || (row.artist || "").toLowerCase().indexOf(needle) >= 0
+                || (row.album || "").toLowerCase().indexOf(needle) >= 0;
+        });
+    }
     /*! 调过偏移的曲目数 */
     readonly property int adjustedCount: {
         var n = 0;
@@ -52,6 +66,7 @@ Item {
 
     function open() {
         detailIndex = -1;
+        searchText = "";
         sortMenu.visible = false;
         fixedTargetInput.text = Loudness.fixedTargetDb.toFixed(1);
         opened = true;
@@ -300,6 +315,39 @@ Item {
                 }
 
                 Item { Layout.fillWidth: true }
+
+                /* 排序图标放在模式行右侧空白处；非默认排序时点亮 */
+                Item {
+                    id: sortButton
+                    Layout.preferredWidth: 30
+                    Layout.preferredHeight: 28
+                    Layout.alignment: Qt.AlignVCenter
+
+                    IconGlyph {
+                        anchors.centerIn: parent
+                        name: "sort"
+                        size: 20
+                        color: root.sortMode !== 0
+                               ? Constants.accent
+                               : ((sortHover.hovered || sortMenu.visible) ? Constants.ink : Constants.inkMuted)
+                    }
+
+                    HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            if (sortMenu.visible) {
+                                sortMenu.visible = false;
+                                return;
+                            }
+                            const p = sortButton.mapToItem(root, 0, sortButton.height + 6);
+                            sortMenu.x = Math.max(16, Math.min(root.width - sortMenu.width - 16,
+                                                              p.x + sortButton.width - sortMenu.width));
+                            sortMenu.y = Math.min(p.y, root.height - sortMenu.height - 16);
+                            sortMenu.visible = true;
+                        }
+                    }
+                }
             }
 
             /* 自动模式：冻结上限 + 全局偏移，并显示当前生效目标与重新推算入口 */
@@ -423,10 +471,88 @@ Item {
                 }
             }
 
-            /* 排序方式 + 状态：排序收在右侧图标菜单里，仅非默认排序时图标点亮 */
+            /* 搜索 + 状态：搜索覆盖标题/作者/专辑名，进度与削波提示保留在右侧 */
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
+
+                Rectangle {
+                    id: searchBox
+                    Layout.preferredWidth: 300
+                    Layout.preferredHeight: 32
+                    radius: Constants.radiusM
+                    color: Constants.controlHigh
+                    border.width: 1
+                    border.color: searchInput.activeFocus ? Constants.accent : Constants.lineSoft
+
+                    IconGlyph {
+                        id: searchIcon
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "search"
+                        size: 15
+                        color: searchInput.activeFocus ? Constants.accent : Constants.inkFaint
+                    }
+
+                    TextInput {
+                        id: searchInput
+                        anchors.left: searchIcon.right
+                        anchors.leftMargin: 7
+                        anchors.right: searchClear.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Constants.ink
+                        font.family: Constants.fontFamily
+                        font.pixelSize: Constants.fsSmall
+                        selectByMouse: true
+                        verticalAlignment: TextInput.AlignVCenter
+                        clip: true
+                        text: root.searchText
+                        onTextEdited: {
+                            root.searchText = text;
+                            list.positionViewAtBeginning();
+                        }
+                    }
+
+                    Txt {
+                        visible: searchInput.text.length === 0
+                        anchors.left: searchInput.left
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "搜索标题、作者、专辑"
+                        font.pixelSize: Constants.fsSmall
+                        color: Constants.inkFaint
+                        elide: Text.ElideRight
+                    }
+
+                    Item {
+                        id: searchClear
+                        visible: searchInput.text.length > 0
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 24
+                        height: 24
+
+                        IconGlyph {
+                            anchors.centerIn: parent
+                            name: "close"
+                            size: 11
+                            color: clearHover.hovered ? Constants.ink : Constants.inkFaint
+                        }
+                        HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                searchInput.text = "";
+                                root.searchText = "";
+                                list.positionViewAtBeginning();
+                                searchInput.forceActiveFocus();
+                            }
+                        }
+                    }
+                }
 
                 Item { Layout.fillWidth: true }
 
@@ -469,38 +595,6 @@ Item {
                     text: Loudness.clipCount + " 首可能损失音质"
                     font.pixelSize: Constants.fsSmall
                     color: Constants.inkMuted
-                }
-
-                Item {
-                    id: sortButton
-                    Layout.preferredWidth: 30
-                    Layout.preferredHeight: 28
-                    Layout.alignment: Qt.AlignVCenter
-
-                    IconGlyph {
-                        anchors.centerIn: parent
-                        name: "sort"
-                        size: 20
-                        color: root.sortMode !== 0
-                               ? Constants.accent
-                               : ((sortHover.hovered || sortMenu.visible) ? Constants.ink : Constants.inkMuted)
-                    }
-
-                    HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            if (sortMenu.visible) {
-                                sortMenu.visible = false;
-                                return;
-                            }
-                            const p = sortButton.mapToItem(root, 0, sortButton.height + 6);
-                            sortMenu.x = Math.max(16, Math.min(root.width - sortMenu.width - 16,
-                                                              p.x + sortButton.width - sortMenu.width));
-                            sortMenu.y = Math.min(p.y, root.height - sortMenu.height - 16);
-                            sortMenu.visible = true;
-                        }
-                    }
                 }
             }
 
@@ -639,7 +733,7 @@ Item {
                 Txt {
                     anchors.centerIn: parent
                     visible: root.rows.length === 0 && !Loudness.analyzing
-                    text: "还没有测量结果"
+                    text: root.searchText.trim().length > 0 ? "没有匹配的音乐" : "还没有测量结果"
                     font.pixelSize: Constants.fsSmall
                     color: Constants.inkFaint
                 }

@@ -488,6 +488,9 @@ QVariantMap LoudnessService::buildRow(const TrackRecord &t) const
     m.insert(QStringLiteral("trackId"), t.id);
     m.insert(QStringLiteral("title"),
              t.title.isEmpty() ? QFileInfo(t.path).completeBaseName() : t.title);
+    /* 搜索按标题/作者/专辑名进行，列表行需要带上这两列 */
+    m.insert(QStringLiteral("artist"), t.artist);
+    m.insert(QStringLiteral("album"), t.album);
     m.insert(QStringLiteral("coverPath"), AppControllerDetail::coverUrlOf(t));
     m.insert(QStringLiteral("measured"), measured);
     m.insert(QStringLiteral("offsetDb"), offset);
