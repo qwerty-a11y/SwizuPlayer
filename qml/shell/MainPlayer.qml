@@ -143,7 +143,7 @@ Item {
             onNavigate: function(page) {
                 root.currentPage = page;
                 root.openPlaylistId = -1;
-                /* 进设置页看的是音乐库自己的均衡；独立歌单的均衡只在打开它的入口切换 */
+                /* 均衡设置统一收在设置页；进入设置页时切回音乐库均衡上下文 */
                 if (page === 2)
                     Loudness.activate(0);
             }
@@ -198,10 +198,6 @@ Item {
                         onBack: root.openPlaylistId = -1
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
-                        onLoudnessRequested: {
-                            Loudness.activate(Playlists.currentIsIndependent ? Playlists.currentId : 0);
-                            loudnessDialog.open();
-                        }
                         onPropertiesRequested: function(trackId) {
                             if (Playlists.currentIsIndependent)
                                 trackProperties.openInfo(Playlists.trackProperties(trackId));
@@ -223,7 +219,6 @@ Item {
                         overlayHost: root
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
-                        onLoudnessRequested: { Loudness.activate(0); loudnessDialog.open(); }
                         onPropertiesRequested: function(trackId) { trackProperties.open(trackId); }
                     }
                 }
@@ -464,14 +459,6 @@ Item {
                     if (Playback.queueCollectible)
                         playlistPicker.open(Playback.queueTrackIds());
                 }
-                /* 均衡是全局设置，和从其它页打开的完全是同一个对话框 */
-                onLoudnessRequested: {
-                    queuePanel.fading = true;
-                    queuePanel.opened = false;
-                    queueExitTimer.restart();
-                    Loudness.activate(Playback.currentContext);
-                    loudnessDialog.open();
-                }
             }
         }
     }
@@ -525,7 +512,7 @@ Item {
         onAccepted: playlistEditor.openCreateIndependent(selectedFolder)
     }
 
-    /* 音量均衡：目标是全局的，所以对话框挂在最外层，各页唤起同一个 */
+    /* 音量均衡：唯一入口在设置页，对话框挂在最外层供设置页唤起 */
     LoudnessDialog {
         id: loudnessDialog
     }

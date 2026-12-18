@@ -35,7 +35,6 @@ QString LibraryService::keyOf(const TrackRecord &t, Group g)
     case GroupArtist: return t.artist.trimmed();
     case GroupAlbum:  return t.album.trimmed();
     case GroupFolder: return QFileInfo(t.path).path();
-    case GroupAdjusted:
     case GroupNone:   break;
     }
     return {};
@@ -146,24 +145,6 @@ void LibraryService::reload()
                 visible.append(t);
             }
         }
-    }
-
-    /* 「已调均衡」不是聚合维度：只留调过的，也不参与分组 */
-    if (m_group == GroupAdjusted) {
-        const QVector<qint64> adjusted = m_db->tracksWithGainOffset();
-        const QSet<qint64> keep(adjusted.begin(), adjusted.end());
-        QVector<TrackRecord> only;
-        only.reserve(visible.size());
-        for (const TrackRecord &t : visible) {
-            if (keep.contains(t.id))
-                only.append(t);
-        }
-        visible = only;
-        m_groups.clear();
-        m_model.setTracks(visible);
-        emit changed();
-        emit groupChanged();
-        return;
     }
 
     rebuildGroups(visible);

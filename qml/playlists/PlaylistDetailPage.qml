@@ -43,8 +43,6 @@ Item {
         trackTable.clearSelection();
     }
 
-    /*! 请求打开全局均衡视图 */
-    signal loudnessRequested()
     /*! 编辑歌单：名字和封面都在全局那个对话框里改 */
     signal editRequested()
 
@@ -87,7 +85,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 30
 
-            /* 返回区的点击范围跟着文字走，别占满整行——右边还要放均衡入口 */
+            /* 返回区的点击范围跟着文字走，别占满整行——右边还要放工具按钮 */
             Item {
                 anchors.left: parent.left
                 anchors.top: parent.top
@@ -124,8 +122,8 @@ Item {
                 /* 独立歌单不允许手动增删曲目，多选批量移除入口不出现 */
                 visible: !Playlists.currentIsIndependent
 
-                anchors.right: loudBtn.left
-                anchors.rightMargin: 10
+                anchors.right: parent.right
+                anchors.rightMargin: 0
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: "checklist"
                 tip: root.selectionMode ? "退出多选" : "多选"
@@ -144,8 +142,8 @@ Item {
             HeaderIconButton {
                 id: reorderBtn
 
-                anchors.right: Playlists.currentIsIndependent ? loudBtn.left : selectBtn.left
-                anchors.rightMargin: 10
+                anchors.right: Playlists.currentIsIndependent ? parent.right : selectBtn.left
+                anchors.rightMargin: Playlists.currentIsIndependent ? 0 : 10
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: "sort"
                 tip: root.reorderMode ? "完成排序" : "排序"
@@ -159,16 +157,6 @@ Item {
                         root.reorderMode = true;
                     }
                 }
-            }
-
-            HeaderIconButton {
-                id: loudBtn
-
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: "equalizer"
-                tip: "音量均衡"
-                onClicked: root.loudnessRequested()
             }
         }
 
@@ -301,7 +289,7 @@ Item {
                         Txt {
                             text: "正在后台测算音量均衡数据 "
                                   + Loudness.done + " / " + Loudness.total
-                                  + "，完成后可点「音量均衡」查看"
+                                  + "，完成后可在设置的「音量均衡」中查看"
                             font.pixelSize: Constants.fsSmall
                             color: Constants.accent
                         }

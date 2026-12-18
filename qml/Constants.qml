@@ -25,8 +25,7 @@ QtObject {
         None = 0,         // 平铺全部曲目
         Artist = 1,
         Album = 2,
-        Folder = 3,
-        Adjusted = 4      // 只列出调过均衡的曲目
+        Folder = 3
     }
 
     /* ── 主题 ───────────────────────────────────

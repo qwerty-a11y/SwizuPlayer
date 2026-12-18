@@ -12,8 +12,6 @@ Item {
 
     /*! 把整个队列收藏到歌单。面板自己不管歌单，交给外层唤起选择框 */
     signal collectRequested()
-    /*! 打开音量均衡页。均衡是全局的，这里只是入口 */
-    signal loudnessRequested()
 
     readonly property int rowHeight: 52
 
@@ -117,40 +115,6 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         onClicked: root.collectRequested()
-                    }
-                }
-
-                /* 音量均衡。它是全局设置，这里只是入口 */
-                Rectangle {
-                    id: loudnessBtn
-
-                    width: loudnessRow.width + 16
-                    height: 24
-                    radius: Constants.radiusS
-                    color: loudnessHover.hovered ? Constants.controlHover : "transparent"
-
-                    Row {
-                        id: loudnessRow
-                        anchors.centerIn: parent
-                        spacing: 4
-
-                        IconGlyph {
-                            name: "equalizer"
-                            size: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: loudnessHover.hovered ? Constants.accent : Constants.inkMuted
-                        }
-                        Txt {
-                            text: "均衡"
-                            font.pixelSize: Constants.fsTiny
-                            color: loudnessHover.hovered ? Constants.accent : Constants.inkMuted
-                        }
-                    }
-
-                    HoverHandler { id: loudnessHover; cursorShape: Qt.PointingHandCursor }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.loudnessRequested()
                     }
                 }
 
