@@ -12,6 +12,7 @@ AppController::AppController(QObject *parent)
     : QObject(parent)
     , m_library(&m_db)
     , m_playlists(&m_db)
+    , m_backup(&m_db, &m_library, &m_playlists)
     , m_playback()
     , m_loudness(&m_db)
     , m_lyrics(&m_db)
@@ -84,6 +85,9 @@ AppController::AppController(QObject *parent)
     });
 
     forwardNotices();
+    connect(&m_backup, &BackupService::dataReloaded, this, [this] {
+        m_loudness.activate(m_loudness.context());
+    });
 }
 
 AppController::~AppController() = default;
@@ -92,6 +96,7 @@ void AppController::forwardNotices()
 {
     connect(&m_library, &LibraryService::notice, this, &AppController::notice);
     connect(&m_playlists, &PlaylistService::notice, this, &AppController::notice);
+    connect(&m_backup, &BackupService::notice, this, &AppController::notice);
     connect(&m_loudness, &LoudnessService::notice, this, &AppController::notice);
     connect(&m_lyrics, &LyricsService::notice, this, &AppController::notice);
     connect(&m_health, &LibraryHealthService::notice, this, &AppController::notice);

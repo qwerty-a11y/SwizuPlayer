@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QStringList>
 #include <QUrl>
 #include <QVariantList>
 
@@ -93,6 +94,10 @@ public:
         遇到哈希相同的条目以音乐库中的元数据为准；独立目录、音频、歌词与独立数据库
         都原样保留。返回是否转换成功。 */
     Q_INVOKABLE bool importIndependentAsRegular(qint64 playlistId);
+    /*! 处理独立歌单转常规歌单时发现的元数据冲突：choices[i] 为 true 表示
+        第 i 个冲突采用导入元数据，false 表示保留音乐库当前元数据。 */
+    Q_INVOKABLE void resolveImportConflicts(const QVariantList &choices);
+    Q_INVOKABLE void cancelImportConflicts();
     /*! 把一张常规歌单按独立歌单的数据结构导出到指定目录：复制音乐库音频并生成
         独立数据库；只在目标目录写入文件，不在播放器里新增歌单。返回是否成功。 */
     Q_INVOKABLE bool exportAsIndependent(qint64 playlistId, const QUrl &folder);
@@ -112,8 +117,11 @@ signals:
     void directoryMissing(qint64 playlistId, const QString &name, const QString &folder);
     /*! 一张独立歌单被打开（含换目录后恢复）：曲目已同步完，交给上层启动均衡测算 */
     void independentPlaylistOpened(qint64 playlistId, const QString &name, int trackCount);
+    /*! 独立歌单导入遇到与音乐库已有曲目的元数据冲突，交给界面让用户逐项决定 */
+    void metadataConflictsRequested(const QVariantList &conflicts);
 
 private:
+    bool finishIndependentImport(qint64 playlistId, const QHash<QString, bool> &useImportedMetadata);
     IndependentDatabase *ensureIndependent(qint64 playlistId);
     bool syncIndependent(qint64 playlistId, IndependentDatabase *db);
     void refreshCurrentIndependent();
@@ -124,6 +132,8 @@ private:
     LibraryService *m_library = nullptr;
     PlaybackService *m_playback = nullptr;
     QHash<qint64, IndependentDatabase *> m_independent;
+    qint64 m_pendingImportPlaylist = -1;
+    QStringList m_pendingImportKeys;
 
     PlaylistListModel m_model;
     TrackListModel m_tracks;

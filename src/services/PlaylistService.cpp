@@ -1,5 +1,7 @@
 #include "PlaylistService.h"
+#include "AppControllerInternal.h"
 #include "LibraryService.h"
+#include "MetadataDiff.h"
 #include "PlaybackService.h"
 #include "library/IndependentDatabase.h"
 #include "plugin/DecoderFactory.h"
@@ -13,6 +15,50 @@
 #include <QFileInfo>
 #include <QMimeDatabase>
 #include <QSet>
+
+namespace {
+
+struct ConversionFile {
+    TrackRecord rec;
+    QByteArray cover;
+    QString coverMime;
+    QString lyrics;
+};
+
+/*! 读取独立歌单某一行对应的源文件，得到与普通导入一致的元数据包。 */
+bool probeConversionFile(const QString &path, ConversionFile &out)
+{
+    if (path.isEmpty() || !QFileInfo(path).isFile())
+        return false;
+    AudioMetadata meta;
+    if (!DecoderFactory::readMetadata(path, meta))
+        return false;
+    const QString hash = AppControllerDetail::contentHashOf(path, meta.audioDataOffset);
+    if (hash.isEmpty())
+        return false;
+
+    TrackRecord r;
+    r.path = QFileInfo(path).absoluteFilePath();
+    r.contentHash = hash;
+    r.container = meta.container;
+    r.codec = meta.codec;
+    r.title = meta.title.isEmpty() ? QFileInfo(path).completeBaseName() : meta.title;
+    r.artist = meta.artist;
+    r.album = meta.album;
+    r.durationMs = meta.durationMs;
+    r.sampleRate = meta.sampleRate;
+    r.channels = meta.channels;
+    r.bitDepth = meta.bitDepth;
+    r.fileSize = QFileInfo(path).size();
+    out.rec = r;
+    out.cover = meta.coverData;
+    out.coverMime = meta.coverExtension;
+    const QString external = LibraryService::externalLyricFor(path);
+    out.lyrics = external.isEmpty() ? meta.lyrics : external;
+    return true;
+}
+
+} // namespace
 
 PlaylistService::PlaylistService(LibraryDatabase *db, QObject *parent)
     : QObject(parent)
@@ -918,6 +964,106 @@ bool PlaylistService::importIndependentAsRegular(qint64 playlistId)
         return false;
     }
 
+    /* 先只比对、不改库：同一内容哈希的曲目如果两边元数据不同，先让用户决定。 */
+    QVariantList conflicts;
+    QStringList conflictKeys;
+    QSet<QString> seen;
+    for (const TrackRecord &row : rows) {
+        if (!row.available)
+            continue;
+        ConversionFile file;
+        if (!probeConversionFile(row.path, file))
+            continue;
+        const QString hash = file.rec.contentHash;
+        if (seen.contains(hash))
+            continue;
+        const TrackRecord existing = m_db->trackByHash(hash);
+        if (existing.id <= 0)
+            continue;
+
+        const QByteArray currentCover = m_db->coverFull(hash);
+        QString currentLyricsFormat;
+        QString currentLyrics;
+        m_db->lyricsOf(existing.id, &currentLyricsFormat, &currentLyrics);
+        bool different = false;
+        const QVariantList diff = MetadataDiff::diffRows(
+            existing, currentCover, QString(), currentLyricsFormat, currentLyrics,
+            file.rec, file.cover, file.coverMime, QStringLiteral("lrc"), file.lyrics, &different);
+        if (!different)
+            continue;
+
+        seen.insert(hash);
+        QVariantMap conflict;
+        conflict.insert(QStringLiteral("key"), hash);
+        conflict.insert(QStringLiteral("title"),
+                        existing.title.isEmpty() ? file.rec.title : existing.title);
+        conflict.insert(QStringLiteral("subtitle"), QStringLiteral("独立歌单导入 · 与音乐库已有曲目的元数据不同"));
+        conflict.insert(QStringLiteral("rows"), diff);
+        conflicts.append(conflict);
+        conflictKeys.append(hash);
+    }
+
+    if (!conflicts.isEmpty()) {
+        m_pendingImportPlaylist = playlistId;
+        m_pendingImportKeys = conflictKeys;
+        emit metadataConflictsRequested(conflicts);
+        emit notice(QStringLiteral("《%1》导入时发现 %2 个元数据冲突，请选择保留当前还是使用导入数据")
+                        .arg(p.name).arg(conflicts.size()));
+        return false;
+    }
+
+    return finishIndependentImport(playlistId, {});
+}
+
+void PlaylistService::resolveImportConflicts(const QVariantList &choices)
+{
+    if (m_pendingImportPlaylist <= 0)
+        return;
+    const qint64 playlistId = m_pendingImportPlaylist;
+    const QStringList keys = m_pendingImportKeys;
+    m_pendingImportPlaylist = -1;
+    m_pendingImportKeys.clear();
+
+    QHash<QString, bool> useImportedMetadata;
+    for (int i = 0; i < keys.size(); ++i)
+        useImportedMetadata.insert(keys.at(i), choices.value(i).toBool());
+    finishIndependentImport(playlistId, useImportedMetadata);
+}
+
+void PlaylistService::cancelImportConflicts()
+{
+    if (m_pendingImportPlaylist <= 0)
+        return;
+    m_pendingImportPlaylist = -1;
+    m_pendingImportKeys.clear();
+    emit notice(QStringLiteral("已取消独立歌单导入"));
+}
+
+bool PlaylistService::finishIndependentImport(qint64 playlistId,
+                                             const QHash<QString, bool> &useImportedMetadata)
+{
+    if (!m_library)
+        return false;
+    const PlaylistRecord p = m_db->playlist(playlistId);
+    if (p.id <= 0 || !p.independent) {
+        emit notice(QStringLiteral("这张歌单不是独立歌单，不需要导入"));
+        return false;
+    }
+
+    IndependentDatabase *idb = independentDatabase(playlistId);
+    if (!idb) {
+        emit notice(QStringLiteral("独立歌单目录或数据库打不开，无法导入"));
+        return false;
+    }
+
+    syncIndependent(playlistId, idb);
+    const QVector<TrackRecord> rows = idb->availableTracks();
+    const int unavailable = idb->unavailableCount();
+    if (rows.isEmpty() && unavailable > 0) {
+        emit notice(QStringLiteral("《%1》没有可导入的曲目").arg(p.name));
+        return false;
+    }
+
     QVector<qint64> libraryIds;
     libraryIds.reserve(rows.size());
     QSet<qint64> seenLibraryIds;
@@ -929,16 +1075,43 @@ bool PlaylistService::importIndependentAsRegular(qint64 playlistId)
     for (const TrackRecord &row : rows) {
         if (!row.available)
             continue;
+
+        ConversionFile file;
+        const bool probed = probeConversionFile(row.path, file);
         bool matchedExisting = false;
         const qint64 libraryId = m_library->importFileForPlaylistConversion(row.path, &matchedExisting);
         if (libraryId <= 0) {
             ++failed;
             continue;
         }
-        if (matchedExisting)
+
+        if (matchedExisting) {
             ++reused;
-        else
+            /* 只有命中同一内容哈希且用户选择了“使用导入元数据”才覆盖；
+               否则保留音乐库当前元数据，只补充路径。 */
+            if (probed && useImportedMetadata.value(file.rec.contentHash, false)) {
+                const TrackRecord current = m_db->track(libraryId);
+                if (current.id > 0) {
+                    TrackRecord updated = current;
+                    updated.container = file.rec.container;
+                    updated.codec = file.rec.codec;
+                    updated.title = file.rec.title;
+                    updated.artist = file.rec.artist;
+                    updated.album = file.rec.album;
+                    updated.durationMs = file.rec.durationMs;
+                    updated.sampleRate = file.rec.sampleRate;
+                    updated.channels = file.rec.channels;
+                    updated.bitDepth = file.rec.bitDepth;
+                    updated.extra = file.rec.extra;
+                    if (!m_db->applyImportedMetadata(libraryId, updated, file.cover, file.coverMime,
+                                                     QStringLiteral("lrc"), file.lyrics)) {
+                        qWarning() << "[playlist] 应用导入元数据失败:" << libraryId;
+                    }
+                }
+            }
+        } else {
             ++added;
+        }
 
         /* 独立数据库文件保留；顺手把新的音乐库关联写回，之后重新作为独立歌单
            打开时仍能显示音乐库里的元数据。 */

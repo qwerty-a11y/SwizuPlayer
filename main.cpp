@@ -81,6 +81,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("Ui"), controller.settings());
     engine.rootContext()->setContextProperty(QStringLiteral("Player"), controller.player());
     engine.rootContext()->setContextProperty(QStringLiteral("Health"), controller.health());
+    engine.rootContext()->setContextProperty(QStringLiteral("Backup"), controller.backup());
     WindowEffects windowEffects;
     engine.rootContext()->setContextProperty(QStringLiteral("WindowFx"), &windowEffects);
 

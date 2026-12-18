@@ -736,6 +736,89 @@ Item {
                             }
                         }
                     }
+
+                    /* 整体备份：数据库 + 音乐库全部音频，仅存储（不压缩）打包 */
+                    Column {
+                        width: parent.width
+                        spacing: 10
+
+                        Item { width: 1; height: 8 }
+
+                        Row {
+                            height: 26
+                            spacing: 9
+
+                            IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "download"; size: 17; color: Constants.accent }
+                            Txt { anchors.verticalCenter: parent.verticalCenter; text: "所有数据备份"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
+                        }
+
+                        Txt {
+                            width: parent.width
+                            text: "把音乐库内的全部音乐和数据库本身打包为仅存储（不压缩）的 ZIP，包含曲目信息、歌单、歌词、封面与均衡数据。"
+                                + "导入时会与当前数据库合并；同一首曲目元数据不同时可以逐项比较并选择保留当前或使用导入，也可对全部冲突统一选择一种处理方式。"
+                            font.pixelSize: Constants.fsSmall
+                            color: Constants.inkMuted
+                            wrapMode: Text.WordWrap
+                            lineHeight: 1.4
+                        }
+
+                        Row {
+                            spacing: 10
+
+                            Rectangle {
+                                width: 136
+                                height: 34
+                                radius: Constants.radiusS + 2
+                                opacity: Backup.busy ? 0.55 : 1.0
+                                color: exportHover.hovered && !Backup.busy ? Constants.accentHover : Constants.accent
+
+                                Txt {
+                                    anchors.centerIn: parent
+                                    text: "导出所有数据…"
+                                    font.pixelSize: Constants.fsSmall
+                                    font.weight: Font.DemiBold
+                                    color: Constants.accentInk
+                                }
+                                HoverHandler { id: exportHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: !Backup.busy
+                                    onClicked: backupExportDialog.open()
+                                }
+                            }
+
+                            Rectangle {
+                                width: 136
+                                height: 34
+                                radius: Constants.radiusS + 2
+                                opacity: Backup.busy ? 0.55 : 1.0
+                                color: importHover.hovered && !Backup.busy ? Constants.controlHover : Constants.controlHigh
+                                border.width: 1
+                                border.color: Constants.line
+
+                                Txt {
+                                    anchors.centerIn: parent
+                                    text: "导入所有数据…"
+                                    font.pixelSize: Constants.fsSmall
+                                    color: Constants.ink
+                                }
+                                HoverHandler { id: importHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: !Backup.busy
+                                    onClicked: backupImportDialog.open()
+                                }
+                            }
+
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Backup.status
+                                visible: text.length > 0
+                                font.pixelSize: Constants.fsSmall
+                                color: Constants.inkMuted
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1049,6 +1132,20 @@ Item {
         fileMode: FileDialog.OpenFile
         nameFilters: ["图片 (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"]
         onAccepted: root.setCustomBackgroundImage(selectedFile)
+    }
+
+    FolderDialog {
+        id: backupExportDialog
+        title: "选择导出所有数据的目标目录"
+        onAccepted: Backup.exportAllData(selectedFolder)
+    }
+
+    FileDialog {
+        id: backupImportDialog
+        title: "选择所有数据备份文件"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Swizu 备份 (*.zip)", "所有文件 (*)"]
+        onAccepted: Backup.importAllData(selectedFile)
     }
 
 }

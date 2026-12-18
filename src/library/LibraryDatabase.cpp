@@ -108,6 +108,32 @@ void LibraryDatabase::close()
     }
 }
 
+bool LibraryDatabase::backupTo(const QString &destPath, QString *error)
+{
+    if (destPath.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("目标路径为空");
+        return false;
+    }
+    QFileInfo destInfo(destPath);
+    if (!destInfo.absoluteDir().exists())
+        destInfo.absoluteDir().mkpath(QStringLiteral("."));
+    /* VACUUM INTO 要求目标文件不存在；覆盖导出时先清掉旧快照。 */
+    if (destInfo.exists())
+        QFile::remove(destPath);
+
+    QString escaped = QDir::toNativeSeparators(destInfo.absoluteFilePath());
+    escaped.replace(QLatin1Char('\''), QStringLiteral("''"));
+    QSqlQuery q(db());
+    if (!q.exec(QStringLiteral("VACUUM INTO '%1'").arg(escaped))) {
+        setError(q.lastError().text());
+        if (error)
+            *error = m_lastError;
+        return false;
+    }
+    return true;
+}
+
 QSqlDatabase LibraryDatabase::db() const
 {
     /* 主线程直接用 open() 建的那条 */
@@ -503,6 +529,89 @@ bool LibraryDatabase::updateTrackMetadata(qint64 id, const TrackRecord &rec)
     if (ok)
         emit libraryChanged();
     return ok;
+}
+
+bool LibraryDatabase::applyImportedMetadata(qint64 id, const TrackRecord &rec,
+                                            const QByteArray &cover, const QString &coverMime,
+                                            const QString &lyricsFormat, const QString &lyrics)
+{
+    WriteLock writeLock(this);
+    QSqlDatabase conn = db();
+    const TrackRecord existing = track(id);
+    if (existing.id <= 0 || existing.contentHash.isEmpty() || !conn.transaction())
+        return false;
+
+    QSqlQuery q(conn);
+    q.prepare(QStringLiteral(
+        "UPDATE tracks SET container=?, codec=?, title=?, artist=?, album=?,"
+        " duration_ms=?, sample_rate=?, channels=?, bit_depth=?, extra=?, cover_path=? WHERE id=?"));
+    q.addBindValue(rec.container);
+    q.addBindValue(rec.codec);
+    q.addBindValue(rec.title);
+    q.addBindValue(rec.artist);
+    q.addBindValue(rec.album);
+    q.addBindValue(rec.durationMs);
+    q.addBindValue(rec.sampleRate);
+    q.addBindValue(rec.channels);
+    q.addBindValue(rec.bitDepth);
+    q.addBindValue(QString::fromUtf8(rec.extra.isEmpty()
+                                        ? QByteArray()
+                                        : QJsonDocument(rec.extra).toJson(QJsonDocument::Compact)));
+    q.addBindValue(rec.coverPath);
+    q.addBindValue(id);
+    if (!q.exec()) {
+        setError(q.lastError().text());
+        conn.rollback();
+        return false;
+    }
+
+    QSqlQuery coverQ(conn);
+    if (cover.isEmpty()) {
+        coverQ.prepare(QStringLiteral("DELETE FROM cover_cache WHERE content_hash = ?"));
+        coverQ.addBindValue(existing.contentHash);
+    } else {
+        coverQ.prepare(QStringLiteral(
+            "INSERT INTO cover_cache (content_hash, thumb, full, mime, updated_at) VALUES (?,?,?,?,?)"
+            " ON CONFLICT(content_hash) DO UPDATE SET thumb=excluded.thumb, full=excluded.full,"
+            " mime=excluded.mime, updated_at=excluded.updated_at"));
+        coverQ.addBindValue(existing.contentHash);
+        coverQ.addBindValue(QByteArray());
+        coverQ.addBindValue(cover);
+        coverQ.addBindValue(coverMime);
+        coverQ.addBindValue(QDateTime::currentSecsSinceEpoch());
+    }
+    if (!coverQ.exec()) {
+        setError(coverQ.lastError().text());
+        conn.rollback();
+        return false;
+    }
+
+    QSqlQuery lyricsQ(conn);
+    if (lyrics.isEmpty()) {
+        lyricsQ.prepare(QStringLiteral("DELETE FROM lyrics WHERE track_id = ?"));
+        lyricsQ.addBindValue(id);
+    } else {
+        lyricsQ.prepare(QStringLiteral(
+            "INSERT INTO lyrics (track_id, format, content, updated_at) VALUES (?,?,?,?)"
+            " ON CONFLICT(track_id) DO UPDATE SET format=excluded.format,"
+            " content=excluded.content, updated_at=excluded.updated_at"));
+        lyricsQ.addBindValue(id);
+        lyricsQ.addBindValue(lyricsFormat.isEmpty() ? QStringLiteral("lrc") : lyricsFormat);
+        lyricsQ.addBindValue(lyrics);
+        lyricsQ.addBindValue(QDateTime::currentSecsSinceEpoch());
+    }
+    if (!lyricsQ.exec()) {
+        setError(lyricsQ.lastError().text());
+        conn.rollback();
+        return false;
+    }
+
+    if (!conn.commit()) {
+        conn.rollback();
+        return false;
+    }
+    emit libraryChanged();
+    return true;
 }
 
 static TrackRecord readTrackRow(const QSqlQuery &q)

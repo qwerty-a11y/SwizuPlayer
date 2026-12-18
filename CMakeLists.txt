@@ -14,6 +14,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Concurrent)
+# 仅使用 Qt 自带的 QZipWriter/QZipReader（NeverCompress 仅存储打包）所需私有头。
+find_package(Qt6CorePrivate REQUIRED)
 
 qt_standard_project_setup(REQUIRES 6.10)
 
@@ -89,6 +91,9 @@ qt_add_executable(appSwizuPlayer
     src/services/DesktopLyricsService.cpp
     src/services/PluginService.h
     src/services/PluginService.cpp
+    src/services/BackupService.h
+    src/services/BackupService.cpp
+    src/services/MetadataDiff.h
     src/library/LibraryDatabase.cpp
     src/library/LibraryDatabase.h
     src/library/IndependentDatabase.cpp
@@ -117,7 +122,7 @@ target_include_directories(appSwizuPlayer PRIVATE
 
 target_link_directories(appSwizuPlayer PRIVATE "${FFMPEG_ROOT}/lib")
 target_link_libraries(appSwizuPlayer PRIVATE
-    Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent
+    Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent Qt6::CorePrivate
     avformat avcodec avutil swresample
     # MinGW 可以直接按 DLL 的导出表链接，不需要中间的 import 库
     "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
@@ -239,6 +244,7 @@ qt_add_qml_module(appSwizuPlayer
         qml/common/AlbumArt.qml
         qml/common/Segmented.qml
         qml/common/ConfirmDialog.qml
+        qml/common/MetadataConflictDialog.qml
         qml/common/AppScrollBar.qml
         qml/common/GlassPanel.qml
         qml/common/GlassMaskLayer.qml

@@ -14,6 +14,8 @@ Item {
 
     property int currentPage: 0          // 0 歌单 / 1 音乐库 / 2 设置
     property int openPlaylistId: -1
+    /*! 当前等待元数据冲突选择的数据来源："backup" 或 "playlist" */
+    property string conflictSource: ""
     readonly property int titleBarHeight: 38
 
     readonly property bool detailOpen: openPlaylistId >= 0
@@ -553,6 +555,25 @@ Item {
         z: 950
     }
 
+    /* 元数据冲突：整体数据导入与独立歌单导入共用同一个逐项比对对话框 */
+    MetadataConflictDialog {
+        id: conflictDialog
+        onResolved: function(choices) {
+            if (root.conflictSource === "backup")
+                Backup.resolveImportConflicts(choices);
+            else
+                Playlists.resolveImportConflicts(choices);
+            root.conflictSource = "";
+        }
+        onCancelled: {
+            if (root.conflictSource === "backup")
+                Backup.cancelImportConflicts();
+            else
+                Playlists.cancelImportConflicts();
+            root.conflictSource = "";
+        }
+    }
+
     Connections {
         target: App
         /* 各服务的提示都汇总到组合根这一个出口 */
@@ -562,6 +583,22 @@ Item {
     Connections {
         target: Playback
         function onFileMissing(title, canRepair) { missingTrackDialog.open(title, canRepair); }
+    }
+
+    Connections {
+        target: Backup
+        function onImportConflictsRequested(conflicts) {
+            root.conflictSource = "backup";
+            conflictDialog.open(conflicts);
+        }
+    }
+
+    Connections {
+        target: Playlists
+        function onMetadataConflictsRequested(conflicts) {
+            root.conflictSource = "playlist";
+            conflictDialog.open(conflicts);
+        }
     }
 
     Connections {

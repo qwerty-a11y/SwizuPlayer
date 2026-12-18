@@ -75,6 +75,9 @@ public:
     bool open(const QString &filePath, QString *error = nullptr);
     void close();
     QString filePath() const { return m_path; }
+    /*! 用 SQLite 的一致性快照把当前数据库写到另一个文件（VACUUM INTO），
+        供整体备份导出使用；不会改动当前连接的数据库。 */
+    bool backupTo(const QString &destPath, QString *error = nullptr);
 
     /* 曲目 */
     /*! 按内容哈希查重。
@@ -88,6 +91,11 @@ public:
     TrackRecord trackByHash(const QString &contentHash) const;
     qint64 insertTrack(const TrackRecord &rec, QString *error = nullptr);
     bool updateTrackMetadata(qint64 id, const TrackRecord &rec);
+    /*! 用导入数据覆盖一首已存在曲目的整个元数据包（含封面、歌词），
+        保留当前路径、内容哈希、文件大小与收藏标记。 */
+    bool applyImportedMetadata(qint64 id, const TrackRecord &rec,
+                               const QByteArray &cover, const QString &coverMime,
+                               const QString &lyricsFormat, const QString &lyrics);
     /*! 用重新探测到的结果整行覆盖（含 content_hash 与时长） */
     bool refreshTrack(qint64 id, const TrackRecord &rec);
     /*! 记下一首曲目的测量结果，下次均衡直接复用 */

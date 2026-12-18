@@ -5,6 +5,7 @@
 #include "library/LibraryDatabase.h"
 #include "services/LibraryHealthService.h"
 #include "services/LibraryService.h"
+#include "services/BackupService.h"
 #include "services/LoudnessService.h"
 #include "services/LyricsService.h"
 #include "services/DesktopLyricsService.h"
@@ -34,6 +35,7 @@ class AppController : public QObject
     Q_PROPERTY(AudioPlayer *player READ player CONSTANT)
     Q_PROPERTY(LibraryDatabase *database READ database CONSTANT)
     Q_PROPERTY(LibraryHealthService *health READ health CONSTANT)
+    Q_PROPERTY(BackupService *backup READ backup CONSTANT)
 public:
     explicit AppController(QObject *parent = nullptr);
     ~AppController() override;
@@ -49,6 +51,7 @@ public:
     AudioPlayer *player() const { return m_player; }
     LibraryDatabase *database() { return &m_db; }
     LibraryHealthService *health() { return &m_health; }
+    BackupService *backup() { return &m_backup; }
 
 public slots:
     /*! 打开数据库、登记格式插件、重读库与歌单、恢复上次会话 */
@@ -69,6 +72,7 @@ private:
     UiSettings m_settings;
     LibraryService m_library;
     PlaylistService m_playlists;
+    BackupService m_backup;
     PlaybackService m_playback;
     LoudnessService m_loudness;
     LyricsService m_lyrics;
