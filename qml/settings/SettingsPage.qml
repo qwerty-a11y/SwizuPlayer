@@ -610,6 +610,7 @@ Item {
                         visible: Constants.themeMode === 3
                         width: parent.width
                         title: "毛玻璃"
+                        subtitle: "开启后可能影响性能"
 
                         ToggleSwitch {
                             checked: Constants.customFrostedEnabled
