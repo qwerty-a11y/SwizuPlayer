@@ -244,10 +244,19 @@ Item {
 
                         MouseArea {
                             anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: function(mouse) {
-                                root.handleRowClick(model.trackId, index, mouse.modifiers);
+                                if (mouse.button === Qt.RightButton) {
+                                    var p = mapToItem(null, mouse.x, mouse.y);
+                                    root.menuRequested(index, p.x, p.y);
+                                } else {
+                                    root.handleRowClick(model.trackId, index, mouse.modifiers);
+                                }
                             }
-                            onDoubleClicked: if (!root.selectionMode) root.playRequested(index)
+                            onDoubleClicked: function(mouse) {
+                                if (mouse.button === Qt.LeftButton && !root.selectionMode)
+                                    root.playRequested(index);
+                            }
                         }
 
                         Row {
@@ -445,6 +454,7 @@ Item {
                                         HoverHandler { id: rowMoreHover; cursorShape: Qt.PointingHandCursor }
                                         MouseArea {
                                             anchors.fill: parent
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton
                                             onClicked: function(mouse) {
                                                 /* 转到场景坐标，接收方再换算到自己的坐标系 */
                                                 var p = mapToItem(null, mouse.x, mouse.y);
