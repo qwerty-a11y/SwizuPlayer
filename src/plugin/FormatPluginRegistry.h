@@ -89,10 +89,17 @@ public:
 
     QStringList supportedExtensions() const;
 
-    /*! 取某个格式为某个文件声明的上下文操作。宿主只做转换，不理解其含义。 */
-    static QVector<TrackAction> actionsOf(const SwizuFormatPlugin *iface,
-                                          const QString &filePath,
-                                          SwizuHost *host);
+    /*! 取某个格式为某个文件声明的上下文操作。宿主只做转换，不理解其含义。
+        能力表由注册表按插件 id 统一组装，调用方不需要也不应该自己拼 host。 */
+    QVector<TrackAction> actionsOf(const SwizuFormatPlugin *iface,
+                                   const QString &filePath) const;
+
+    /*! 该接口属于哪个插件 id；找不到返回空串。 */
+    QString pluginIdOf(const SwizuFormatPlugin *iface) const;
+
+    /*! 按插件 id 取唯一的完整能力表。init、设置回调、上下文操作、属性查询
+        等所有入口都从这里取，保证插件在任何回调里看到同一张表、同一个 ctx。 */
+    SwizuHost hostFor(const QString &pluginId) const;
 
     /*! 有设置项的插件 id 列表 */
     QStringList settingOwners() const;
@@ -127,8 +134,6 @@ private:
     void reportHeaderConflicts(const PluginManifest &manifest);
 
     PluginContext *contextFor(const QString &pluginId);
-    /*! 按插件 id 组一份完整能力表：原型的能力 + 该插件专属的 ctx 与配置回调 */
-    SwizuHost hostFor(const QString &pluginId) const;
     /*! 插件请求刷新界面时的转发：从 ctx 取出宿主登记的接收者再调用 */
     static void SWIZU_CALL notifyForPlugin(void *ctx);
     void dropDynamicEntries();

@@ -1,8 +1,13 @@
 #include "MidiDecoder.h"
 #include "SoundFontLibrary.h"
 
-#include <QFile>
 #include <QDebug>
+#include <QFile>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QWaitCondition>
+
+#include <thread>
 
 #include "../../third_party/tinysoundfont/tml.h"
 #include <fluidsynth.h>
@@ -13,9 +18,7 @@ namespace {
     这样节奏不会被合成块的大小量化。 */
 constexpr int kRenderChunkFrames = 256;
 
-/*! 单次合成块长度。这个值直接决定音频回调里一次合成要花多久——
-    按 44.1 kHz 算约 23 ms 音频。缓冲再长也不能一次算完：那样会在回调里
-    出现十几毫秒的尖峰，超过 WASAPI 的回调周期就必定欠载。 */
+/*! 单次合成块长度。合成只在预渲染线程里做，音频回调只从这个块里拷走已备好的 PCM。 */
 constexpr int kSynthesisChunkFrames = 1024;
 
 /*! 文件头识别，返回容器名 */
@@ -39,7 +42,8 @@ QByteArray sniffHeader(const QString &filePath)
 
 struct MidiDecoder::Impl
 {
-    /*! 事件链表。events 是头指针用于整体释放，cursor 负责推进。 */
+    /*! 事件链表。events 是头指针用于整体释放，cursor 负责推进。
+        只在没有预渲染线程运行时由打开/定位线程初始化，之后由预渲染线程独占访问。 */
     tml_message *events = nullptr;
     tml_message *cursor = nullptr;
 
@@ -52,29 +56,35 @@ struct MidiDecoder::Impl
     qint64 tailMs = 0;         // 曲末追加的静音
     qint64 durationMs = 0;     // 对外总时长
 
+    /*! 合成流的位置，由预渲染线程（或未启动线程时的打开/定位线程）推进。 */
     qint64 renderedFrames = 0;
     qint64 totalFrames = 0;
+    /*! 预渲染线程要保持的领先量，打开时按宿主的缓冲配置快照一次。 */
+    qint64 lookaheadFrames = 0;
 
-    QByteArray buffer;         // 已合成待交付的 S16 立体声交错数据
-    qsizetype consumed = 0;    // buffer 中已经交付出去的字节数
+    /*! 已合成、尚未交付的 S16 立体声交错数据。buffer 与 consumed 由 mutex 保护。 */
+    QByteArray buffer;
+    qsizetype consumed = 0;
+
+    mutable QMutex mutex;
+    QWaitCondition cond;
+    std::thread worker;
+    bool workerRunning = false;
+    bool stopRequested = false;
+    bool productionFinished = false;
+    bool productionFailed = false;
+    bool captureReady = false;
 
     qint64 bytesPerFrame() const { return qint64(channels) * qint64(sizeof(qint16)); }
-    qint64 queuedFrames() const { return (buffer.size() - consumed) / bytesPerFrame(); }
+    qint64 queuedFramesLocked() const { return (buffer.size() - consumed) / bytesPerFrame(); }
 
-    /*! 丢弃已交付的前缀，避免缓冲随着播放无限增长 */
-    void compact()
+    /*! 丢弃已交付的前缀，避免缓冲随着播放无限增长。调用方持有 mutex。 */
+    void compactLocked()
     {
         if (consumed <= 0)
             return;
         buffer.remove(0, consumed);
         consumed = 0;
-    }
-
-    /*! 始终领先播放位置多少帧 */
-    qint64 lookaheadFrames() const
-    {
-        const int ms = SoundFontLibrary::instance().preRenderBufferMs();
-        return qMax<qint64>(kSynthesisChunkFrames, qint64(rate) * ms / 1000);
     }
 
     bool allocateSynth()
@@ -132,7 +142,7 @@ struct MidiDecoder::Impl
     /*! 把合成器状态摆到指定时刻：复位所有通道后从头重放事件，只应用不渲染。
 
         复位用 system_reset 而不是重建实例——音色库（几十 MB）已经加载在实例里，
-        重建意味着重新解析一遍，seek 会明显变慢。 */
+        重建意味着重新解析一遍，seek 会明显变慢。调用时必须保证预渲染线程已停止。 */
     void rewindTo(qint64 positionMs)
     {
         cursor = events;
@@ -152,9 +162,12 @@ struct MidiDecoder::Impl
         renderedFrames = positionMs * rate / 1000;
     }
 
-    /*! 合成一小块追到缓冲末尾。单次开销固定，可以安全地放进音频回调。 */
-    bool synthesizeChunk()
+    /*! 合成一小块到独立的局部缓冲。只在预渲染线程（或打开/定位时线程尚未启动的
+        阶段）调用，不持有 mutex；调用方随后再把结果挂到共享缓冲上。 */
+    bool synthesizeChunk(QByteArray &chunk, int &outSamples)
     {
+        chunk.clear();
+        outSamples = 0;
         if (!synth || renderedFrames >= totalFrames)
             return false;
 
@@ -163,11 +176,8 @@ struct MidiDecoder::Impl
             return false;
 
         const qsizetype bpf = bytesPerFrame();
-        const qsizetype start = buffer.size();
-        buffer.resize(start + qsizetype(frames) * bpf);
-
-        /* resize 可能触发重新分配，指针必须在 resize 之后取 */
-        short *dst = reinterpret_cast<short *>(buffer.data() + start);
+        chunk.resize(qsizetype(frames) * bpf);
+        short *dst = reinterpret_cast<short *>(chunk.data());
 
         qint64 done = 0;
         while (done < frames) {
@@ -192,17 +202,90 @@ struct MidiDecoder::Impl
         }
 
         renderedFrames += frames;
+        outSamples = int(frames);
         return true;
     }
 
-    /*! 把缓冲填到领先量。只在打开与 seek 之后做一次，不在回调路径上。 */
-    void prefill()
+    /*! 预渲染线程：始终把缓冲补到领先量，等音频回调取走数据后再继续补。
+        它独占 synth / events / cursor / renderedFrames，音频线程只碰 buffer 与 consumed。 */
+    void workerLoop()
     {
-        const qint64 target = lookaheadFrames();
-        while (synth && renderedFrames < totalFrames && queuedFrames() < target) {
-            if (!synthesizeChunk())
-                break;
+        for (;;) {
+            {
+                QMutexLocker lock(&mutex);
+                while (!stopRequested && !productionFinished
+                       && queuedFramesLocked() >= lookaheadFrames)
+                    cond.wait(&mutex);
+                if (stopRequested || productionFinished)
+                    return;
+                compactLocked();
+            }
+
+            QByteArray chunk;
+            int samples = 0;
+            const bool ok = synthesizeChunk(chunk, samples);
+
+            QMutexLocker lock(&mutex);
+            if (stopRequested)
+                return;
+            if (!ok || samples <= 0) {
+                productionFailed = true;
+                productionFinished = true;
+                captureReady = true;
+                cond.wakeAll();
+                return;
+            }
+
+            buffer.append(chunk);
+            if (renderedFrames >= totalFrames)
+                productionFinished = true;
+            if (!captureReady && (queuedFramesLocked() >= lookaheadFrames || productionFinished))
+                captureReady = true;
+            cond.wakeAll();
+            if (productionFinished)
+                return;
         }
+    }
+
+    void startWorker()
+    {
+        stopWorker();
+
+        {
+            QMutexLocker lock(&mutex);
+            stopRequested = false;
+            productionFailed = false;
+            captureReady = false;
+            if (renderedFrames >= totalFrames) {
+                productionFinished = true;
+                captureReady = true;
+                return;
+            }
+        }
+        productionFinished = false;
+        workerRunning = true;
+        worker = std::thread(&MidiDecoder::Impl::workerLoop, this);
+    }
+
+    void stopWorker()
+    {
+        {
+            QMutexLocker lock(&mutex);
+            stopRequested = true;
+            cond.wakeAll();
+        }
+        if (worker.joinable())
+            worker.join();
+        workerRunning = false;
+    }
+
+    /*! 打开或定位后等待预渲染线程把缓冲垫到目标水位；只发生在加载/定位阶段。 */
+    bool waitUntilReady()
+    {
+        QMutexLocker lock(&mutex);
+        while (!captureReady && !stopRequested)
+            cond.wait(&mutex);
+        return captureReady && !productionFailed;
     }
 };
 
@@ -256,7 +339,7 @@ bool MidiDecoder::probeFile(const QString &filePath, AudioMetadata &out)
     out.codec = QStringLiteral("midi");
     /* 与解码器口径一致：曲末补一段静音，让释音收得干净 */
     out.durationMs = qint64(length) + qMax(0, SoundFontLibrary::instance().tailSilenceMs());
-    /* 采样规格由合成器决定，不是文件给的 */
+    /* 采样规格由合成器配置快照决定，不是文件给的 */
     out.sampleRate = SoundFontLibrary::instance().outputSampleRate();
     out.channels = SoundFontLibrary::OutputChannels;
     out.bitDepth = SoundFontLibrary::OutputBitDepth;
@@ -268,7 +351,6 @@ bool MidiDecoder::probeFile(const QString &filePath, AudioMetadata &out)
 bool MidiDecoder::open(const QString &filePath, QString *error)
 {
     close();
-
 
     if (sniffHeader(filePath).isEmpty()) {
         if (error)
@@ -307,6 +389,18 @@ bool MidiDecoder::open(const QString &filePath, QString *error)
 
     d->rate = SoundFontLibrary::instance().outputSampleRate();
     d->channels = SoundFontLibrary::OutputChannels;
+    d->totalFrames = d->durationMs * d->rate / 1000;
+    if (d->totalFrames <= 0) {
+        close();
+        if (error)
+            *error = QStringLiteral("MIDI 输出规格无效");
+        return false;
+    }
+
+    /* 预渲染缓冲至少覆盖四个合成块，避免消费一块后生产线程还没补上。 */
+    const int preRenderMs = SoundFontLibrary::instance().preRenderBufferMs();
+    d->lookaheadFrames = qMax<qint64>(qint64(kSynthesisChunkFrames) * 4,
+                                      qint64(d->rate) * preRenderMs / 1000);
 
     if (!d->allocateSynth()) {
         close();
@@ -316,10 +410,22 @@ bool MidiDecoder::open(const QString &filePath, QString *error)
     }
 
     d->renderedFrames = 0;
-    d->totalFrames = d->durationMs * d->rate / 1000;
-    d->buffer.clear();
-    d->consumed = 0;
-    d->prefill();
+    {
+        QMutexLocker lock(&d->mutex);
+        d->buffer.clear();
+        d->consumed = 0;
+        d->productionFinished = false;
+        d->productionFailed = false;
+        d->captureReady = false;
+        d->stopRequested = false;
+    }
+    d->startWorker();
+    if (!d->waitUntilReady()) {
+        close();
+        if (error)
+            *error = QStringLiteral("MIDI 预渲染失败");
+        return false;
+    }
 
     describeSource(d->rate, d->channels, SampleFormat::S16, 16);
     setDurationMs(d->durationMs);
@@ -337,6 +443,7 @@ void MidiDecoder::close()
     if (!d)
         return;
 
+    d->stopWorker();
     d->releaseSynth();
 
     if (d->events) {
@@ -344,10 +451,18 @@ void MidiDecoder::close()
         d->events = nullptr;
     }
     d->cursor = nullptr;
-    d->buffer.clear();
-    d->consumed = 0;
+    {
+        QMutexLocker lock(&d->mutex);
+        d->buffer.clear();
+        d->consumed = 0;
+        d->productionFinished = false;
+        d->productionFailed = false;
+        d->captureReady = false;
+        d->stopRequested = false;
+    }
     d->renderedFrames = 0;
     d->totalFrames = 0;
+    d->lookaheadFrames = 0;
     d->songMs = d->tailMs = d->durationMs = 0;
     d->rate = 0;
     resetSourceInfo();
@@ -355,16 +470,28 @@ void MidiDecoder::close()
 
 bool MidiDecoder::seek(qint64 positionMs)
 {
-    if (!d)
-        return false;
-    if (!d->synth)
+    if (!d || !d->synth)
         return false;
 
     const qint64 target = qBound<qint64>(0, positionMs, d->durationMs);
+
+    /* 声部状态、事件游标与缓冲必须一起重来：先停预渲染线程，避免它和定位线程
+        同时碰同一个 FluidSynth 实例。 */
+    d->stopWorker();
+    {
+        QMutexLocker lock(&d->mutex);
+        d->buffer.clear();
+        d->consumed = 0;
+        d->productionFinished = false;
+        d->productionFailed = false;
+        d->captureReady = false;
+        d->stopRequested = false;
+    }
+
     d->rewindTo(target);
-    d->buffer.clear();
-    d->consumed = 0;
-    d->prefill();
+    d->startWorker();
+    if (!d->waitUntilReady())
+        return false;
     return d->synth != nullptr;
 }
 
@@ -372,16 +499,16 @@ bool MidiDecoder::readFrame(AudioFrame &out)
 {
     if (!d)
         return false;
-    if (!d->synth)
-        return false;
 
-    /* 先丢掉已交付的前缀，再看要不要补一块。
-       稳态下每次只补一块，回调里的合成开销恒定且很小。 */
-    d->compact();
-    if (d->queuedFrames() < d->lookaheadFrames())
-        d->synthesizeChunk();
+    QMutexLocker lock(&d->mutex);
 
-    const qint64 available = d->queuedFrames();
+    /* 正常情况下缓冲里始终有预渲染好的数据；只有离线全速读取或调度抖动
+        导致暂时见底时才等生产线程补一块。这里不合成、不读配置、不碰磁盘。 */
+    while (d->queuedFramesLocked() <= 0 && !d->productionFinished
+           && !d->productionFailed && !d->stopRequested)
+        d->cond.wait(&d->mutex);
+
+    const qint64 available = d->queuedFramesLocked();
     if (available <= 0)
         return false;
 
@@ -396,5 +523,8 @@ bool MidiDecoder::readFrame(AudioFrame &out)
     out.channels = d->channels;
     out.format = SampleFormat::S16;
     d->consumed += n * bpf;
+
+    /* 消费掉了数据，唤醒可能正在等待腾出空间的生产线程。 */
+    d->cond.wakeAll();
     return true;
 }

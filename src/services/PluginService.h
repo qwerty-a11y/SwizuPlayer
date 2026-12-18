@@ -19,9 +19,6 @@ public:
     explicit PluginService(LibraryDatabase *db, QObject *parent = nullptr);
     ~PluginService() override;
 
-    /*! 填好交给格式插件使用的能力表。ctx 指向自己 */
-    SwizuHost *host() { return &m_host; }
-
     Q_INVOKABLE QStringList settingOwners() const;
     Q_INVOKABLE QString displayName(const QString &pluginId) const;
     Q_INVOKABLE QVariantList settings(const QString &pluginId) const;
@@ -45,6 +42,5 @@ private:
     class Detail;
 
     LibraryDatabase *m_db = nullptr;
-    SwizuHost m_host{};
     Detail *m_detail = nullptr;
 };

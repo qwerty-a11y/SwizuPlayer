@@ -1,11 +1,13 @@
 /*
  * Swizu Player 音频格式插件接口（C ABI）
  * ------------------------------------------------------------------
- * 插件只做一件事：把一个文件解码成 PCM 帧。
+ * 插件的核心契约是：把一个文件解析成元数据，并解码/合成为 PCM 帧。
+ * 播放调度、缓冲、重采样、输出、队列与主界面由宿主负责。
  *
- * 播放调度、缓冲、重采样、输出、缓存渲染、界面操作全部由宿主负责，
- * 插件不参与、也无法影响。插件唯一能表达的是「解码时需要什么」与
- * 「这个格式值不值得离线渲染」这两项声明。
+ * 除此之外，宿主无法预知每种格式需要什么专属能力，因此下面这些扩展由插件自治：
+ * 上下文操作（action*）、专属设置声明（setting*）、属性行（properties）、
+ * 私有缓存策略（cacheFormat + 自己的 dataDir）。宿主只提供通用承载与持久化，
+ * 不解释这些扩展的语义。
  *
  * 所有格式——无论随程序内置还是以 DLL 提供——都实现同一张表。
  * 内置格式只是在进程内静态注册，不走动态加载，其余约定完全相同。
@@ -162,10 +164,12 @@ typedef struct SwizuProperties {
 typedef struct SwizuHost {
     void *ctx;
 
-    /*! 插件私有的数据目录，宿主保证该目录已创建。插件自己决定往里放什么。 */
+    /*! 插件私有的数据目录，宿主保证该目录已创建且按插件 id 隔离
+        （<AppDataLocation>/plugin-data/<pluginId>）。插件自己决定往里放什么，
+        不要读写宿主的数据根目录。 */
     void (SWIZU_CALL *dataDir)(void *ctx, char *buf, int32_t bufLen);
 
-    /*! 插件自身状态变了，通知宿主刷新界面 */
+    /*! 插件自身状态变了，通知宿主刷新界面。可从任意线程调用，宿主排队回界面线程。 */
     void (SWIZU_CALL *notifyChanged)(void *ctx);
 
     /*! 日志：level 0=信息 1=警告 2=错误 */
@@ -189,7 +193,11 @@ typedef struct SwizuHost {
     /* ---- 插件自己的配置 ----
 
        宿主持久化这些值，并按插件 id 隔离；插件只提供 key，不需要知道
-       存哪、怎么存。文件路径类型的值由宿主负责让用户挑选。 */
+       存哪、怎么存。文件路径类型的值由宿主负责让用户挑选。
+
+       重要：get* 会读取宿主的持久化存储，只允许在 init、设置变更、open 等
+       非实时路径调用。readFrame 跑在音频回调线程，插件必须在 open 或配置
+       变更时把需要的值快照到自己的内存中，之后不得再通过 get* 读取。 */
 
     int32_t (SWIZU_CALL *getInt)(void *ctx, const char *key, int32_t fallback);
     double  (SWIZU_CALL *getDouble)(void *ctx, const char *key, double fallback);
@@ -230,8 +238,9 @@ typedef struct SwizuFormatPlugin {
     int32_t isFallback;
 
     /* 该格式是否值得离线渲染。填编码格式名（例如 "flac"）表示支持，
-       NULL 表示不支持。这只是给宿主的提示（例如导入时提示用户），
-       具体的缓存怎么生成、存在哪、什么时候失效，全由插件自己实现。 */
+       NULL 表示不支持。当前宿主只把它作为能力声明保留，不据此驱动任何缓存；
+       具体的缓存怎么生成、存在哪、什么时候失效，全由插件自己实现（通常通过
+       上下文操作暴露给用户）。 */
     const char *cacheFormat;
 
     /* 上下文操作：插件在自己身上长出来的功能，宿主只负责显示与回调。
@@ -243,7 +252,11 @@ typedef struct SwizuFormatPlugin {
                                   SwizuActionInfo *out);
     int (SWIZU_CALL *runAction)(const char *actionId, const char *pathUtf8, SwizuHost *host);
 
-    /* 宿主在加载后立即调用一次，把能力表交给插件保存。返回 1 表示接受。 */
+    /* 宿主在加载后立即调用一次，把能力表交给插件保存。返回 1 表示接受，
+       返回其它值表示拒绝加载；宿主会卸载该插件并从路由表移除。
+       插件应把 host 按值复制保存（或放进自己的全局对象），不要保存
+       指向这个参数副本的指针；同一插件的所有回调都会拿到同一张完整能力表
+       与同一个 ctx。 */
     int (SWIZU_CALL *init)(SwizuHost *host);
 
     /* ---- 设置页声明 ----

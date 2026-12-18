@@ -209,19 +209,24 @@ bool FormatPluginRegistry::loadPlugin(const QString &dirPath, const PluginManife
         return false;
     }
 
-    reportHeaderConflicts(manifest);
-
     FormatEntry entry;
     entry.iface = iface;
     entry.manifest = manifest;
     entry.dirPath = dirPath;
     entry.library = library;
-    m_entries.append(entry);
 
     if (iface->init) {
         SwizuHost host = hostFor(manifest.id);
-        iface->init(&host);
+        if (iface->init(&host) != 1) {
+            m_problems << QStringLiteral("插件 %1: init 拒绝加载").arg(manifest.id);
+            library->unload();
+            delete library;
+            return false;
+        }
     }
+
+    reportHeaderConflicts(manifest);
+    m_entries.append(entry);
 
     qInfo() << "[plugin] 已加载:" << manifest.id
             << (iface->name ? QString::fromUtf8(iface->name) : QString())
@@ -375,7 +380,8 @@ const SwizuFormatPlugin *FormatPluginRegistry::findFor(const QString &filePath) 
 
     /* 第二轮：没声明文件头的专用格式，只能靠 probe */
     for (const FormatEntry &e : m_entries) {
-        if (!e.iface || e.iface->isFallback || !e.manifest.headers.isEmpty())
+        if (!e.iface || e.iface->isFallback || !e.manifest.headers.isEmpty()
+            || e.manifest.anyHeader)
             continue;
         if (probeAccepts(e.iface))
             return e.iface;
@@ -384,6 +390,13 @@ const SwizuFormatPlugin *FormatPluginRegistry::findFor(const QString &filePath) 
     /* 第三轮：兜底 */
     for (const FormatEntry &e : m_entries) {
         if (e.iface && e.iface->isFallback && probeAccepts(e.iface))
+            return e.iface;
+    }
+
+    /* 第四轮：文件标记不在开头、靠 anyHeader 声明并必须严格 probe 的格式 */
+    for (const FormatEntry &e : m_entries) {
+        if (e.iface && !e.iface->isFallback && e.manifest.anyHeader
+            && probeAccepts(e.iface))
             return e.iface;
     }
 
@@ -453,10 +466,16 @@ QStringList FormatPluginRegistry::supportedExtensions() const
 {
     QStringList out;
     for (const FormatEntry &e : m_entries) {
-        if (!e.iface || !e.iface->extensions)
+        if (!e.iface)
             continue;
-        const QString raw = QString::fromUtf8(e.iface->extensions);
-        for (const QString &ext : raw.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+
+        /* 清单是首选来源；没有清单（或清单没写）时才退回接口表里的声明。 */
+        QStringList declared = e.manifest.extensions;
+        if (declared.isEmpty() && e.iface->extensions) {
+            const QString raw = QString::fromUtf8(e.iface->extensions);
+            declared = raw.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        }
+        for (const QString &ext : declared) {
             const QString v = ext.trimmed().toLower();
             if (!v.isEmpty() && !out.contains(v))
                 out << v;
@@ -465,19 +484,34 @@ QStringList FormatPluginRegistry::supportedExtensions() const
     return out;
 }
 
+QString FormatPluginRegistry::pluginIdOf(const SwizuFormatPlugin *iface) const
+{
+    if (!iface)
+        return {};
+    for (const FormatEntry &e : m_entries) {
+        if (e.iface == iface)
+            return e.manifest.id;
+    }
+    return {};
+}
+
 QVector<TrackAction> FormatPluginRegistry::actionsOf(const SwizuFormatPlugin *iface,
-                                                     const QString &filePath,
-                                                     SwizuHost *host)
+                                                     const QString &filePath) const
 {
     QVector<TrackAction> out;
     if (!iface || !iface->actionCount || !iface->actionInfo || filePath.isEmpty())
         return out;
 
+    const QString pluginId = pluginIdOf(iface);
+    if (pluginId.isEmpty())
+        return out;
+    SwizuHost host = hostFor(pluginId);
+
     const QByteArray native = filePath.toUtf8();
     const int32_t count = iface->actionCount(native.constData());
     for (int32_t i = 0; i < count; ++i) {
         SwizuActionInfo info{};
-        iface->actionInfo(i, native.constData(), host, &info);
+        iface->actionInfo(i, native.constData(), &host, &info);
         if (!info.id || !info.label)
             continue;
 
@@ -567,6 +601,12 @@ void FormatPluginRegistry::setHostTemplate(const SwizuHost *host, void *notifyTa
 
     m_notifyTarget = notifyTarget;
     m_notifyFn = notifyFn;
+    for (const auto &c : m_contexts) {
+        if (c) {
+            c->notifyTarget = m_notifyTarget;
+            c->notifyFn = m_notifyFn;
+        }
+    }
 }
 
 SwizuHost FormatPluginRegistry::hostFor(const QString &pluginId) const
@@ -580,11 +620,8 @@ SwizuHost FormatPluginRegistry::hostFor(const QString &pluginId) const
 
     /* ctx 恒为该插件自己的上下文：配置回调、动作回调都靠它认人。 */
     host.ctx = ctx;
-    if (m_notifyTarget && m_notifyFn) {
-        ctx->notifyTarget = m_notifyTarget;
-        ctx->notifyFn = m_notifyFn;
+    if (m_notifyTarget && m_notifyFn)
         host.notifyChanged = notifyForPlugin;
-    }
 
     host.getInt = hostGetInt;
     host.getDouble = hostGetDouble;
@@ -630,6 +667,8 @@ PluginContext *FormatPluginRegistry::contextFor(const QString &pluginId)
 
     auto created = std::make_unique<PluginContext>();
     created->pluginId = pluginId;
+    created->notifyTarget = m_notifyTarget;
+    created->notifyFn = m_notifyFn;
     PluginContext *raw = reinterpret_cast<PluginContext *>(created.get());
     m_contexts.push_back(std::move(created));
     return raw;
@@ -708,13 +747,7 @@ void FormatPluginRegistry::setSetting(const QString &pluginId, const QString &ke
         if (e.manifest.id != pluginId || !e.iface)
             continue;
         if (e.iface->onSettingChanged) {
-            PluginContext *ctx = contextFor(pluginId);
-            SwizuHost host{};
-            host.ctx = ctx;
-            host.getInt = hostGetInt;
-            host.getDouble = hostGetDouble;
-            host.getBool = hostGetBool;
-            host.getString = hostGetString;
+            SwizuHost host = hostFor(pluginId);
             e.iface->onSettingChanged(key.toUtf8().constData(), &host);
         }
         break;
@@ -722,4 +755,3 @@ void FormatPluginRegistry::setSetting(const QString &pluginId, const QString &ke
 
     emit pluginsChanged();
 }
-

@@ -27,16 +27,6 @@ const char *const kExtensions[] = { "sf3", "sf2" };
 /*! 池子里保留的实例数。播放中的一首 + 预载的下一首，再多没有意义。 */
 constexpr int kMaxPooled = 3;
 
-/*! 合成器参数。全部来自插件自己的配置项，由宿主持久化。 */
-struct SynthConfig {
-    int sampleRate = 44100;
-    double gainDb = -6.0;
-    int interpolation = 3;
-    bool reverb = true;
-    bool chorus = false;
-    int polyphony = 256;
-};
-
 SynthConfig readSynthConfig(const SwizuHost *host)
 {
     SynthConfig c;
@@ -54,6 +44,41 @@ SynthConfig readSynthConfig(const SwizuHost *host)
         c.chorus = host->getBool(host->ctx, "chorus", c.chorus ? 1 : 0) != 0;
     }
     return c;
+}
+
+int readTailMs(const SwizuHost *host)
+{
+    if (!host || !host->getInt)
+        return 1200;
+    return qBound(0, host->getInt(host->ctx, "tailSilenceMs", 1200), 10000);
+}
+
+int readPreRenderMs(const SwizuHost *host)
+{
+    if (!host || !host->getInt)
+        return 200;
+    return qBound(50, host->getInt(host->ctx, "bufferMs", 200), 4000);
+}
+
+QString readSoundFontOverride(const SwizuHost *host)
+{
+    if (!host || !host->getString)
+        return {};
+    char buf[1024] = {0};
+    host->getString(host->ctx, "soundFont", buf, int32_t(sizeof(buf)), "");
+    return QString::fromUtf8(buf);
+}
+
+/*! 设置页里的档位 → FluidSynth 的插值枚举。FluidSynth 2.6 没有
+    "synth.interpolation-method" 这个设置键，必须在实例上调用接口设置。 */
+int fluidInterpolation(int configured)
+{
+    switch (configured) {
+    case 1:  return FLUID_INTERP_LINEAR;
+    case 2:  return FLUID_INTERP_4THORDER;
+    case 3:  return FLUID_INTERP_HIGHEST;
+    default: return FLUID_INTERP_DEFAULT;
+    }
 }
 
 /*! 生成 settings 时用到的配置指纹。任何一项变化都要重建配置。 */
@@ -78,43 +103,33 @@ SoundFontLibrary &SoundFontLibrary::instance()
 
 void SoundFontLibrary::setHost(const SwizuHost *host)
 {
-    {
-        QMutexLocker lock(&m_lock);
-        m_host = host;
-    }
+    m_host = host;
     /* 宿主换了，之前按旧配置建的实例全部作废 */
     invalidateSettings();
 }
 
 QString SoundFontLibrary::soundFontOverride() const
 {
-    const SwizuHost *host = m_host.load();
-    if (!host || !host->getString)
-        return {};
-    char buf[1024] = {0};
-    host->getString(host->ctx, "soundFont", buf, int32_t(sizeof(buf)), "");
-    return QString::fromUtf8(buf);
+    QMutexLocker lock(&m_lock);
+    return m_overridePath;
 }
 
 int SoundFontLibrary::outputSampleRate() const
 {
-    return qBound(8000, readSynthConfig(m_host.load()).sampleRate, 192000);
+    QMutexLocker lock(&m_lock);
+    return qBound(8000, m_config.sampleRate, 192000);
 }
 
 int SoundFontLibrary::preRenderBufferMs() const
 {
-    const SwizuHost *host = m_host.load();
-    if (!host || !host->getInt)
-        return 200;
-    return qBound(50, host->getInt(host->ctx, "bufferMs", 200), 4000);
+    QMutexLocker lock(&m_lock);
+    return m_preRenderMs;
 }
 
 int SoundFontLibrary::tailSilenceMs() const
 {
-    const SwizuHost *host = m_host.load();
-    if (!host || !host->getInt)
-        return 1200;
-    return qBound(0, host->getInt(host->ctx, "tailSilenceMs", 1200), 10000);
+    QMutexLocker lock(&m_lock);
+    return m_tailMs;
 }
 
 SoundFontLibrary::Generation::~Generation()
@@ -167,9 +182,8 @@ QStringList SoundFontLibrary::candidates() const
 
 QString SoundFontLibrary::resolve() const
 {
-    const QString configured = soundFontOverride();
-    if (!configured.isEmpty() && QFileInfo::exists(configured))
-        return configured;
+    if (!m_overridePath.isEmpty() && QFileInfo::exists(m_overridePath))
+        return m_overridePath;
     const QStringList list = candidates();
     return list.isEmpty() ? QString() : list.first();
 }
@@ -189,6 +203,8 @@ void SoundFontLibrary::rescan()
 {
     QMutexLocker lock(&m_lock);
     m_resolved.clear();
+    /* 旧实例里装的是重新扫描前的音色库，池里和借出的都不能再复用。 */
+    m_active.reset();
 }
 
 bool SoundFontLibrary::setActivePath(const QString &path)
@@ -215,20 +231,61 @@ QString SoundFontLibrary::lastError() const
 
 void SoundFontLibrary::invalidateSettings()
 {
+    /* 把宿主设置读成插件自己的快照。此后音频/预渲染线程只读快照，
+        不再经过宿主的 QSettings；同时清掉路径缓存与空闲实例。 */
+    const SwizuHost *host = m_host.load();
+    const SynthConfig cfg = readSynthConfig(host);
+    const int tailMs = readTailMs(host);
+    const int preRenderMs = readPreRenderMs(host);
+    const QString overridePath = readSoundFontOverride(host);
+
+    QMutexLocker lock(&m_lock);
+    m_config = cfg;
+    m_tailMs = tailMs;
+    m_preRenderMs = preRenderMs;
+    m_overridePath = overridePath;
+    m_resolved.clear();
+    /* 只把当前这一代从「活跃」位置上摘掉。仍被借用中的实例持有旧一代的引用，
+       旧一代会在最后一个引用消失时自行销毁。 */
+    m_active.reset();
+}
+
+QString SoundFontLibrary::renderFingerprint() const
+{
     QMutexLocker lock(&m_lock);
 
-    /* 只把当前这一代从「活跃」位置上摘掉。
-       仍被借用中的实例持有旧一代的引用，旧一代会在最后一个引用消失时
-       自行销毁——不会让正在发声的合成器忽然失去它的 settings。
+    QString path = m_masterPath;
+    if (path.isEmpty()) {
+        if (m_resolved.isEmpty())
+            m_resolved = resolve();
+        path = m_resolved;
+    }
+    const QFileInfo font(path);
+    const QString fontPath = font.exists() ? font.absoluteFilePath() : QString();
+    const qint64 fontSize = font.exists() ? font.size() : -1;
+    const qint64 fontMtime = font.exists() ? font.lastModified().toSecsSinceEpoch() : -1;
 
-       摘掉的同时顺带丢掉池里的空闲实例：它们的配置已经过期了。 */
-    m_active.reset();
+    /* 版本号随渲染逻辑或插件改动升级；所有影响 PCM 字节的设置都进指纹。 */
+    return QStringLiteral("midi-render-v2|font=%1|fontSize=%2|fontMtime=%3"
+                          "|rate=%4|gain=%5|interp=%6|reverb=%7|chorus=%8|poly=%9"
+                          "|tail=%10|buffer=%11")
+        .arg(fontPath)
+        .arg(fontSize)
+        .arg(fontMtime)
+        .arg(m_config.sampleRate)
+        .arg(QString::number(m_config.gainDb, 'g', 17))
+        .arg(m_config.interpolation)
+        .arg(m_config.reverb ? 1 : 0)
+        .arg(m_config.chorus ? 1 : 0)
+        .arg(m_config.polyphony)
+        .arg(m_tailMs)
+        .arg(m_preRenderMs);
 }
 
 bool SoundFontLibrary::ensureSettings(QString *error)
 {
     /* 调用方已持锁。返回时 m_active 一定是可用的一代。 */
-    const SynthConfig mc = readSynthConfig(m_host.load());
+    const SynthConfig mc = m_config;
     const QString wanted = signatureOf(mc);
 
     if (m_active && m_active->signature == wanted)
@@ -251,7 +308,6 @@ bool SoundFontLibrary::ensureSettings(QString *error)
     fluid_settings_setnum(s, "synth.sample-rate", double(rate));
     fluid_settings_setnum(s, "synth.gain", std::pow(10.0, mc.gainDb / 20.0));
 
-    fluid_settings_setint(s, "synth.interpolation-method", mc.interpolation);
     fluid_settings_setint(s, "synth.reverb.active", mc.reverb ? 1 : 0);
     fluid_settings_setint(s, "synth.chorus.active", mc.chorus ? 1 : 0);
     fluid_settings_setint(s, "synth.polyphony", mc.polyphony);
@@ -307,6 +363,7 @@ fluid_synth_t *SoundFontLibrary::acquire(QString *error)
             *error = m_lastError;
         return nullptr;
     }
+    fluid_synth_set_interp_method(synth, -1, fluidInterpolation(m_config.interpolation));
 
     /* FluidSynth 用窄字符路径读文件，走本地编码以兼容中文目录 */
     QElapsedTimer timer;
@@ -321,7 +378,6 @@ fluid_synth_t *SoundFontLibrary::acquire(QString *error)
         return nullptr;
     }
 
-    m_masterPath = path;
     m_lastError.clear();
     m_borrowed.insert(synth, m_active);
 

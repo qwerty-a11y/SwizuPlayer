@@ -51,12 +51,11 @@ QString cachePathFor(const QString &sourcePath, const SwizuHost *host)
     h.addData(&f);
     f.close();
 
-    /* 音色库也参与身份：换库之后旧产物自然失效，不需要额外的失效逻辑 */
-    const QFileInfo font(SoundFontLibrary::instance().activePath());
+    /* 缓存身份必须覆盖全部影响渲染产物的因素：源文件内容、音色库身份、
+       采样率/增益/插值/混响/合唱/复音/尾部静音等全部设置，以及渲染版本。
+       任何一项变化都会得到新的路径，旧产物不会被误用。 */
     h.addData("|");
-    h.addData(font.absoluteFilePath().toUtf8());
-    h.addData(QByteArray::number(font.size()));
-    h.addData(QByteArray::number(font.lastModified().toSecsSinceEpoch()));
+    h.addData(SoundFontLibrary::instance().renderFingerprint().toUtf8());
 
     return QDir(dir).filePath(QString::fromLatin1(h.result().toHex().left(32))
                               + QStringLiteral(".flac"));

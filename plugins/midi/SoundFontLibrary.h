@@ -14,6 +14,17 @@
 /* 只引类型声明，不把整棵合成器头文件拖进每个使用方 */
 #include <fluidsynth/types.h>
 
+/*! 合成器参数快照。由插件在 init 与设置变更时从宿主读出，之后只在锁内
+    访问插件自己的副本——音频/预渲染线程不再反复查询宿主配置。 */
+struct SynthConfig {
+    int sampleRate = 44100;
+    double gainDb = -6.0;
+    int interpolation = 3;
+    bool reverb = true;
+    bool chorus = false;
+    int polyphony = 256;
+};
+
 /*! SoundFont 音色库仓库。
 
     MIDI 文件只记录"什么时间按下了哪个键"，不含任何波形数据，真正发声依赖
@@ -67,8 +78,13 @@ public:
 
     QString lastError() const;
 
-    /*! 配置改变后丢弃已缓存的 settings，下次 acquire 时按新配置重建 */
+    /*! 配置改变后从宿主重读配置快照、清掉路径解析缓存并失效旧代实例，
+        下次 acquire 时按新配置重建。 */
     void invalidateSettings();
+
+    /*! 缓存键材料：当前生效的音色库身份 + 全部影响产物的设置 + 渲染版本。
+        任何一项变化都必须让旧的离线缓存失效，插件据此计算缓存路径。 */
+    QString renderFingerprint() const;
 
 private:
     SoundFontLibrary() = default;
@@ -78,7 +94,8 @@ private:
 
     bool ensureSettings(QString *error);
     void dropSettings();
-    /*! 只做文件系统查找，不解析音色库。缓存键需要在不加载库的前提下拿到路径。 */
+    /*! 只做文件系统查找，不解析音色库。调用方必须已持有 m_lock；
+        只使用 m_overridePath 与候选目录，不回调宿主。 */
     QString resolve() const;
 
     void clearPool();
@@ -107,10 +124,15 @@ private:
     mutable QMutex m_lock;
 
     /*! 宿主能力表，由插件 init 时注入、之后只读。
-        用原子量是因为音频线程每帧都要读它，不能为此拿锁。 */
+        仅在配置重载时通过它读取设置。 */
     std::atomic<const SwizuHost *> m_host{ nullptr };
 
     /*! 下面这些全部在 m_lock 之下 */
+    SynthConfig m_config;
+    int m_tailMs = 1200;
+    int m_preRenderMs = 200;
+    QString m_overridePath;
+
     std::shared_ptr<Generation> m_active;
     /*! 借出去还没归还的实例 → 它所属的那一代。shared_ptr 负责续命。 */
     QHash<fluid_synth_t *, std::shared_ptr<Generation>> m_borrowed;

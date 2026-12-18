@@ -33,11 +33,37 @@ void writeError(char *errBuf, int32_t errBufLen, const QString &message)
     errBuf[n] = '\0';
 }
 
-void SWIZU_CALL psHostDataDir(void *, char *buf, int32_t bufLen)
+/*! 插件私有数据目录：按插件 id 隔离到 <AppDataLocation>/plugin-data/<id>/。
+    调用时保证目录已创建；插件不需要也不应该自己拼宿主根目录。 */
+void SWIZU_CALL psHostDataDir(void *ctx, char *buf, int32_t bufLen)
 {
     if (!buf || bufLen <= 0)
         return;
-    const QByteArray dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toUtf8();
+    buf[0] = '\0';
+
+    const auto *plugin = static_cast<const PluginContext *>(ctx);
+    if (!plugin || plugin->pluginId.isEmpty())
+        return;
+
+    /* id 来自清单，不能让它带着路径分隔符或 .. 逃出插件数据根。 */
+    QString safe = plugin->pluginId;
+    for (QChar &ch : safe) {
+        if (!(ch.isLetterOrNumber() || ch == QLatin1Char('_')
+              || ch == QLatin1Char('-') || ch == QLatin1Char('.')))
+            ch = QLatin1Char('_');
+    }
+    if (safe.isEmpty() || safe == QLatin1String(".") || safe == QLatin1String(".."))
+        safe = QStringLiteral("_") + safe;
+
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (base.isEmpty())
+        return;
+
+    const QString dirPath = QDir(base).filePath(QStringLiteral("plugin-data/") + safe);
+    if (!QDir().mkpath(dirPath))
+        return;
+
+    const QByteArray dir = QDir::cleanPath(dirPath).toUtf8();
     const int n = qMin(int(bufLen) - 1, int(dir.size()));
     std::memcpy(buf, dir.constData(), size_t(n));
     buf[n] = '\0';
@@ -134,13 +160,13 @@ PluginService::PluginService(LibraryDatabase *db, QObject *parent)
     , m_db(db)
     , m_detail(new Detail)
 {
-    m_host.ctx = this;
-    m_host.dataDir = psHostDataDir;
-    m_host.log = psHostLog;
-    m_host.openForeign = psHostOpenForeign;
-    m_host.readForeignFrame = psHostReadForeignFrame;
-    m_host.seekForeign = psHostSeekForeign;
-    m_host.closeForeign = psHostCloseForeign;
+    SwizuHost host{};
+    host.dataDir = psHostDataDir;
+    host.log = psHostLog;
+    host.openForeign = psHostOpenForeign;
+    host.readForeignFrame = psHostReadForeignFrame;
+    host.seekForeign = psHostSeekForeign;
+    host.closeForeign = psHostCloseForeign;
 
     /* 把这个服务的能力表交给注册表当原型。此后无论插件是在 init、
        动作回调还是设置回调里拿到 host，看到的都是同一张完整表——
@@ -149,7 +175,7 @@ PluginService::PluginService(LibraryDatabase *db, QObject *parent)
        刷新请求单独走一条路：注册表把 ctx 留给插件自己的上下文，
        转发时用这里给出的接收者。两者不能混用一个指针。 */
     FormatPluginRegistry::instance().setHostTemplate(
-        &m_host, this, [](void *self) {
+        &host, this, [](void *self) {
             auto *service = static_cast<PluginService *>(self);
             QMetaObject::invokeMethod(service, [service] { service->formatStateChanged(); },
                                       Qt::QueuedConnection);
@@ -205,16 +231,17 @@ void PluginService::setSettingFromUrl(const QString &pluginId, const QString &ke
 QVariantList PluginService::trackActions(qint64 trackId)
 {
     QVariantList out;
+    FormatPluginRegistry &registry = FormatPluginRegistry::instance();
     const TrackRecord t = m_db->track(trackId);
     if (t.id <= 0)
         return out;
 
-    const SwizuFormatPlugin *iface = FormatPluginRegistry::instance().findFor(t.path);
+    const SwizuFormatPlugin *iface = registry.findFor(t.path);
     if (!iface)
         return out;
 
     /* 宿主只做转换与显示，操作的含义完全属于插件 */
-    const QVector<TrackAction> actions = FormatPluginRegistry::actionsOf(iface, t.path, &m_host);
+    const QVector<TrackAction> actions = registry.actionsOf(iface, t.path);
     for (const TrackAction &action : actions) {
         QVariantMap m;
         m.insert(QStringLiteral("id"), action.id);
@@ -235,10 +262,13 @@ bool PluginService::runTrackAction(qint64 trackId, const QString &actionId)
     if (t.id <= 0)
         return false;
 
-    const SwizuFormatPlugin *iface = FormatPluginRegistry::instance().findFor(t.path);
-    if (!iface || !iface->runAction)
+    FormatPluginRegistry &registry = FormatPluginRegistry::instance();
+    const SwizuFormatPlugin *iface = registry.findFor(t.path);
+    const QString pluginId = registry.pluginIdOf(iface);
+    if (!iface || !iface->runAction || pluginId.isEmpty())
         return false;
 
+    SwizuHost host = registry.hostFor(pluginId);
     return iface->runAction(actionId.toUtf8().constData(), t.path.toUtf8().constData(),
-                            &m_host) == 1;
+                            &host) == 1;
 }
