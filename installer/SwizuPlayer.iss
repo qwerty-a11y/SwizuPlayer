@@ -80,7 +80,6 @@ Source: "{#MyBuildDir}\formatplugins\midi\*"; DestDir: "{app}\formatplugins\midi
 Source: "{#MyBuildDir}\soundfonts\*"; DestDir: "{app}\soundfonts"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
 Source: "{#MyProjectDir}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
-Source: "{#MyProjectDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
