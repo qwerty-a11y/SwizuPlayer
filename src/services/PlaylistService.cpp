@@ -74,10 +74,17 @@ void PlaylistService::setLibrary(LibraryService *library)
     m_library = library;
     if (!library)
         return;
-    /* 音乐库里改了元数据、删了曲目或新建了曲目，已关联的独立歌单展示要跟着更新。 */
+    /* 音乐库里改了元数据、删了曲目或新建了曲目，当前打开的普通歌单与已关联的独立歌单
+       都要跟着刷新，否则从在线检索或编辑窗口写入后列表仍显示旧资料。 */
     connect(library, &LibraryService::changed, this, [this] {
-        if (m_currentIsIndependent)
+        if (m_currentId <= 0)
+            return;
+        if (m_currentIsIndependent) {
             refreshCurrentIndependent();
+            return;
+        }
+        m_tracks.setTracks(m_db->playlistTracks(m_currentId));
+        emit changed();
     });
 }
 
