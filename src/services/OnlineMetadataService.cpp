@@ -974,7 +974,9 @@ QVariantMap OnlineMetadataService::batchFieldsFor(const BatchItem &item) const
 void OnlineMetadataService::emitBatchChanged()
 {
     QVariantList rows;
+    QVector<BatchMetadataModel::Row> modelRows;
     rows.reserve(m_batchItems.size());
+    modelRows.reserve(m_batchItems.size());
     for (const BatchItem &item : m_batchItems) {
         QVariantMap row;
         row.insert(QStringLiteral("trackId"), item.trackId);
@@ -984,8 +986,17 @@ void OnlineMetadataService::emitBatchChanged()
         row.insert(QStringLiteral("status"), item.status);
         row.insert(QStringLiteral("detail"), item.detail);
         rows.append(row);
+        BatchMetadataModel::Row modelRow;
+        modelRow.trackId = item.trackId;
+        modelRow.title = item.title;
+        modelRow.artist = item.artist;
+        modelRow.album = item.album;
+        modelRow.status = item.status;
+        modelRow.detail = item.detail;
+        modelRows.append(modelRow);
     }
     m_batchRows = rows;
+    m_batchModel.syncRows(modelRows);
     emit batchChanged();
 }
 
@@ -1040,6 +1051,7 @@ void OnlineMetadataService::startPlaylistMetadata(bool independent, qint64 playl
     m_batchInputFields = fields;
     m_batchItems.clear();
     m_batchRows.clear();
+    m_batchModel.clearRows();
     m_batchIndex = -1;
     m_batchDoneCount = 0;
     m_batchCancelRequested = false;
@@ -1104,6 +1116,7 @@ void OnlineMetadataService::advanceBatch()
                               ? QStringLiteral("已有资料完整")
                               : QStringLiteral("没有选择要覆盖的项目");
             item.handled = true;
+            item.outcome = BatchItem::Skipped;
             ++m_batchDoneCount;
             ++m_batchIndex;
             emitBatchChanged();
@@ -1113,6 +1126,7 @@ void OnlineMetadataService::advanceBatch()
             item.status = QStringLiteral("跳过");
             item.detail = QStringLiteral("缺少检索关键词");
             item.handled = true;
+            item.outcome = BatchItem::Skipped;
             ++m_batchDoneCount;
             ++m_batchIndex;
             emitBatchChanged();
@@ -1121,6 +1135,7 @@ void OnlineMetadataService::advanceBatch()
         item.fields = fields;
         item.status = QStringLiteral("检索中");
         item.detail = QStringLiteral("正在搜索匹配曲目…");
+        item.outcome = BatchItem::Running;
         m_batchStatus = QStringLiteral("正在处理 %1 / %2：%3")
                             .arg(m_batchIndex + 1)
                             .arg(m_batchItems.size())
@@ -1175,6 +1190,7 @@ void OnlineMetadataService::processBatchSearchResult()
         item.status = QStringLiteral("未匹配");
         item.detail = QStringLiteral("未找到可信匹配，可点击右侧“单独检索”手动查找");
         item.handled = true;
+        item.outcome = BatchItem::Unmatched;
         ++m_batchDoneCount;
         ++m_batchIndex;
         emitBatchChanged();
@@ -1223,6 +1239,7 @@ void OnlineMetadataService::onBatchApplyFinished(bool success)
         item.status = QStringLiteral("应用失败");
     }
     item.handled = true;
+    item.outcome = success ? BatchItem::Applied : BatchItem::Failed;
     ++m_batchDoneCount;
     ++m_batchIndex;
     emitBatchChanged();
@@ -1253,6 +1270,7 @@ void OnlineMetadataService::noteManualBatchApply(qint64 trackId, const QStringLi
         }
         item.status = QStringLiteral("已手动处理");
         item.detail = QStringLiteral("单曲检索已更新：%1").arg(parts.join(QStringLiteral("、")));
+        item.outcome = BatchItem::Manual;
         emitBatchChanged();
         return;
     }
@@ -1287,6 +1305,7 @@ bool OnlineMetadataService::pausePlaylistMetadata()
         if (!item.handled) {
             item.status = QStringLiteral("等待");
             item.detail = QStringLiteral("已暂停，关闭单曲检索后继续");
+            item.outcome = BatchItem::Pending;
         }
     }
     m_batchStatus = QStringLiteral("批量任务已暂停，关闭单曲检索后继续");
@@ -1333,6 +1352,7 @@ void OnlineMetadataService::resetBatch()
     }
     m_batchItems.clear();
     m_batchRows.clear();
+    m_batchModel.clearRows();
     m_batchStatus.clear();
     m_batchDoneCount = 0;
     m_batchIndex = -1;
@@ -1356,6 +1376,7 @@ void OnlineMetadataService::finishBatch(bool cancelled)
                 || m_batchItems[i].status == QLatin1String("检索中")) {
                 m_batchItems[i].status = QStringLiteral("已取消");
                 m_batchItems[i].detail.clear();
+                m_batchItems[i].outcome = BatchItem::Cancelled;
             }
         }
         m_batchStatus = QStringLiteral("任务已取消，已处理 %1 / %2 首")
@@ -1367,14 +1388,23 @@ void OnlineMetadataService::finishBatch(bool cancelled)
         int unmatched = 0;
         int failed = 0;
         for (const BatchItem &item : m_batchItems) {
-            if (item.status.startsWith(QStringLiteral("已")) && item.status != QLatin1String("已取消"))
+            switch (item.outcome) {
+            case BatchItem::Applied:
+            case BatchItem::Manual:
                 ++applied;
-            else if (item.status == QLatin1String("跳过"))
+                break;
+            case BatchItem::Skipped:
                 ++skipped;
-            else if (item.status == QLatin1String("未匹配"))
+                break;
+            case BatchItem::Unmatched:
                 ++unmatched;
-            else if (item.status == QLatin1String("应用失败"))
+                break;
+            case BatchItem::Failed:
+            default:
+                /* 正常结束时仍未落到成功/跳过/未匹配的条目也归入失败，不能从统计里消失。 */
                 ++failed;
+                break;
+            }
         }
         m_batchStatus = QStringLiteral("已完成：%1 首已处理，%2 首跳过，%3 首未匹配，%4 首失败")
                             .arg(applied).arg(skipped).arg(unmatched).arg(failed);

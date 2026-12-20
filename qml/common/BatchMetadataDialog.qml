@@ -20,6 +20,7 @@ Item {
     property string playlistName: ""
     property int modeIndex: 0
     property int preferredSourceIndex: 0
+    property int batchFilter: 0
     property bool optTitle: true
     property bool optArtist: true
     property bool optAlbum: true
@@ -30,6 +31,14 @@ Item {
     readonly property var modeLabels: ["只补缺失", "覆盖指定项", "全部覆盖"]
     readonly property var sourceKeys: ["all", "qq", "netease", "kugou"]
     readonly property var sourceLabels: ["自动", "QQ音乐", "网易云", "酷狗"]
+    readonly property var filterOptions: [
+        "全部 " + MetadataSearch.batchModel.totalCount,
+        "已处理 " + MetadataSearch.batchModel.processedCount,
+        "未匹配 " + MetadataSearch.batchModel.unmatchedCount,
+        "失败 " + MetadataSearch.batchModel.failedCount,
+        "跳过 " + MetadataSearch.batchModel.skippedCount,
+        "待处理 " + MetadataSearch.batchModel.pendingCount
+    ]
     signal manualSearchRequested(int trackId, bool independent, int playlistId, var meta)
     readonly property var fieldModel: [
         { key: "title", label: "标题" },
@@ -47,15 +56,29 @@ Item {
         independent = indep;
         playlistId = plId;
         playlistName = name ? String(name) : "";
-        modeIndex = 0;
-        preferredSourceIndex = 0;
-        optTitle = true;
-        optArtist = true;
-        optAlbum = true;
-        optCover = false;
-        optLyrics = false;
+        /* 记住上次使用的处理方式、优先来源与覆盖项目；首次使用仍回到安全默认值。 */
+        modeIndex = savedIndex("batchMetadataModeIndex", 0, 2);
+        preferredSourceIndex = savedIndex("batchMetadataPreferredSourceIndex", 0, 3);
+        batchFilter = 0;
+        MetadataSearch.batchModel.filter = 0;
+        optTitle = savedOption("batchMetadataOverrideTitle", true);
+        optArtist = savedOption("batchMetadataOverrideArtist", true);
+        optAlbum = savedOption("batchMetadataOverrideAlbum", true);
+        optCover = savedOption("batchMetadataOverrideCover", false);
+        optLyrics = savedOption("batchMetadataOverrideLyrics", false);
         MetadataSearch.resetBatch();
         opened = true;
+    }
+
+    function savedOption(key, fallback) {
+        const stored = Ui.value(key, fallback);
+        return stored === true || stored === 1
+               || String(stored).toLowerCase() === "true" || String(stored) === "1";
+    }
+
+    function savedIndex(key, fallback, maxValue) {
+        const stored = Number(Ui.value(key, fallback));
+        return isNaN(stored) ? fallback : Math.max(0, Math.min(maxValue, Math.floor(stored)));
     }
 
     function close() {
@@ -74,11 +97,22 @@ Item {
     }
 
     function setOption(key, value) {
-        if (key === "title") optTitle = value;
-        else if (key === "artist") optArtist = value;
-        else if (key === "album") optAlbum = value;
-        else if (key === "cover") optCover = value;
-        else if (key === "lyrics") optLyrics = value;
+        if (key === "title") {
+            optTitle = value;
+            Ui.setValue("batchMetadataOverrideTitle", value);
+        } else if (key === "artist") {
+            optArtist = value;
+            Ui.setValue("batchMetadataOverrideArtist", value);
+        } else if (key === "album") {
+            optAlbum = value;
+            Ui.setValue("batchMetadataOverrideAlbum", value);
+        } else if (key === "cover") {
+            optCover = value;
+            Ui.setValue("batchMetadataOverrideCover", value);
+        } else if (key === "lyrics") {
+            optLyrics = value;
+            Ui.setValue("batchMetadataOverrideLyrics", value);
+        }
     }
 
     function start() {
@@ -204,7 +238,10 @@ Item {
                     options: root.modeLabels
                     currentIndex: root.modeIndex
                     enabled: !MetadataSearch.batchRunning
-                    onActivated: function(i) { root.modeIndex = i; }
+                    onActivated: function(i) {
+                        root.modeIndex = i;
+                        Ui.setValue("batchMetadataModeIndex", i);
+                    }
                 }
                 Item { Layout.fillWidth: true }
             }
@@ -224,7 +261,10 @@ Item {
                     options: root.sourceLabels
                     currentIndex: root.preferredSourceIndex
                     enabled: !MetadataSearch.batchRunning
-                    onActivated: function(i) { root.preferredSourceIndex = i; }
+                    onActivated: function(i) {
+                        root.preferredSourceIndex = i;
+                        Ui.setValue("batchMetadataPreferredSourceIndex", i);
+                    }
                 }
                 Txt {
                     Layout.fillWidth: true
@@ -335,21 +375,45 @@ Item {
                         }
                     }
 
+                    /* 筛选只改列表显示，不动完整结果集；计数始终来自全部结果。 */
+                    Segmented {
+                        id: batchFilterBar
+                        anchors.left: parent.left
+                        anchors.top: progressBar.bottom
+                        anchors.topMargin: 8
+                        small: true
+                        segWidth: 76
+                        options: root.filterOptions
+                        currentIndex: root.batchFilter
+                        onActivated: function(i) {
+                            root.batchFilter = i;
+                            MetadataSearch.batchModel.filter = i;
+                        }
+                    }
+
                     ListView {
                         id: batchList
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        anchors.top: progressBar.bottom
-                        anchors.topMargin: 10
+                        anchors.top: batchFilterBar.bottom
+                        anchors.topMargin: 8
                         anchors.bottom: parent.bottom
                         clip: true
                         spacing: 4
-                        model: MetadataSearch.batchRows
+                        model: MetadataSearch.batchModel
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: AppScrollBar {}
 
                         delegate: Rectangle {
-                            readonly property var item: modelData
+                            /* 模型原地更新角色值，委托随 dataChanged 刷新而不会整表重建。 */
+                            readonly property var item: ({
+                                trackId: model.trackId,
+                                title: model.title,
+                                artist: model.artist,
+                                album: model.album,
+                                status: model.status,
+                                detail: model.detail
+                            })
                             width: batchList.width
                             height: 52
                             radius: Constants.radiusS + 2
@@ -371,7 +435,7 @@ Item {
 
                                     Txt {
                                         width: parent.width
-                                        text: modelData.title
+                                        text: item.title
                                         font.pixelSize: Constants.fsBody
                                         font.weight: Font.DemiBold
                                         color: Constants.ink
@@ -379,9 +443,9 @@ Item {
                                     }
                                     Txt {
                                         width: parent.width
-                                        text: modelData.detail.length > 0
-                                              ? modelData.detail
-                                              : (modelData.artist.length > 0 ? modelData.artist : "待处理")
+                                        text: item.detail.length > 0
+                                              ? item.detail
+                                              : (item.artist.length > 0 ? item.artist : "待处理")
                                         font.pixelSize: Constants.fsTiny
                                         color: Constants.inkMuted
                                         elide: Text.ElideRight
@@ -389,10 +453,10 @@ Item {
                                 }
                                 Txt {
                                     Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
-                                    text: modelData.status
+                                    text: item.status
                                     font.pixelSize: Constants.fsSmall
                                     font.weight: Font.DemiBold
-                                    color: root.statusColor(modelData.status)
+                                    color: root.statusColor(item.status)
                                 }
 
                                 /* 行内快捷入口：打开完整的单曲检索弹窗，继承当前歌单来源与曲目 id。 */
@@ -417,7 +481,7 @@ Item {
                                     }
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: root.openSingleSearch(modelData)
+                                        onClicked: root.openSingleSearch(item)
                                     }
                                 }
                             }
@@ -429,8 +493,10 @@ Item {
                         width: Math.max(120, parent.width - 60)
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        visible: MetadataSearch.batchRows.length === 0
-                        text: "选择处理方式后开始获取；每首曲目会显示检索与应用结果。"
+                        visible: batchList.count === 0
+                        text: MetadataSearch.batchModel.totalCount === 0
+                              ? "选择处理方式后开始获取；每首曲目会显示检索与应用结果。"
+                              : "当前筛选下没有曲目"
                         font.pixelSize: Constants.fsSmall
                         color: Constants.inkFaint
                         lineHeight: 1.4
