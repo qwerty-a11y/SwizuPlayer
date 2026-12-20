@@ -45,6 +45,8 @@ public:
 
     Q_INVOKABLE QVariantList lines() const;
     Q_INVOKABLE bool has(qint64 trackId) const;
+    /*! 按内容判定歌词格式标识（lrc / plain），供在线歌词与导入落库共用 */
+    static QString formatOf(const QString &content);
 
     /*! 从 LRC 或整篇纯文本导入，编码自动识别 */
     Q_INVOKABLE bool importFromFile(qint64 trackId, const QUrl &file);
@@ -66,8 +68,6 @@ private:
     static QVector<Line> parseLrc(const QString &content);
     /*! 无时间轴的整篇歌词，时间一律取 -1 */
     static QVector<Line> parsePlain(const QString &content);
-    /*! 按内容判定歌词格式标识，供落库与日后再解析 */
-    static QString formatOf(const QString &content);
 
     LibraryDatabase *m_db = nullptr;
     QVector<Line> m_lines;

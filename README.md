@@ -9,6 +9,9 @@ Swizu Player 是一款面向本地音乐收藏的播放器，注重音乐库管�
 **音乐库**  
 导入本地音频文件或文件夹，自动整理曲目信息、封面与歌词；支持分类浏览、搜索、元数据编辑、多选管理与文件可用性检查。
 
+**在线检索**  
+右键曲目可检索多个音乐平台的曲目资料，并将选中的标题、艺人、专辑、封面与歌词应用到播放器内的曲目资料。
+
 **音乐播放**  
 支持常见音频格式；MIDI 版额外支持 MIDI 音乐及音色库配置。提供无缝播放、播放队列、循环与随机模式、播放进度恢复，以及缺失文件处理。
 
@@ -35,6 +38,7 @@ Swizu Player 以 GNU General Public License v3.0（GPLv3）协议开源。
 
 - [Qt](https://www.qt.io/) — GNU Lesser General Public License v3.0 / GNU General Public License v3.0
 - [FFmpeg](https://ffmpeg.org/) — GNU General Public License v3.0
+- [Music Tag Web](https://github.com/xhongc/music-tag-web) — GNU General Public License v3.0（多源音乐信息检索设计参考）
 - [FluidSynth](https://www.fluidsynth.org/) — GNU Lesser General Public License v2.1 or later（仅 MIDI 版）
 - [TinyMidiLoader](https://github.com/schellingb/TinySoundFont) — zlib License（仅 MIDI 版）
 - [libsndfile](https://libsndfile.github.io/libsndfile/) — GNU Lesser General Public License v2.1 or later（仅 MIDI 版）

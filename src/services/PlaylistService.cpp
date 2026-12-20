@@ -1,6 +1,7 @@
 #include "PlaylistService.h"
 #include "AppControllerInternal.h"
 #include "LibraryService.h"
+#include "LyricsService.h"
 #include "MetadataDiff.h"
 #include "PlaybackService.h"
 #include "library/IndependentDatabase.h"
@@ -742,6 +743,76 @@ qint64 PlaylistService::addTrackToLibrary(qint64 localId)
     emit notice(added ? QStringLiteral("《%1》已加入音乐库").arg(row.title)
                       : QStringLiteral("《%1》已在音乐库中，已建立关联").arg(row.title));
     return libId;
+}
+
+bool PlaylistService::applyOnlineMetadata(qint64 playlistId, qint64 trackId,
+                                         const QString &title, const QString &artist,
+                                         const QString &album, const QByteArray &coverData,
+                                         const QString &coverMime, const QString &lyrics,
+                                         QString *error)
+{
+    IndependentDatabase *idb = independentDatabase(playlistId);
+    if (!idb) {
+        if (error)
+            *error = QStringLiteral("独立歌单不可用");
+        return false;
+    }
+    const TrackRecord row = idb->track(trackId);
+    if (row.id <= 0) {
+        if (error)
+            *error = QStringLiteral("曲目不存在");
+        return false;
+    }
+
+    bool changed = false;
+    if (row.libraryId > 0 && m_library) {
+        if (!m_library->applyOnlineMetadata(row.libraryId, title, artist, album,
+                                            coverData, coverMime, lyrics, error))
+            return false;
+        changed = true;
+    } else {
+        TrackRecord updated = row;
+        if (!title.isEmpty()) {
+            updated.title = title;
+            changed = true;
+        }
+        if (!artist.isEmpty()) {
+            updated.artist = artist;
+            changed = true;
+        }
+        if (!album.isEmpty()) {
+            updated.album = album;
+            changed = true;
+        }
+        if (changed && !idb->updateMetadata(trackId, updated)) {
+            if (error)
+                *error = idb->lastError();
+            return false;
+        }
+        if (!coverData.isEmpty()
+            && idb->saveCover(QFileInfo(row.path).fileName(), coverData,
+                              coverMime.isEmpty() ? QStringLiteral("image/jpeg") : coverMime))
+            changed = true;
+        const QString cleanLyrics = lyrics.trimmed();
+        if (!cleanLyrics.isEmpty()
+            && idb->saveLyrics(trackId, LyricsService::formatOf(cleanLyrics), cleanLyrics))
+            changed = true;
+    }
+
+    if (!changed)
+        return false;
+
+    if (m_currentIsIndependent && m_currentId == playlistId)
+        refreshCurrentIndependent();
+    if (m_playback) {
+        const TrackRecord enriched = idb->track(trackId);
+        if (enriched.id > 0) {
+            const QString filename = QFileInfo(enriched.path).fileName();
+            m_playback->replaceOriginTrack(static_cast<PlaybackOrigin *>(idb), filename,
+                                           idb->toPlaybackTrack(enriched));
+        }
+    }
+    return true;
 }
 
 bool PlaylistService::playAll()

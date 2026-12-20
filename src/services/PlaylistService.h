@@ -84,6 +84,11 @@ public:
     /*! 把独立歌单里的一行对应的文件加入音乐库，并在独立库里登记音乐库曲目 id。
         成功返回音乐库曲目 id；文件不可用、无法识别或写入失败返回 -1。 */
     Q_INVOKABLE qint64 addTrackToLibrary(qint64 localId);
+    /*! 将在线检索结果应用到某张独立歌单的曲目；已关联音乐库的曲目转交音乐库更新。 */
+    bool applyOnlineMetadata(qint64 playlistId, qint64 trackId, const QString &title,
+                             const QString &artist, const QString &album,
+                             const QByteArray &coverData, const QString &coverMime,
+                             const QString &lyrics, QString *error = nullptr);
 
     /*! 清理当前独立歌单数据库里全部不可用行（包括手动移除的与文件缺失的），
         返回删除行数。只动数据库缓存，不碰目录里的音频文件。 */

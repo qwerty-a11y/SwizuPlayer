@@ -35,6 +35,8 @@ Item {
     signal menuRequested(var items, real sceneX, real sceneY)
     /*! 查看曲目属性 */
     signal propertiesRequested(int trackId)
+    /*! 请求打开在线音乐信息检索 */
+    signal metadataSearchRequested(int trackId, var meta)
 
     ColumnLayout {
         anchors.fill: parent
@@ -436,6 +438,9 @@ Item {
                     })(extraActions[ai]);
                 }
 
+                items.push({ label: "在线检索音乐信息…", action: function() {
+                    root.metadataSearchRequested(row.trackId, row);
+                } });
                 items.push({ label: "属性", action: function() { root.propertiesRequested(row.trackId); } });
                 items.push({ label: "编辑曲目信息", action: function() { root.openEditor(index); } });
                 items.push({ label: "从库中删除", danger: true, action: function() {

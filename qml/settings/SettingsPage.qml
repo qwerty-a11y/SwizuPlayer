@@ -1201,6 +1201,7 @@ Item {
                         text: "本软件以 GNU General Public License v3.0 协议开源，并使用了以下开源项目：\n"
                             + "• Qt — GNU Lesser General Public License v3.0 / GNU General Public License v3.0\n"
                             + "• FFmpeg — GNU General Public License v3.0\n"
+                            + "• Music Tag Web — GNU General Public License v3.0（多源音乐信息检索参考）\n"
                             + "• Material Icons — Apache License 2.0\n"
                             + "• 拖拽排序结构参考 agateau 的 Drag'n'drop 系列 — CC BY-SA"
                             + "\n• 部分图标素材：阿里巴巴矢量图标库（iconfont）— https://www.iconfont.cn/"

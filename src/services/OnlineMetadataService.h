@@ -1,0 +1,129 @@
+#pragma once
+
+#include <QNetworkAccessManager>
+#include <QNetworkRequest>
+#include <QObject>
+#include <QPointer>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QVector>
+
+#include <functional>
+
+class QNetworkReply;
+class LibraryService;
+class PlaylistService;
+
+/*! 内置的在线音乐信息检索。
+
+    参考 Music Tag Web 的多源检索思路，在客户端直接向 QQ 音乐、网易云音乐与酷狗音乐
+    的公开搜索服务查询曲目资料，并把用户选中的标题、艺人、专辑、封面与歌词写回
+    播放器自己的资料库或独立歌单缓存；不改写原音频文件。 */
+class OnlineMetadataService : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool searching READ searching NOTIFY searchingChanged)
+    Q_PROPERTY(bool applying READ applying NOTIFY applyingChanged)
+    Q_PROPERTY(QVariantList results READ results NOTIFY resultsChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+public:
+    explicit OnlineMetadataService(LibraryService *library, PlaylistService *playlists,
+                                   QObject *parent = nullptr);
+
+    bool searching() const { return m_pending > 0; }
+    bool applying() const { return m_applying; }
+    QVariantList results() const { return m_results; }
+    QString status() const { return m_status; }
+
+    /*! source 可为 all / qq / netease / kugou；hintTitle 等用于对结果排序。 */
+    Q_INVOKABLE void search(const QString &keyword, const QString &source,
+                            const QString &hintTitle, const QString &hintArtist,
+                            const QString &hintAlbum);
+    Q_INVOKABLE void reset();
+
+    /*! 应用一条检索结果到音乐库曲目或独立歌单曲目。fields 中五项默认均启用。 */
+    Q_INVOKABLE void applyToTrack(qint64 trackId, bool independent, qint64 playlistId,
+                                  const QVariantMap &choice, const QVariantMap &fields);
+
+signals:
+    void searchingChanged();
+    void applyingChanged();
+    void resultsChanged();
+    void statusChanged();
+    void notice(const QString &text);
+    void applied(bool independent, qint64 playlistId, qint64 trackId);
+
+private:
+    struct Candidate {
+        QString source;
+        QString sourceName;
+        QString id;
+        QString title;
+        QString artist;
+        QString album;
+        QString coverUrl;
+        int durationSec = 0;
+        int score = 0;
+        int sourceRank = 0;
+        int sourceOrder = 0;
+    };
+
+    using ReplyHandler = std::function<void(QNetworkReply *, bool)>;
+
+    QNetworkRequest makeRequest(const QUrl &url, const QByteArray &referer) const;
+    void trackedGet(int generation, const QUrl &url, const QByteArray &referer,
+                    ReplyHandler handler);
+    void trackedPost(int generation, const QUrl &url, const QByteArray &referer,
+                     const QByteArray &body, ReplyHandler handler);
+    void beginPending();
+    void endPending(int generation);
+    void finalizeSearch(int generation);
+    void setStatus(const QString &text);
+    Candidate *findCandidate(const QString &source, const QString &id);
+    int scoreCandidate(const Candidate &candidate) const;
+
+    void startQqSearch(int generation, const QString &keyword);
+    void startNetEaseSearch(int generation, const QString &keyword);
+    void startKugouSearch(int generation, const QString &keyword);
+
+    void requestApplyCover(const QString &url, const QString &source);
+    void requestApplyLyrics(const QString &source, const QString &id);
+    void finishApplyPart();
+    void finishApply();
+
+    QNetworkAccessManager m_nam;
+    LibraryService *m_library = nullptr;
+    PlaylistService *m_playlists = nullptr;
+
+    QVariantList m_results;
+    QVector<Candidate> m_candidates;
+    QVector<QPointer<QNetworkReply>> m_searchReplies;
+    QString m_status;
+    QString m_keyword;
+    QString m_hintTitle;
+    QString m_hintArtist;
+    QString m_hintAlbum;
+    int m_generation = 0;
+    int m_pending = 0;
+    int m_failures = 0;
+
+    bool m_applying = false;
+    qint64 m_applyTrackId = -1;
+    bool m_applyIndependent = false;
+    qint64 m_applyPlaylistId = -1;
+    bool m_wantTitle = false;
+    bool m_wantArtist = false;
+    bool m_wantAlbum = false;
+    bool m_wantCover = false;
+    bool m_wantLyrics = false;
+    QString m_applyTitle;
+    QString m_applyArtist;
+    QString m_applyAlbum;
+    QByteArray m_applyCover;
+    QString m_applyCoverMime;
+    QString m_applyLyrics;
+    QStringList m_applyNotes;
+    int m_applyPending = 0;
+    QVector<QPointer<QNetworkReply>> m_applyReplies;
+};

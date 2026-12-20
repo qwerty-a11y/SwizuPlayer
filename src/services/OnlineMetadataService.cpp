@@ -1,0 +1,742 @@
+#include "OnlineMetadataService.h"
+
+#include "LibraryService.h"
+#include "PlaylistService.h"
+
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QMimeDatabase>
+#include <QNetworkReply>
+#include <QRegularExpression>
+#include <QStringList>
+#include <QUrlQuery>
+
+#include <algorithm>
+
+namespace {
+
+constexpr int kRequestTimeoutMs = 10000;
+
+QString normalizedText(const QString &text)
+{
+    QString out = text.trimmed().toCaseFolded();
+    out.remove(QRegularExpression(QStringLiteral("\\s+")));
+    return out;
+}
+
+int matchScore(const QString &left, const QString &right)
+{
+    const QString a = normalizedText(left);
+    const QString b = normalizedText(right);
+    if (a.isEmpty() || b.isEmpty())
+        return 0;
+    if (a == b)
+        return 2;
+    if (a.contains(b) || b.contains(a))
+        return 1;
+    return 0;
+}
+
+int artistMatchScore(const QString &hint, const QString &artist)
+{
+    static const QRegularExpression separators(QStringLiteral("[、,，/&;；]+"));
+    const QStringList hintParts = hint.split(separators, Qt::SkipEmptyParts);
+    const QStringList artistParts = artist.split(separators, Qt::SkipEmptyParts);
+    if (hintParts.isEmpty() || artistParts.isEmpty())
+        return 0;
+    int best = 0;
+    for (const QString &h : hintParts) {
+        for (const QString &a : artistParts)
+            best = std::max(best, matchScore(h, a));
+    }
+    if (best == 0 && matchScore(hint, artist) > 0)
+        best = 1;
+    return best;
+}
+
+QString cleanText(QString text)
+{
+    text.replace(QRegularExpression(QStringLiteral("<[^>]*>")), QString());
+    return text.simplified();
+}
+
+QString normalizedCoverUrl(QString url)
+{
+    url = url.trimmed();
+    if (url.startsWith(QStringLiteral("//")))
+        url.prepend(QStringLiteral("https:"));
+    else if (url.startsWith(QStringLiteral("http://")))
+        url.replace(0, 7, QStringLiteral("https://"));
+    return url;
+}
+
+QString decodeHtmlEntities(QString text)
+{
+    static const QRegularExpression decimal(QStringLiteral("&#(\\d+);"));
+    QString out;
+    out.reserve(text.size());
+    int last = 0;
+    auto it = decimal.globalMatch(text);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        out += text.mid(last, m.capturedStart() - last);
+        bool ok = false;
+        const uint code = m.captured(1).toUInt(&ok);
+        if (ok && code > 0 && code <= 0x10FFFF)
+            out += QString::fromUcs4(&code, 1);
+        last = m.capturedEnd();
+    }
+    out += text.mid(last);
+    out.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
+    out.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
+    out.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+    out.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
+    out.replace(QStringLiteral("&nbsp;"), QStringLiteral(" "));
+    out.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    return out;
+}
+
+QByteArray refererForSource(const QString &source)
+{
+    if (source == QLatin1String("qq"))
+        return QByteArrayLiteral("https://y.qq.com/");
+    if (source == QLatin1String("netease"))
+        return QByteArrayLiteral("https://music.163.com/");
+    if (source == QLatin1String("kugou"))
+        return QByteArrayLiteral("https://www.kugou.com/");
+    return {};
+}
+
+} // namespace
+
+OnlineMetadataService::OnlineMetadataService(LibraryService *library, PlaylistService *playlists,
+                                             QObject *parent)
+    : QObject(parent)
+    , m_library(library)
+    , m_playlists(playlists)
+{
+}
+
+QNetworkRequest OnlineMetadataService::makeRequest(const QUrl &url, const QByteArray &referer) const
+{
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader,
+                  QStringLiteral("Mozilla/5.0 (Windows NT 10.0; Win64; x64) ")
+                      + QStringLiteral("AppleWebKit/537.36 (KHTML, like Gecko) ")
+                      + QStringLiteral("Chrome/124.0 Safari/537.36"));
+    req.setRawHeader("Accept", "application/json,text/plain,*/*");
+    if (!referer.isEmpty())
+        req.setRawHeader("Referer", referer);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                     QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setTransferTimeout(kRequestTimeoutMs);
+    return req;
+}
+
+void OnlineMetadataService::trackedGet(int generation, const QUrl &url,
+                                       const QByteArray &referer, ReplyHandler handler)
+{
+    beginPending();
+    QNetworkReply *reply = m_nam.get(makeRequest(url, referer));
+    m_searchReplies.append(reply);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, generation, handler = std::move(handler)]() {
+        if (generation != m_generation) {
+            reply->deleteLater();
+            return;
+        }
+        const bool ok = reply->error() == QNetworkReply::NoError;
+        if (!ok)
+            ++m_failures;
+        handler(reply, ok);
+        reply->deleteLater();
+        endPending(generation);
+    });
+}
+
+void OnlineMetadataService::trackedPost(int generation, const QUrl &url,
+                                        const QByteArray &referer, const QByteArray &body,
+                                        ReplyHandler handler)
+{
+    beginPending();
+    QNetworkRequest req = makeRequest(url, referer);
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json; charset=UTF-8"));
+    QNetworkReply *reply = m_nam.post(req, body);
+    m_searchReplies.append(reply);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, generation, handler = std::move(handler)]() {
+        if (generation != m_generation) {
+            reply->deleteLater();
+            return;
+        }
+        const bool ok = reply->error() == QNetworkReply::NoError;
+        if (!ok)
+            ++m_failures;
+        handler(reply, ok);
+        reply->deleteLater();
+        endPending(generation);
+    });
+}
+
+void OnlineMetadataService::beginPending()
+{
+    if (m_pending++ == 0)
+        emit searchingChanged();
+}
+
+void OnlineMetadataService::endPending(int generation)
+{
+    if (generation != m_generation || m_pending <= 0)
+        return;
+    --m_pending;
+    if (m_pending == 0) {
+        finalizeSearch(generation);
+        emit searchingChanged();
+    }
+}
+
+void OnlineMetadataService::setStatus(const QString &text)
+{
+    if (m_status == text)
+        return;
+    m_status = text;
+    emit statusChanged();
+}
+
+OnlineMetadataService::Candidate *OnlineMetadataService::findCandidate(const QString &source,
+                                                                        const QString &id)
+{
+    for (Candidate &candidate : m_candidates) {
+        if (candidate.source == source && candidate.id == id)
+            return &candidate;
+    }
+    return nullptr;
+}
+
+int OnlineMetadataService::scoreCandidate(const Candidate &candidate) const
+{
+    const int titleScore = m_hintTitle.isEmpty() ? matchScore(m_keyword, candidate.title)
+                                                  : matchScore(m_hintTitle, candidate.title);
+    int artistScore = m_hintArtist.isEmpty() ? matchScore(m_keyword, candidate.artist)
+                                              : artistMatchScore(m_hintArtist, candidate.artist);
+    if (!m_hintArtist.isEmpty() && artistScore == 0)
+        artistScore = -2;
+    const int albumScore = m_hintAlbum.isEmpty() ? 0 : matchScore(m_hintAlbum, candidate.album);
+    int score = titleScore + artistScore + albumScore;
+    if (m_hintTitle.isEmpty() && !m_keyword.isEmpty()) {
+        const QString joined = normalizedText(candidate.title + candidate.artist);
+        if (joined.contains(normalizedText(m_keyword)))
+            score += 2;
+    }
+    return score;
+}
+
+void OnlineMetadataService::reset()
+{
+    ++m_generation;
+    for (const QPointer<QNetworkReply> &reply : m_searchReplies) {
+        if (reply)
+            reply->abort();
+    }
+    m_searchReplies.clear();
+    if (m_pending != 0) {
+        m_pending = 0;
+        emit searchingChanged();
+    }
+    m_candidates.clear();
+    if (!m_results.isEmpty()) {
+        m_results.clear();
+        emit resultsChanged();
+    }
+    setStatus(QString());
+}
+
+void OnlineMetadataService::search(const QString &keyword, const QString &source,
+                                   const QString &hintTitle, const QString &hintArtist,
+                                   const QString &hintAlbum)
+{
+    reset();
+    const QString q = keyword.trimmed();
+    if (q.isEmpty()) {
+        setStatus(QStringLiteral("请输入要检索的歌曲、歌手或专辑"));
+        return;
+    }
+    ++m_generation;
+    const int generation = m_generation;
+    m_keyword = q;
+    m_hintTitle = hintTitle.trimmed();
+    m_hintArtist = hintArtist.trimmed();
+    m_hintAlbum = hintAlbum.trimmed();
+    m_failures = 0;
+    setStatus(QStringLiteral("正在检索音乐信息…"));
+
+    const QString src = source.trimmed().toLower();
+    const bool all = src.isEmpty() || src == QLatin1String("all");
+    if (all || src == QLatin1String("qq"))
+        startQqSearch(generation, q);
+    if (all || src == QLatin1String("netease"))
+        startNetEaseSearch(generation, q);
+    if (all || src == QLatin1String("kugou"))
+        startKugouSearch(generation, q);
+
+    if (m_pending == 0 && m_failures == 0)
+        setStatus(QStringLiteral("未知的检索来源"));
+}
+
+void OnlineMetadataService::startQqSearch(int generation, const QString &keyword)
+{
+    QUrl url(QStringLiteral("https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("key"), keyword);
+    query.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+    query.addQueryItem(QStringLiteral("inCharset"), QStringLiteral("utf-8"));
+    query.addQueryItem(QStringLiteral("outCharset"), QStringLiteral("utf-8"));
+    url.setQuery(query);
+
+    trackedGet(generation, url, QByteArrayLiteral("https://y.qq.com/"),
+               [this, generation](QNetworkReply *reply, bool ok) {
+        if (!ok)
+            return;
+        const QJsonObject root = QJsonDocument::fromJson(reply->readAll()).object();
+        const QJsonArray items = root.value(QStringLiteral("data")).toObject()
+                                     .value(QStringLiteral("song")).toObject()
+                                     .value(QStringLiteral("itemlist")).toArray();
+        int seq = 0;
+        for (const QJsonValue &value : items) {
+            if (seq >= 8)
+                break;
+            const QJsonObject item = value.toObject();
+            const QString mid = item.value(QStringLiteral("mid")).toString();
+            if (mid.isEmpty())
+                continue;
+            Candidate candidate;
+            candidate.source = QStringLiteral("qq");
+            candidate.sourceName = QStringLiteral("QQ音乐");
+            candidate.id = mid;
+            candidate.title = cleanText(item.value(QStringLiteral("name")).toString());
+            candidate.artist = cleanText(item.value(QStringLiteral("singer")).toString());
+            candidate.sourceRank = 0;
+            candidate.sourceOrder = seq++;
+            m_candidates.append(candidate);
+
+            const qint64 songId = item.value(QStringLiteral("id")).toVariant().toLongLong();
+            QJsonObject param;
+            param.insert(QStringLiteral("song_id"), QJsonValue::fromVariant(songId));
+            param.insert(QStringLiteral("song_mid"), mid);
+            param.insert(QStringLiteral("song_type"), 0);
+            QJsonObject comm;
+            comm.insert(QStringLiteral("ct"), 19);
+            comm.insert(QStringLiteral("cv"), 1845);
+            comm.insert(QStringLiteral("uin"), QStringLiteral("0"));
+            QJsonObject detail;
+            detail.insert(QStringLiteral("module"), QStringLiteral("music.pf_song_detail_svr"));
+            detail.insert(QStringLiteral("method"), QStringLiteral("get_song_detail"));
+            detail.insert(QStringLiteral("param"), param);
+            QJsonObject payload;
+            payload.insert(QStringLiteral("comm"), comm);
+            payload.insert(QStringLiteral("get_song_detail"), detail);
+            trackedPost(generation, QUrl(QStringLiteral("https://u.y.qq.com/cgi-bin/musicu.fcg")),
+                        QByteArrayLiteral("https://y.qq.com/"),
+                        QJsonDocument(payload).toJson(QJsonDocument::Compact),
+                        [this, mid](QNetworkReply *detailReply, bool detailOk) {
+                if (!detailOk)
+                    return;
+                const QJsonObject root = QJsonDocument::fromJson(detailReply->readAll()).object();
+                const QJsonObject info = root.value(QStringLiteral("get_song_detail")).toObject()
+                                              .value(QStringLiteral("data")).toObject()
+                                              .value(QStringLiteral("track_info")).toObject();
+                if (info.isEmpty())
+                    return;
+                Candidate *candidate = findCandidate(QStringLiteral("qq"), mid);
+                if (!candidate)
+                    return;
+                const QString title = cleanText(info.value(QStringLiteral("title")).toString());
+                if (!title.isEmpty())
+                    candidate->title = title;
+                QStringList singers;
+                for (const QJsonValue &singer : info.value(QStringLiteral("singer")).toArray()) {
+                    const QString name = singer.toObject().value(QStringLiteral("name")).toString();
+                    if (!name.isEmpty())
+                        singers.append(name);
+                }
+                if (!singers.isEmpty())
+                    candidate->artist = singers.join(QStringLiteral(" / "));
+                const QJsonObject album = info.value(QStringLiteral("album")).toObject();
+                const QString albumTitle = cleanText(album.value(QStringLiteral("title")).toString());
+                if (!albumTitle.isEmpty())
+                    candidate->album = albumTitle;
+                const QString albumMid = album.value(QStringLiteral("mid")).toString();
+                if (!albumMid.isEmpty())
+                    candidate->coverUrl = QStringLiteral("https://y.qq.com/music/photo_new/T002R300x300M000%1.jpg").arg(albumMid);
+                candidate->durationSec = info.value(QStringLiteral("interval")).toInt();
+            });
+        }
+    });
+}
+
+void OnlineMetadataService::startNetEaseSearch(int generation, const QString &keyword)
+{
+    QUrl url(QStringLiteral("https://music.163.com/api/cloudsearch/pc"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("s"), keyword);
+    query.addQueryItem(QStringLiteral("type"), QStringLiteral("1"));
+    query.addQueryItem(QStringLiteral("limit"), QStringLiteral("10"));
+    query.addQueryItem(QStringLiteral("offset"), QStringLiteral("0"));
+    url.setQuery(query);
+    trackedGet(generation, url, QByteArrayLiteral("https://music.163.com/"),
+               [this](QNetworkReply *reply, bool ok) {
+        if (!ok)
+            return;
+        const QJsonArray songs = QJsonDocument::fromJson(reply->readAll()).object()
+                                     .value(QStringLiteral("result")).toObject()
+                                     .value(QStringLiteral("songs")).toArray();
+        int seq = 0;
+        for (const QJsonValue &value : songs) {
+            const QJsonObject song = value.toObject();
+            Candidate candidate;
+            candidate.source = QStringLiteral("netease");
+            candidate.sourceName = QStringLiteral("网易云音乐");
+            candidate.id = song.value(QStringLiteral("id")).toVariant().toString();
+            if (candidate.id.isEmpty())
+                continue;
+            candidate.title = cleanText(song.value(QStringLiteral("name")).toString());
+            QStringList artists;
+            const QJsonArray ar = song.contains(QStringLiteral("ar"))
+                                      ? song.value(QStringLiteral("ar")).toArray()
+                                      : song.value(QStringLiteral("artists")).toArray();
+            for (const QJsonValue &artist : ar) {
+                const QString name = artist.toObject().value(QStringLiteral("name")).toString();
+                if (!name.isEmpty())
+                    artists.append(name);
+            }
+            candidate.artist = artists.join(QStringLiteral(" / "));
+            const QJsonObject album = song.contains(QStringLiteral("al"))
+                                          ? song.value(QStringLiteral("al")).toObject()
+                                          : song.value(QStringLiteral("album")).toObject();
+            candidate.album = cleanText(album.value(QStringLiteral("name")).toString());
+            candidate.coverUrl = normalizedCoverUrl(album.value(QStringLiteral("picUrl")).toString());
+            const double durationMs = song.contains(QStringLiteral("dt"))
+                                          ? song.value(QStringLiteral("dt")).toDouble()
+                                          : song.value(QStringLiteral("duration")).toDouble();
+            candidate.durationSec = qRound(durationMs / 1000.0);
+            candidate.sourceRank = 1;
+            candidate.sourceOrder = seq++;
+            m_candidates.append(candidate);
+        }
+    });
+}
+
+void OnlineMetadataService::startKugouSearch(int generation, const QString &keyword)
+{
+    QUrl url(QStringLiteral("http://mobilecdn.kugou.com/api/v3/search/song"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+    query.addQueryItem(QStringLiteral("keyword"), keyword);
+    query.addQueryItem(QStringLiteral("page"), QStringLiteral("1"));
+    query.addQueryItem(QStringLiteral("pagesize"), QStringLiteral("10"));
+    query.addQueryItem(QStringLiteral("showtype"), QStringLiteral("1"));
+    url.setQuery(query);
+    trackedGet(generation, url, QByteArrayLiteral("http://m.kugou.com/"),
+               [this, generation](QNetworkReply *reply, bool ok) {
+        if (!ok)
+            return;
+        const QJsonArray songs = QJsonDocument::fromJson(reply->readAll()).object()
+                                     .value(QStringLiteral("data")).toObject()
+                                     .value(QStringLiteral("info")).toArray();
+        int seq = 0;
+        for (const QJsonValue &value : songs) {
+            const QJsonObject song = value.toObject();
+            const QString hash = song.value(QStringLiteral("hash")).toString();
+            if (hash.isEmpty())
+                continue;
+            Candidate candidate;
+            candidate.source = QStringLiteral("kugou");
+            candidate.sourceName = QStringLiteral("酷狗音乐");
+            candidate.id = hash;
+            candidate.title = cleanText(song.value(QStringLiteral("songname")).toString());
+            if (candidate.title.isEmpty())
+                candidate.title = cleanText(song.value(QStringLiteral("filename")).toString());
+            candidate.artist = cleanText(song.value(QStringLiteral("singername")).toString());
+            candidate.album = cleanText(song.value(QStringLiteral("album_name")).toString());
+            candidate.durationSec = song.value(QStringLiteral("duration")).toInt();
+            candidate.sourceRank = 2;
+            candidate.sourceOrder = seq++;
+            m_candidates.append(candidate);
+
+            QUrl infoUrl(QStringLiteral("http://m.kugou.com/app/i/getSongInfo.php"));
+            QUrlQuery infoQuery;
+            infoQuery.addQueryItem(QStringLiteral("cmd"), QStringLiteral("playInfo"));
+            infoQuery.addQueryItem(QStringLiteral("hash"), hash);
+            infoUrl.setQuery(infoQuery);
+            trackedGet(generation, infoUrl, QByteArrayLiteral("http://m.kugou.com/"),
+                       [this, hash](QNetworkReply *infoReply, bool infoOk) {
+                if (!infoOk)
+                    return;
+                const QJsonObject info = QJsonDocument::fromJson(infoReply->readAll()).object();
+                Candidate *candidate = findCandidate(QStringLiteral("kugou"), hash);
+                if (!candidate)
+                    return;
+                QString cover = info.value(QStringLiteral("album_img")).toString();
+                if (cover.isEmpty()) {
+                    cover = info.value(QStringLiteral("trans_param")).toObject()
+                                .value(QStringLiteral("union_cover")).toString();
+                }
+                if (!cover.isEmpty()) {
+                    cover.replace(QStringLiteral("{size}"), QStringLiteral("400"));
+                    candidate->coverUrl = normalizedCoverUrl(cover);
+                }
+            });
+        }
+    });
+}
+
+void OnlineMetadataService::finalizeSearch(int generation)
+{
+    if (generation != m_generation)
+        return;
+    for (Candidate &candidate : m_candidates)
+        candidate.score = scoreCandidate(candidate);
+    std::stable_sort(m_candidates.begin(), m_candidates.end(),
+                     [](const Candidate &a, const Candidate &b) {
+        if (a.score != b.score)
+            return a.score > b.score;
+        if (a.sourceRank != b.sourceRank)
+            return a.sourceRank < b.sourceRank;
+        return a.sourceOrder < b.sourceOrder;
+    });
+
+    QVariantList out;
+    out.reserve(m_candidates.size());
+    for (const Candidate &candidate : m_candidates) {
+        QVariantMap item;
+        item.insert(QStringLiteral("source"), candidate.source);
+        item.insert(QStringLiteral("sourceName"), candidate.sourceName);
+        item.insert(QStringLiteral("id"), candidate.id);
+        item.insert(QStringLiteral("title"), candidate.title);
+        item.insert(QStringLiteral("artist"), candidate.artist);
+        item.insert(QStringLiteral("album"), candidate.album);
+        item.insert(QStringLiteral("coverUrl"), candidate.coverUrl);
+        item.insert(QStringLiteral("durationSec"), candidate.durationSec);
+        item.insert(QStringLiteral("score"), candidate.score);
+        out.append(item);
+    }
+    m_results = out;
+    emit resultsChanged();
+    if (out.isEmpty()) {
+        if (m_failures > 0)
+            setStatus(QStringLiteral("未找到匹配结果，部分音乐源请求失败，请检查网络后重试"));
+        else
+            setStatus(QStringLiteral("未找到匹配结果，可以修改关键词或切换来源"));
+    } else {
+        setStatus(QStringLiteral("找到 %1 条结果").arg(out.size()));
+    }
+}
+
+void OnlineMetadataService::applyToTrack(qint64 trackId, bool independent, qint64 playlistId,
+                                         const QVariantMap &choice, const QVariantMap &fields)
+{
+    if (m_applying) {
+        emit notice(QStringLiteral("正在应用上一条检索结果，请稍候"));
+        return;
+    }
+    if (trackId <= 0) {
+        emit notice(QStringLiteral("无效的曲目"));
+        return;
+    }
+    const QString source = choice.value(QStringLiteral("source")).toString();
+    const QString id = choice.value(QStringLiteral("id")).toString();
+    if (source.isEmpty() || id.isEmpty()) {
+        emit notice(QStringLiteral("请先选择一条检索结果"));
+        return;
+    }
+
+    m_wantTitle = fields.value(QStringLiteral("title"), true).toBool();
+    m_wantArtist = fields.value(QStringLiteral("artist"), true).toBool();
+    m_wantAlbum = fields.value(QStringLiteral("album"), true).toBool();
+    m_wantCover = fields.value(QStringLiteral("cover"), true).toBool();
+    m_wantLyrics = fields.value(QStringLiteral("lyrics"), true).toBool();
+    if (!m_wantTitle && !m_wantArtist && !m_wantAlbum && !m_wantCover && !m_wantLyrics) {
+        emit notice(QStringLiteral("请至少选择一个要应用的项目"));
+        return;
+    }
+
+    m_applyTrackId = trackId;
+    m_applyIndependent = independent;
+    m_applyPlaylistId = playlistId;
+    m_applyTitle = m_wantTitle ? choice.value(QStringLiteral("title")).toString().trimmed() : QString();
+    m_applyArtist = m_wantArtist ? choice.value(QStringLiteral("artist")).toString().trimmed() : QString();
+    m_applyAlbum = m_wantAlbum ? choice.value(QStringLiteral("album")).toString().trimmed() : QString();
+    m_applyCover.clear();
+    m_applyCoverMime.clear();
+    m_applyLyrics.clear();
+    m_applyNotes.clear();
+    m_applyPending = 0;
+    m_applyReplies.clear();
+    m_applying = true;
+    emit applyingChanged();
+
+    if (m_wantCover) {
+        const QString coverUrl = choice.value(QStringLiteral("coverUrl")).toString().trimmed();
+        if (coverUrl.isEmpty())
+            m_applyNotes.append(QStringLiteral("该结果没有可用封面"));
+        else
+            requestApplyCover(coverUrl, source);
+    }
+    if (m_wantLyrics)
+        requestApplyLyrics(source, id);
+
+    if (m_applyPending == 0)
+        finishApply();
+}
+
+void OnlineMetadataService::requestApplyCover(const QString &url, const QString &source)
+{
+    ++m_applyPending;
+    QNetworkReply *reply = m_nam.get(makeRequest(QUrl(url), refererForSource(source)));
+    m_applyReplies.append(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        QByteArray bytes;
+        if (reply->error() == QNetworkReply::NoError)
+            bytes = reply->readAll();
+        if (bytes.isEmpty() || bytes.size() > 12 * 1024 * 1024) {
+            m_applyNotes.append(QStringLiteral("封面获取失败"));
+        } else {
+            QImage image;
+            if (!image.loadFromData(bytes)) {
+                m_applyNotes.append(QStringLiteral("封面图片无法识别"));
+            } else {
+                m_applyCover = bytes;
+                m_applyCoverMime = QMimeDatabase().mimeTypeForData(bytes).name();
+            }
+        }
+        reply->deleteLater();
+        finishApplyPart();
+    });
+}
+
+void OnlineMetadataService::requestApplyLyrics(const QString &source, const QString &id)
+{
+    QUrl url;
+    QByteArray referer;
+    if (source == QLatin1String("qq")) {
+        url = QUrl(QStringLiteral("https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg"));
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("g_tk"), QStringLiteral("5381"));
+        query.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+        query.addQueryItem(QStringLiteral("inCharset"), QStringLiteral("utf-8"));
+        query.addQueryItem(QStringLiteral("outCharset"), QStringLiteral("utf-8"));
+        query.addQueryItem(QStringLiteral("notice"), QStringLiteral("0"));
+        query.addQueryItem(QStringLiteral("platform"), QStringLiteral("h5"));
+        query.addQueryItem(QStringLiteral("needNewCode"), QStringLiteral("1"));
+        query.addQueryItem(QStringLiteral("ct"), QStringLiteral("121"));
+        query.addQueryItem(QStringLiteral("cv"), QStringLiteral("0"));
+        query.addQueryItem(QStringLiteral("songmid"), id);
+        url.setQuery(query);
+        referer = QByteArrayLiteral("https://y.qq.com/");
+    } else if (source == QLatin1String("netease")) {
+        url = QUrl(QStringLiteral("https://music.163.com/api/song/lyric"));
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("id"), id);
+        query.addQueryItem(QStringLiteral("lv"), QStringLiteral("-1"));
+        query.addQueryItem(QStringLiteral("kv"), QStringLiteral("-1"));
+        query.addQueryItem(QStringLiteral("tv"), QStringLiteral("-1"));
+        url.setQuery(query);
+        referer = QByteArrayLiteral("https://music.163.com/");
+    } else if (source == QLatin1String("kugou")) {
+        url = QUrl(QStringLiteral("http://m.kugou.com/app/i/krc.php"));
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("cmd"), QStringLiteral("100"));
+        query.addQueryItem(QStringLiteral("timelength"), QStringLiteral("999999"));
+        query.addQueryItem(QStringLiteral("hash"), id);
+        url.setQuery(query);
+        referer = QByteArrayLiteral("http://m.kugou.com/");
+    } else {
+        m_applyNotes.append(QStringLiteral("该来源不支持获取歌词"));
+        return;
+    }
+
+    ++m_applyPending;
+    QNetworkReply *reply = m_nam.get(makeRequest(url, referer));
+    m_applyReplies.append(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, source]() {
+        QString lyric;
+        if (reply->error() == QNetworkReply::NoError) {
+            const QByteArray data = reply->readAll();
+            if (source == QLatin1String("qq")) {
+                const QJsonObject root = QJsonDocument::fromJson(data).object();
+                const QByteArray encoded = root.value(QStringLiteral("lyric")).toString().toLatin1();
+                lyric = QString::fromUtf8(QByteArray::fromBase64(encoded));
+            } else if (source == QLatin1String("netease")) {
+                const QJsonObject root = QJsonDocument::fromJson(data).object();
+                lyric = root.value(QStringLiteral("lrc")).toObject()
+                            .value(QStringLiteral("lyric")).toString();
+            } else if (source == QLatin1String("kugou")) {
+                lyric = QString::fromUtf8(data);
+            }
+        }
+        lyric = decodeHtmlEntities(lyric).trimmed();
+        if (lyric.isEmpty())
+            m_applyNotes.append(QStringLiteral("歌词获取失败"));
+        else
+            m_applyLyrics = lyric;
+        reply->deleteLater();
+        finishApplyPart();
+    });
+}
+
+void OnlineMetadataService::finishApplyPart()
+{
+    if (m_applyPending <= 0)
+        return;
+    --m_applyPending;
+    if (m_applyPending == 0)
+        finishApply();
+}
+
+void OnlineMetadataService::finishApply()
+{
+    QString error;
+    bool ok = false;
+    if (m_applyIndependent) {
+        ok = m_playlists && m_playlists->applyOnlineMetadata(
+            m_applyPlaylistId, m_applyTrackId, m_applyTitle, m_applyArtist, m_applyAlbum,
+            m_applyCover, m_applyCoverMime, m_applyLyrics, &error);
+    } else {
+        ok = m_library && m_library->applyOnlineMetadata(
+            m_applyTrackId, m_applyTitle, m_applyArtist, m_applyAlbum,
+            m_applyCover, m_applyCoverMime, m_applyLyrics, &error);
+    }
+    m_applying = false;
+    emit applyingChanged();
+    if (!ok) {
+        emit notice(error.isEmpty() ? QStringLiteral("应用在线音乐信息失败")
+                                    : QStringLiteral("应用在线音乐信息失败：%1").arg(error));
+        return;
+    }
+
+    QStringList parts;
+    if (!m_applyTitle.isEmpty())
+        parts.append(QStringLiteral("标题"));
+    if (!m_applyArtist.isEmpty())
+        parts.append(QStringLiteral("艺人"));
+    if (!m_applyAlbum.isEmpty())
+        parts.append(QStringLiteral("专辑"));
+    if (!m_applyCover.isEmpty())
+        parts.append(QStringLiteral("封面"));
+    if (!m_applyLyrics.isEmpty())
+        parts.append(QStringLiteral("歌词"));
+
+    QString message;
+    if (parts.isEmpty())
+        message = QStringLiteral("没有获取到可应用的内容");
+    else
+        message = QStringLiteral("已应用在线音乐信息：%1").arg(parts.join(QStringLiteral("、")));
+    if (!m_applyNotes.isEmpty())
+        message += QStringLiteral("（%1）").arg(m_applyNotes.join(QStringLiteral("；")));
+    emit notice(message);
+    if (!parts.isEmpty())
+        emit applied(m_applyIndependent, m_applyPlaylistId, m_applyTrackId);
+}

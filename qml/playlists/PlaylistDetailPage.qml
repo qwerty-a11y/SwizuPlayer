@@ -26,6 +26,8 @@ Item {
     signal menuRequested(var items, real sceneX, real sceneY)
     /*! 查看曲目属性 */
     signal propertiesRequested(int trackId)
+    /*! 请求打开在线音乐信息检索 */
+    signal metadataSearchRequested(int trackId, var meta)
     /*! 请求打开挑歌单弹窗 */
     signal pickerRequested(var trackIds)
 
@@ -515,6 +517,9 @@ Item {
                 var items = [];
                 if (Playlists.currentIsIndependent) {
                     items.push({ label: "下一首播放", action: function() { Playlists.enqueueNext(row.trackId); } });
+                    items.push({ label: "在线检索音乐信息…", action: function() {
+                        root.metadataSearchRequested(row.trackId, row);
+                    } });
 
                     if (row.libraryId && row.libraryId > 0) {
                         /* 已加入音乐库：用音乐库曲目 id 加入库内歌单，独立歌单本身不接收引用 */
@@ -532,8 +537,11 @@ Item {
                     items = [
                         { label: "下一首播放", action: function() { Playback.enqueueNext(row.trackId); } },
                         { label: liked ? "取消收藏" : "收藏到我喜欢的音乐",
-                          action: function() { Playlists.toggleLike(row.trackId); } }
+                      action: function() { Playlists.toggleLike(row.trackId); } }
                     ];
+                    items.push({ label: "在线检索音乐信息…", action: function() {
+                        root.metadataSearchRequested(row.trackId, row);
+                    } });
 
                     /* 主机与格式各自声明自己能做什么，界面不需要认识任何具体能力 */
                     var extraActions = Plugins.trackActions(row.trackId);

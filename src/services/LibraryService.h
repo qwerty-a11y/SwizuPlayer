@@ -93,6 +93,11 @@ public:
     Q_INVOKABLE bool updateTrackMeta(qint64 trackId, const QString &title,
                                      const QString &artist, const QString &album);
     Q_INVOKABLE bool updateTrackCover(qint64 trackId, const QUrl &imageUrl);
+    /*! 应用在线检索到的曲目信息；空字段表示保留原值。封面字节与歌词直接写入资料库缓存。 */
+    bool applyOnlineMetadata(qint64 trackId, const QString &title, const QString &artist,
+                             const QString &album, const QByteArray &coverData,
+                             const QString &coverMime, const QString &lyrics,
+                             QString *error = nullptr);
 
     /*! 一首曲目的完整属性，供属性窗口显示。
 

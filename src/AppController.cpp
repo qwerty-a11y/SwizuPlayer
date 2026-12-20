@@ -18,6 +18,7 @@ AppController::AppController(QObject *parent)
     , m_lyrics(&m_db)
     , m_plugins(&m_db)
     , m_health(&m_db, &m_library, &m_playback)
+    , m_metadataSearch(&m_library, &m_playlists)
 {
     /* 播放器立在这里，其余服务只持有引用：谁拥有输出通道由组合根说了算 */
     m_player = new AudioPlayer(this);
@@ -88,6 +89,23 @@ AppController::AppController(QObject *parent)
     connect(&m_backup, &BackupService::dataReloaded, this, [this] {
         m_loudness.activate(m_loudness.context());
     });
+    /* 在线检索应用了歌词后，若改的是正在播放的曲目，让歌词视图立刻刷新 */
+    connect(&m_metadataSearch, &OnlineMetadataService::applied, this,
+            [this](bool independent, qint64 playlistId, qint64 trackId) {
+        const PlaybackTrack current = m_playback.currentTrack();
+        if (!current.origin)
+            return;
+        if (!independent) {
+            if (current.origin == static_cast<PlaybackOrigin *>(&m_library)
+                && current.localId == trackId)
+                m_lyrics.load(trackId);
+            return;
+        }
+        IndependentDatabase *idb = m_playlists.independentDatabase(playlistId);
+        if (idb && current.origin == static_cast<PlaybackOrigin *>(idb)
+            && current.localId == trackId)
+            m_lyrics.loadForIndependent(idb, trackId, current.paths.value(0));
+    });
 }
 
 AppController::~AppController() = default;
@@ -100,6 +118,7 @@ void AppController::forwardNotices()
     connect(&m_loudness, &LoudnessService::notice, this, &AppController::notice);
     connect(&m_lyrics, &LyricsService::notice, this, &AppController::notice);
     connect(&m_health, &LibraryHealthService::notice, this, &AppController::notice);
+    connect(&m_metadataSearch, &OnlineMetadataService::notice, this, &AppController::notice);
 }
 
 void AppController::initialize()

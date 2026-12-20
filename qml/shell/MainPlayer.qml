@@ -210,6 +210,10 @@ Item {
                             else
                                 trackProperties.open(trackId);
                         }
+                        onMetadataSearchRequested: function(trackId, meta) {
+                            metadataDialog.openTrack(trackId, Playlists.currentIsIndependent,
+                                                     Playlists.currentId, meta);
+                        }
                         onEditRequested: playlistEditor.openEdit(root.openPlaylistId,
                                                                  Playlists.currentName)
                     }
@@ -226,6 +230,9 @@ Item {
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
                         onPickerRequested: function(ids) { playlistPicker.open(ids); }
                         onPropertiesRequested: function(trackId) { trackProperties.open(trackId); }
+                        onMetadataSearchRequested: function(trackId, meta) {
+                            metadataDialog.openTrack(trackId, false, -1, meta);
+                        }
                     }
                 }
             }
@@ -498,6 +505,11 @@ Item {
     /* 曲目属性：只读信息 + 文件位置 */
     TrackPropertiesDialog {
         id: trackProperties
+    }
+
+    /* 在线音乐信息检索：音乐库与独立歌单的曲目右键入口共用 */
+    OnlineMetadataDialog {
+        id: metadataDialog
     }
 
     /* 歌单编辑：新建与编辑共用同一个框 */

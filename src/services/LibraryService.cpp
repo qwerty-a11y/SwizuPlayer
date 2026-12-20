@@ -1,5 +1,6 @@
 #include "LibraryService.h"
 #include "AppControllerInternal.h"
+#include "LyricsService.h"
 #include "PlaybackService.h"
 #include "platform/FileRevealer.h"
 #include "plugin/FormatPluginRegistry.h"
@@ -507,6 +508,62 @@ bool LibraryService::updateTrackCover(qint64 trackId, const QUrl &imageUrl)
     if (ok)
         reload();
     return ok;
+}
+
+bool LibraryService::applyOnlineMetadata(qint64 trackId, const QString &title,
+                                        const QString &artist, const QString &album,
+                                        const QByteArray &coverData, const QString &coverMime,
+                                        const QString &lyrics, QString *error)
+{
+    TrackRecord t = m_db->track(trackId);
+    if (t.id <= 0 || t.contentHash.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("曲目不存在");
+        return false;
+    }
+
+    bool changed = false;
+    if (!title.isEmpty()) {
+        t.title = title;
+        changed = true;
+    }
+    if (!artist.isEmpty()) {
+        t.artist = artist;
+        changed = true;
+    }
+    if (!album.isEmpty()) {
+        t.album = album;
+        changed = true;
+    }
+
+    if (changed && !m_db->updateTrackMetadata(trackId, t)) {
+        if (error)
+            *error = m_db->lastError();
+        return false;
+    }
+
+    if (!coverData.isEmpty()) {
+        QImage cover;
+        if (!cover.loadFromData(coverData)) {
+            if (error)
+                *error = QStringLiteral("封面图片无法识别");
+            return false;
+        }
+        if (m_db->saveCover(t.contentHash, coverData,
+                            coverMime.isEmpty() ? QStringLiteral("image/jpeg") : coverMime))
+            changed = true;
+    }
+
+    const QString cleanLyrics = lyrics.trimmed();
+    if (!cleanLyrics.isEmpty()) {
+        const QString format = LyricsService::formatOf(cleanLyrics);
+        if (m_db->saveLyrics(trackId, format, cleanLyrics))
+            changed = true;
+    }
+
+    if (changed)
+        reload();
+    return changed;
 }
 
 QVariantMap LibraryService::trackProperties(qint64 trackId) const

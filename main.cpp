@@ -58,6 +58,35 @@ int main(int argc, char *argv[])
         return app.exec();
     }
 
+    const int metadataIdx = args.indexOf(QStringLiteral("--metadata-search"));
+    if (metadataIdx >= 0 && metadataIdx + 1 < args.size()) {
+        OnlineMetadataService *search = controller.metadataSearch();
+        const QString source = metadataIdx + 2 < args.size()
+                                   && !args.at(metadataIdx + 2).startsWith(QStringLiteral("--"))
+                               ? args.at(metadataIdx + 2) : QStringLiteral("all");
+        QObject::connect(search, &OnlineMetadataService::searchingChanged, &app,
+                         [&app, search] {
+            if (search->searching())
+                return;
+            const QVariantList results = search->results();
+            qInfo().noquote() << QStringLiteral("[metadata-search] %1 条结果").arg(results.size());
+            for (int i = 0; i < results.size() && i < 6; ++i) {
+                const QVariantMap item = results.at(i).toMap();
+                qInfo().noquote() << QStringLiteral("[%1] %2 - %3 | %4 | cover=%5")
+                                         .arg(item.value(QStringLiteral("sourceName")).toString(),
+                                              item.value(QStringLiteral("title")).toString(),
+                                              item.value(QStringLiteral("artist")).toString(),
+                                              item.value(QStringLiteral("album")).toString(),
+                                              item.value(QStringLiteral("coverUrl")).toString());
+            }
+            app.quit();
+        });
+        search->search(args.at(metadataIdx + 1), source, {}, {}, {});
+        if (search->searching())
+            return app.exec();
+        return 0;
+    }
+
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &controller, &AppController::saveSession);
 
     QQmlApplicationEngine engine;
@@ -82,6 +111,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("Player"), controller.player());
     engine.rootContext()->setContextProperty(QStringLiteral("Health"), controller.health());
     engine.rootContext()->setContextProperty(QStringLiteral("Backup"), controller.backup());
+    engine.rootContext()->setContextProperty(QStringLiteral("MetadataSearch"), controller.metadataSearch());
     WindowEffects windowEffects;
     engine.rootContext()->setContextProperty(QStringLiteral("WindowFx"), &windowEffects);
 
