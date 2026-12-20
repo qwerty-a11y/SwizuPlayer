@@ -249,6 +249,7 @@ qt_add_qml_module(appSwizuPlayer
         qml/common/ConfirmDialog.qml
         qml/common/MetadataConflictDialog.qml
         qml/common/OnlineMetadataDialog.qml
+        qml/common/BatchMetadataDialog.qml
         qml/common/AppScrollBar.qml
         qml/common/GlassPanel.qml
         qml/common/GlassMaskLayer.qml

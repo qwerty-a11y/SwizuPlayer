@@ -26,7 +26,16 @@ Item {
     property bool optAlbum: true
     property bool optCover: true
     property bool optLyrics: true
+    property string currentTitle: ""
+    property string currentArtist: ""
+    property string currentAlbum: ""
+    property bool hasTitle: false
+    property bool hasArtist: false
+    property bool hasAlbum: false
+    property bool hasCover: false
+    property bool hasLyrics: false
 
+    readonly property bool anyOptionSelected: optTitle || optArtist || optAlbum || optCover || optLyrics
     readonly property var sourceKeys: ["all", "qq", "netease", "kugou"]
     readonly property var sourceLabels: ["全部", "QQ音乐", "网易云", "酷狗"]
     readonly property var results: MetadataSearch.results
@@ -34,13 +43,25 @@ Item {
                                              ? results[selectedIndex] : null
 
     function openTrack(id, indep, plId, meta) {
-        const info = meta || {};
+        const fallback = meta || {};
+        const info = MetadataSearch.trackInfo(indep, plId, id) || {};
+        const rawTitle = info.title !== undefined && info.title !== null ? String(info.title) : "";
+        const rawArtist = info.artist !== undefined && info.artist !== null ? String(info.artist) : "";
+        const rawAlbum = info.album !== undefined && info.album !== null ? String(info.album) : "";
         trackId = id;
         independent = indep;
         playlistId = plId;
-        trackTitle = info.title ? String(info.title) : "";
-        trackArtist = info.artist ? String(info.artist) : "";
-        trackAlbum = info.album ? String(info.album) : "";
+        currentTitle = rawTitle;
+        currentArtist = rawArtist;
+        currentAlbum = rawAlbum;
+        hasTitle = rawTitle.trim().length > 0;
+        hasArtist = rawArtist.trim().length > 0;
+        hasAlbum = rawAlbum.trim().length > 0;
+        hasCover = info.hasCover === true;
+        hasLyrics = info.hasLyrics === true;
+        trackTitle = hasTitle ? rawTitle : (fallback.title ? String(fallback.title) : "");
+        trackArtist = hasArtist ? rawArtist : (fallback.artist ? String(fallback.artist) : "");
+        trackAlbum = hasAlbum ? rawAlbum : (fallback.album ? String(fallback.album) : "");
         initialQuery = trackTitle;
         if (trackArtist.length > 0) {
             if (initialQuery.length > 0)
@@ -50,11 +71,12 @@ Item {
         queryInput.text = initialQuery;
         sourceIndex = 0;
         selectedIndex = -1;
-        optTitle = true;
-        optArtist = true;
-        optAlbum = true;
-        optCover = true;
-        optLyrics = true;
+        /* 默认只勾选当前缺失的项目；已有项目保持关闭，需要覆盖时由用户手动开启 */
+        optTitle = !hasTitle;
+        optArtist = !hasArtist;
+        optAlbum = !hasAlbum;
+        optCover = !hasCover;
+        optLyrics = !hasLyrics;
         opened = true;
         MetadataSearch.reset();
         Qt.callLater(root.startSearch);
@@ -85,11 +107,32 @@ Item {
         return minutes + ":" + (rest < 10 ? "0" : "") + rest;
     }
 
-    function fieldValue(item, key) {
+    function fieldPresent(key) {
+        if (key === "title") return hasTitle;
+        if (key === "artist") return hasArtist;
+        if (key === "album") return hasAlbum;
+        if (key === "cover") return hasCover;
+        return hasLyrics;
+    }
+
+    function currentFieldText(key) {
+        if (key === "title") return hasTitle ? currentTitle : "无";
+        if (key === "artist") return hasArtist ? currentArtist : "无";
+        if (key === "album") return hasAlbum ? currentAlbum : "无";
+        if (key === "cover") return hasCover ? "已有封面" : "无封面";
+        return hasLyrics ? "已有歌词" : "无歌词";
+    }
+
+    function newFieldText(item, key) {
         if (!item)
             return "";
+        if (key === "cover")
+            return item.coverUrl && String(item.coverUrl).length > 0 ? "使用检索封面" : "检索结果未提供";
+        if (key === "lyrics")
+            return "在线获取（含可用翻译）";
         const value = item[key];
-        return value !== undefined && value !== null && String(value).length > 0 ? String(value) : "无";
+        return value !== undefined && value !== null && String(value).trim().length > 0
+                ? String(value) : "检索结果未提供";
     }
 
     function optionChecked(key) {
@@ -212,7 +255,7 @@ Item {
 
             Txt {
                 Layout.fillWidth: true
-                text: "搜索在线音乐平台中的曲目资料，选择结果后更新播放器内的标题、艺人、专辑、封面与歌词。"
+                text: "搜索在线音乐平台中的曲目资料。默认只选择当前缺失的项目，已有项目可手动开启覆盖。"
                 font.pixelSize: Constants.fsSmall
                 color: Constants.inkMuted
                 wrapMode: Text.WordWrap
@@ -437,7 +480,7 @@ Item {
                 }
 
                 Rectangle {
-                    Layout.preferredWidth: 326
+                    Layout.preferredWidth: 392
                     Layout.fillHeight: true
                     radius: Constants.radiusM
                     color: Constants.control
@@ -451,7 +494,7 @@ Item {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         visible: root.selected === null
-                        text: "从左侧选择一条检索结果\n查看并应用到当前曲目"
+                        text: "从左侧选择一条检索结果\n对照当前资料并选择要应用的项目"
                         font.pixelSize: Constants.fsSmall
                         color: Constants.inkFaint
                         lineHeight: 1.5
@@ -470,26 +513,26 @@ Item {
                             anchors.right: parent.right
                             anchors.top: parent.top
                             anchors.bottom: actions.top
-                            anchors.bottomMargin: 10
-                            spacing: 10
+                            anchors.bottomMargin: 8
+                            spacing: 6
 
                             Row {
                                 width: parent.width
-                                height: 96
+                                height: 78
                                 spacing: 12
 
                                 AlbumArt {
-                                    width: 96
-                                    height: 96
+                                    width: 78
+                                    height: 78
                                     radius: Constants.radiusM
                                     source: detailBody.item && detailBody.item.coverUrl
                                             ? detailBody.item.coverUrl : Constants.coverPlaceholder
                                 }
 
                                 Column {
-                                    width: parent.width - 108
+                                    width: parent.width - 90
                                     anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 4
+                                    spacing: 3
 
                                     Txt {
                                         width: parent.width
@@ -531,7 +574,7 @@ Item {
                             }
 
                             Txt {
-                                text: "应用项目"
+                                text: "资料对照 · 默认只勾选缺失项"
                                 font.pixelSize: Constants.fsSmall
                                 color: Constants.inkMuted
                             }
@@ -547,37 +590,54 @@ Item {
 
                                 delegate: Item {
                                     width: detailColumn.width
-                                    height: 28
+                                    height: 52
 
-                                    Txt {
+                                    Row {
                                         anchors.left: parent.left
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: modelData.label
-                                        font.pixelSize: Constants.fsSmall
-                                        color: Constants.ink
-                                    }
+                                        anchors.top: parent.top
+                                        height: 24
+                                        spacing: 6
 
-                                    Txt {
-                                        anchors.right: optionToggle.left
-                                        anchors.rightMargin: 8
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: Math.max(0, parent.width - 130)
-                                        horizontalAlignment: Text.AlignRight
-                                        text: modelData.key === "lyrics" ? "在线获取"
-                                              : (modelData.key === "cover" ? "使用检索封面"
-                                                                             : root.fieldValue(detailBody.item, modelData.key))
-                                        font.pixelSize: Constants.fsTiny
-                                        color: Constants.inkFaint
-                                        elide: Text.ElideRight
+                                        Txt {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: modelData.label
+                                            font.pixelSize: Constants.fsSmall
+                                            font.weight: Font.DemiBold
+                                            color: Constants.ink
+                                        }
+                                        Txt {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: root.fieldPresent(modelData.key) ? "已有" : "缺失"
+                                            font.pixelSize: Constants.fsTiny
+                                            font.weight: root.fieldPresent(modelData.key) ? Font.Normal : Font.DemiBold
+                                            color: root.fieldPresent(modelData.key) ? Constants.inkFaint : Constants.accent
+                                        }
                                     }
 
                                     ToggleSwitch {
                                         id: optionToggle
                                         anchors.right: parent.right
-                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.top: parent.top
                                         checked: root.optionChecked(modelData.key)
                                         interactive: !MetadataSearch.applying
                                         onToggled: function(v) { root.setOption(modelData.key, v); }
+                                    }
+
+                                    Txt {
+                                        y: 22
+                                        width: Math.max(0, parent.width - 52)
+                                        text: "当前：" + root.currentFieldText(modelData.key)
+                                        font.pixelSize: Constants.fsTiny
+                                        color: Constants.inkFaint
+                                        elide: Text.ElideRight
+                                    }
+                                    Txt {
+                                        y: 36
+                                        width: Math.max(0, parent.width - 52)
+                                        text: "新的：" + root.newFieldText(detailBody.item, modelData.key)
+                                        font.pixelSize: Constants.fsTiny
+                                        color: Constants.inkMuted
+                                        elide: Text.ElideRight
                                     }
                                 }
                             }
@@ -589,7 +649,7 @@ Item {
                                 color: Constants.inkFaint
                                 wrapMode: Text.WordWrap
                                 elide: Text.ElideNone
-                                lineHeight: 1.35
+                                lineHeight: 1.3
                             }
                         }
 
@@ -632,6 +692,7 @@ Item {
                             Rectangle {
                                 id: applyButton
                                 readonly property bool canApply: root.selected !== null
+                                                                  && root.anyOptionSelected
                                                                   && !MetadataSearch.searching
                                                                   && !MetadataSearch.applying
                                 width: parent.width - 82
@@ -642,7 +703,7 @@ Item {
 
                                 Txt {
                                     anchors.centerIn: parent
-                                    text: MetadataSearch.applying ? "正在应用…" : "应用到曲目"
+                                    text: MetadataSearch.applying ? "正在应用…" : "应用所选项目"
                                     font.pixelSize: Constants.fsSmall
                                     font.weight: Font.DemiBold
                                     color: Constants.accentInk

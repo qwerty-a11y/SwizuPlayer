@@ -27,6 +27,11 @@ class OnlineMetadataService : public QObject
     Q_PROPERTY(bool applying READ applying NOTIFY applyingChanged)
     Q_PROPERTY(QVariantList results READ results NOTIFY resultsChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool batchRunning READ batchRunning NOTIFY batchChanged)
+    Q_PROPERTY(QString batchStatus READ batchStatus NOTIFY batchChanged)
+    Q_PROPERTY(QVariantList batchRows READ batchRows NOTIFY batchChanged)
+    Q_PROPERTY(int batchDone READ batchDone NOTIFY batchChanged)
+    Q_PROPERTY(int batchTotal READ batchTotal NOTIFY batchChanged)
 public:
     explicit OnlineMetadataService(LibraryService *library, PlaylistService *playlists,
                                    QObject *parent = nullptr);
@@ -35,6 +40,11 @@ public:
     bool applying() const { return m_applying; }
     QVariantList results() const { return m_results; }
     QString status() const { return m_status; }
+    bool batchRunning() const { return m_batchActive; }
+    QString batchStatus() const { return m_batchStatus; }
+    QVariantList batchRows() const { return m_batchRows; }
+    int batchDone() const { return m_batchDoneCount; }
+    int batchTotal() const { return int(m_batchItems.size()); }
 
     /*! source 可为 all / qq / netease / kugou；hintTitle 等用于对结果排序。 */
     Q_INVOKABLE void search(const QString &keyword, const QString &source,
@@ -46,6 +56,15 @@ public:
     Q_INVOKABLE void applyToTrack(qint64 trackId, bool independent, qint64 playlistId,
                                   const QVariantMap &choice, const QVariantMap &fields);
 
+    /*! 当前曲目的既有资料与缺失状态，供单曲对话框预览与默认勾选。 */
+    Q_INVOKABLE QVariantMap trackInfo(bool independent, qint64 playlistId, qint64 trackId);
+
+    /*! 全歌单获取元数据。mode: missing（只补缺失）/ selected（覆盖指定项）/ all（全部覆盖）。 */
+    Q_INVOKABLE void startPlaylistMetadata(bool independent, qint64 playlistId,
+                                           const QString &mode, const QVariantMap &fields);
+    Q_INVOKABLE void cancelPlaylistMetadata();
+    Q_INVOKABLE void resetBatch();
+
 signals:
     void searchingChanged();
     void applyingChanged();
@@ -53,6 +72,8 @@ signals:
     void statusChanged();
     void notice(const QString &text);
     void applied(bool independent, qint64 playlistId, qint64 trackId);
+    void applyFinished(bool success, bool independent, qint64 playlistId, qint64 trackId);
+    void batchChanged();
 
 private:
     struct Candidate {
@@ -67,6 +88,22 @@ private:
         int score = 0;
         int sourceRank = 0;
         int sourceOrder = 0;
+    };
+
+    struct BatchItem {
+        qint64 trackId = -1;
+        QString title;
+        QString artist;
+        QString album;
+        QString coverUrl;
+        bool hasTitle = false;
+        bool hasArtist = false;
+        bool hasAlbum = false;
+        bool hasCover = false;
+        bool hasLyrics = false;
+        QString status;
+        QString detail;
+        QVariantMap fields;
     };
 
     using ReplyHandler = std::function<void(QNetworkReply *, bool)>;
@@ -97,6 +134,13 @@ private:
     void commitLyricsAndFinish();
     void finishApplyPart();
     void finishApply();
+
+    QVariantMap batchFieldsFor(const BatchItem &item) const;
+    void advanceBatch();
+    void processBatchSearchResult();
+    void onBatchApplyFinished(bool success);
+    void finishBatch(bool cancelled);
+    void emitBatchChanged();
 
     QNetworkAccessManager m_nam;
     LibraryService *m_library = nullptr;
@@ -137,4 +181,18 @@ private:
     QStringList m_applyNotes;
     int m_applyPending = 0;
     QVector<QPointer<QNetworkReply>> m_applyReplies;
+
+    bool m_batchActive = false;
+    bool m_batchCancelRequested = false;
+    bool m_batchAwaitSearch = false;
+    bool m_batchAwaitApply = false;
+    bool m_batchIndependent = false;
+    qint64 m_batchPlaylistId = -1;
+    QString m_batchMode;
+    QVariantMap m_batchInputFields;
+    QVector<BatchItem> m_batchItems;
+    QVariantList m_batchRows;
+    QString m_batchStatus;
+    int m_batchIndex = -1;
+    int m_batchDoneCount = 0;
 };

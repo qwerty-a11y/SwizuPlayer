@@ -777,6 +777,15 @@ bool PlaylistService::applyOnlineMetadata(qint64 playlistId, qint64 trackId,
         if (!m_library->applyOnlineMetadata(row.libraryId, title, artist, album,
                                             coverData, coverMime, lyrics, error))
             return false;
+        /* 已关联音乐库的曲目显示音乐库元数据与封面，但独立歌单的歌词读取自己的缓存；
+           两边都写入，避免切换来源播放时歌词丢失。 */
+        const QString filename = QFileInfo(row.path).fileName();
+        if (!coverData.isEmpty())
+            idb->saveCover(filename, coverData,
+                           coverMime.isEmpty() ? QStringLiteral("image/jpeg") : coverMime);
+        const QString cleanLyrics = lyrics.trimmed();
+        if (!cleanLyrics.isEmpty())
+            idb->saveLyrics(trackId, LyricsService::formatOf(cleanLyrics), cleanLyrics);
         changed = true;
     } else {
         TrackRecord updated = row;

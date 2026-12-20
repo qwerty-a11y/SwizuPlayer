@@ -3,6 +3,7 @@
 #include "LibraryService.h"
 #include "PlaylistService.h"
 
+#include <QFileInfo>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -12,7 +13,10 @@
 #include <QNetworkReply>
 #include <QRegularExpression>
 #include <QStringList>
+#include <QTimer>
 #include <QUrlQuery>
+
+#include "library/IndependentDatabase.h"
 
 #include <algorithm>
 
@@ -118,6 +122,14 @@ OnlineMetadataService::OnlineMetadataService(LibraryService *library, PlaylistSe
     , m_library(library)
     , m_playlists(playlists)
 {
+    connect(this, &OnlineMetadataService::applyFinished, this,
+            [this](bool success, bool, qint64, qint64 trackId) {
+        if (!m_batchActive || !m_batchAwaitApply)
+            return;
+        if (m_batchIndex >= 0 && m_batchIndex < m_batchItems.size()
+            && m_batchItems.at(m_batchIndex).trackId == trackId)
+            onBatchApplyFinished(success);
+    });
 }
 
 QNetworkRequest OnlineMetadataService::makeRequest(const QUrl &url, const QByteArray &referer) const
@@ -533,6 +545,10 @@ void OnlineMetadataService::finalizeSearch(int generation)
     } else {
         setStatus(QStringLiteral("找到 %1 条结果").arg(out.size()));
     }
+    if (m_batchAwaitSearch) {
+        m_batchAwaitSearch = false;
+        QTimer::singleShot(0, this, &OnlineMetadataService::processBatchSearchResult);
+    }
 }
 
 void OnlineMetadataService::applyToTrack(qint64 trackId, bool independent, qint64 playlistId,
@@ -862,8 +878,10 @@ void OnlineMetadataService::finishApply()
     m_applying = false;
     emit applyingChanged();
     if (!ok) {
-        emit notice(error.isEmpty() ? QStringLiteral("应用在线音乐信息失败")
-                                    : QStringLiteral("应用在线音乐信息失败：%1").arg(error));
+        if (!m_batchAwaitApply)
+            emit notice(error.isEmpty() ? QStringLiteral("应用在线音乐信息失败")
+                                        : QStringLiteral("应用在线音乐信息失败：%1").arg(error));
+        emit applyFinished(false, m_applyIndependent, m_applyPlaylistId, m_applyTrackId);
         return;
     }
 
@@ -886,7 +904,364 @@ void OnlineMetadataService::finishApply()
         message = QStringLiteral("已应用在线音乐信息：%1").arg(parts.join(QStringLiteral("、")));
     if (!m_applyNotes.isEmpty())
         message += QStringLiteral("（%1）").arg(m_applyNotes.join(QStringLiteral("；")));
-    emit notice(message);
-    if (!parts.isEmpty())
+    if (!m_batchAwaitApply)
+        emit notice(message);
+    const bool anyApplied = !parts.isEmpty();
+    if (anyApplied)
         emit applied(m_applyIndependent, m_applyPlaylistId, m_applyTrackId);
+    emit applyFinished(anyApplied, m_applyIndependent, m_applyPlaylistId, m_applyTrackId);
+}
+
+
+QVariantMap OnlineMetadataService::trackInfo(bool independent, qint64 playlistId, qint64 trackId)
+{
+    if (!independent)
+        return m_library ? m_library->trackMeta(trackId) : QVariantMap();
+    if (!m_playlists)
+        return {};
+    IndependentDatabase *idb = m_playlists->independentDatabase(playlistId);
+    if (!idb)
+        return {};
+    const TrackRecord row = idb->track(trackId);
+    if (row.id <= 0)
+        return {};
+
+    QVariantMap info;
+    info.insert(QStringLiteral("id"), row.id);
+    info.insert(QStringLiteral("path"), row.path);
+    info.insert(QStringLiteral("title"), row.title);
+    info.insert(QStringLiteral("artist"), row.artist);
+    info.insert(QStringLiteral("album"), row.album);
+    info.insert(QStringLiteral("coverPath"), row.coverUrl);
+    bool hasCover = false;
+    const bool hasLyrics = idb->hasLyrics(trackId);
+    if (row.libraryId > 0 && m_library) {
+        const QVariantMap lib = m_library->trackMeta(row.libraryId);
+        hasCover = lib.value(QStringLiteral("hasCover")).toBool();
+    } else {
+        hasCover = idb->hasCover(QFileInfo(row.path).fileName());
+    }
+    info.insert(QStringLiteral("hasCover"), hasCover);
+    info.insert(QStringLiteral("hasLyrics"), hasLyrics);
+    return info;
+}
+
+QVariantMap OnlineMetadataService::batchFieldsFor(const BatchItem &item) const
+{
+    QVariantMap fields;
+    const QStringList keys = {QStringLiteral("title"), QStringLiteral("artist"),
+                              QStringLiteral("album"), QStringLiteral("cover"),
+                              QStringLiteral("lyrics")};
+    if (m_batchMode == QLatin1String("missing")) {
+        fields.insert(QStringLiteral("title"), !item.hasTitle);
+        fields.insert(QStringLiteral("artist"), !item.hasArtist);
+        fields.insert(QStringLiteral("album"), !item.hasAlbum);
+        fields.insert(QStringLiteral("cover"), !item.hasCover);
+        fields.insert(QStringLiteral("lyrics"), !item.hasLyrics);
+    } else if (m_batchMode == QLatin1String("selected")) {
+        for (const QString &key : keys)
+            fields.insert(key, m_batchInputFields.value(key, false).toBool());
+    } else {
+        for (const QString &key : keys)
+            fields.insert(key, true);
+    }
+    return fields;
+}
+
+void OnlineMetadataService::emitBatchChanged()
+{
+    QVariantList rows;
+    rows.reserve(m_batchItems.size());
+    for (const BatchItem &item : m_batchItems) {
+        QVariantMap row;
+        row.insert(QStringLiteral("trackId"), item.trackId);
+        row.insert(QStringLiteral("title"), item.title);
+        row.insert(QStringLiteral("artist"), item.artist);
+        row.insert(QStringLiteral("album"), item.album);
+        row.insert(QStringLiteral("status"), item.status);
+        row.insert(QStringLiteral("detail"), item.detail);
+        rows.append(row);
+    }
+    m_batchRows = rows;
+    emit batchChanged();
+}
+
+void OnlineMetadataService::startPlaylistMetadata(bool independent, qint64 playlistId,
+                                                  const QString &mode, const QVariantMap &fields)
+{
+    if (m_batchActive)
+        return;
+    if (m_applying) {
+        emit notice(QStringLiteral("正在应用上一条检索结果，请稍候"));
+        return;
+    }
+    if (!m_playlists || playlistId <= 0 || m_playlists->currentId() != playlistId) {
+        emit notice(QStringLiteral("请先打开要处理的歌单"));
+        return;
+    }
+    const QString modeKey = mode.trimmed().toLower();
+    if (modeKey != QLatin1String("missing") && modeKey != QLatin1String("selected")
+        && modeKey != QLatin1String("all")) {
+        emit notice(QStringLiteral("未知的批量处理方式"));
+        return;
+    }
+    if (modeKey == QLatin1String("selected")) {
+        const bool any = fields.value(QStringLiteral("title"), false).toBool()
+                         || fields.value(QStringLiteral("artist"), false).toBool()
+                         || fields.value(QStringLiteral("album"), false).toBool()
+                         || fields.value(QStringLiteral("cover"), false).toBool()
+                         || fields.value(QStringLiteral("lyrics"), false).toBool();
+        if (!any) {
+            emit notice(QStringLiteral("请至少选择一个要覆盖的项目"));
+            return;
+        }
+    }
+
+    const QVector<TrackRecord> tracks = m_playlists->currentTracks();
+    if (tracks.isEmpty()) {
+        emit notice(QStringLiteral("这个歌单还没有曲目"));
+        return;
+    }
+
+    m_batchIndependent = independent;
+    m_batchPlaylistId = playlistId;
+    m_batchMode = modeKey;
+    m_batchInputFields = fields;
+    m_batchItems.clear();
+    m_batchRows.clear();
+    m_batchIndex = -1;
+    m_batchDoneCount = 0;
+    m_batchCancelRequested = false;
+    m_batchAwaitSearch = false;
+    m_batchAwaitApply = false;
+
+    for (const TrackRecord &track : tracks) {
+        const QVariantMap info = trackInfo(independent, playlistId, track.id);
+        BatchItem item;
+        item.trackId = track.id;
+        item.title = info.value(QStringLiteral("title")).toString().trimmed();
+        if (item.title.isEmpty())
+            item.title = QFileInfo(track.path).completeBaseName();
+        item.artist = info.value(QStringLiteral("artist")).toString().trimmed();
+        item.album = info.value(QStringLiteral("album")).toString().trimmed();
+        item.coverUrl = info.value(QStringLiteral("coverPath")).toString();
+        item.hasTitle = !info.value(QStringLiteral("title")).toString().trimmed().isEmpty();
+        item.hasArtist = !item.artist.isEmpty();
+        item.hasAlbum = !item.album.isEmpty();
+        item.hasCover = info.value(QStringLiteral("hasCover")).toBool();
+        item.hasLyrics = info.value(QStringLiteral("hasLyrics")).toBool();
+        item.status = QStringLiteral("等待");
+        m_batchItems.append(item);
+    }
+
+    m_batchActive = true;
+    m_batchIndex = 0;
+    m_batchStatus = QStringLiteral("准备检索…");
+    emitBatchChanged();
+    QTimer::singleShot(0, this, &OnlineMetadataService::advanceBatch);
+}
+
+void OnlineMetadataService::advanceBatch()
+{
+    if (!m_batchActive)
+        return;
+    if (m_batchCancelRequested) {
+        finishBatch(true);
+        return;
+    }
+    while (m_batchIndex >= 0 && m_batchIndex < m_batchItems.size()) {
+        BatchItem &item = m_batchItems[m_batchIndex];
+        const QVariantMap fields = batchFieldsFor(item);
+        const bool any = fields.value(QStringLiteral("title"), false).toBool()
+                         || fields.value(QStringLiteral("artist"), false).toBool()
+                         || fields.value(QStringLiteral("album"), false).toBool()
+                         || fields.value(QStringLiteral("cover"), false).toBool()
+                         || fields.value(QStringLiteral("lyrics"), false).toBool();
+        if (!any) {
+            item.status = QStringLiteral("跳过");
+            item.detail = m_batchMode == QLatin1String("missing")
+                              ? QStringLiteral("已有资料完整")
+                              : QStringLiteral("没有选择要覆盖的项目");
+            ++m_batchDoneCount;
+            ++m_batchIndex;
+            emitBatchChanged();
+            continue;
+        }
+        if (item.title.trimmed().isEmpty()) {
+            item.status = QStringLiteral("跳过");
+            item.detail = QStringLiteral("缺少检索关键词");
+            ++m_batchDoneCount;
+            ++m_batchIndex;
+            emitBatchChanged();
+            continue;
+        }
+        item.fields = fields;
+        item.status = QStringLiteral("检索中");
+        item.detail = QStringLiteral("正在搜索匹配曲目…");
+        m_batchStatus = QStringLiteral("正在处理 %1 / %2：%3")
+                            .arg(m_batchIndex + 1)
+                            .arg(m_batchItems.size())
+                            .arg(item.title);
+        emitBatchChanged();
+        QString keyword = item.title;
+        if (!item.artist.isEmpty())
+            keyword += QLatin1Char(' ') + item.artist;
+        m_batchAwaitSearch = true;
+        search(keyword, QStringLiteral("all"), item.title, item.artist, item.album);
+        return;
+    }
+    finishBatch(false);
+}
+
+void OnlineMetadataService::processBatchSearchResult()
+{
+    if (!m_batchActive)
+        return;
+    if (m_batchCancelRequested) {
+        finishBatch(true);
+        return;
+    }
+    if (m_batchIndex < 0 || m_batchIndex >= m_batchItems.size()) {
+        finishBatch(false);
+        return;
+    }
+    BatchItem &item = m_batchItems[m_batchIndex];
+
+    const Candidate *best = nullptr;
+    for (const Candidate &candidate : m_candidates) {
+        if (matchScore(item.title, candidate.title) == 0)
+            continue;
+        if (!item.artist.isEmpty() && artistMatchScore(item.artist, candidate.artist) == 0)
+            continue;
+        best = &candidate;
+        break;
+    }
+    if (!best) {
+        item.status = QStringLiteral("未匹配");
+        item.detail = QStringLiteral("未找到可信匹配，可右键单曲手动检索");
+        ++m_batchDoneCount;
+        ++m_batchIndex;
+        emitBatchChanged();
+        QTimer::singleShot(0, this, &OnlineMetadataService::advanceBatch);
+        return;
+    }
+
+    QVariantMap choice;
+    choice.insert(QStringLiteral("source"), best->source);
+    choice.insert(QStringLiteral("sourceName"), best->sourceName);
+    choice.insert(QStringLiteral("id"), best->id);
+    choice.insert(QStringLiteral("title"), best->title);
+    choice.insert(QStringLiteral("artist"), best->artist);
+    choice.insert(QStringLiteral("album"), best->album);
+    choice.insert(QStringLiteral("coverUrl"), best->coverUrl);
+    choice.insert(QStringLiteral("durationSec"), best->durationSec);
+
+    item.status = QStringLiteral("应用中");
+    item.detail = best->title + (best->artist.isEmpty() ? QString() : QStringLiteral(" - ") + best->artist);
+    m_batchStatus = QStringLiteral("正在写入 %1 / %2：%3")
+                        .arg(m_batchIndex + 1)
+                        .arg(m_batchItems.size())
+                        .arg(item.title);
+    emitBatchChanged();
+    m_batchAwaitApply = true;
+    applyToTrack(item.trackId, m_batchIndependent, m_batchPlaylistId, choice, item.fields);
+}
+
+void OnlineMetadataService::onBatchApplyFinished(bool success)
+{
+    if (!m_batchActive || !m_batchAwaitApply)
+        return;
+    m_batchAwaitApply = false;
+    if (m_batchIndex < 0 || m_batchIndex >= m_batchItems.size())
+        return;
+    BatchItem &item = m_batchItems[m_batchIndex];
+    if (success) {
+        if (m_batchMode == QLatin1String("missing"))
+            item.status = QStringLiteral("已补全");
+        else if (m_batchMode == QLatin1String("selected"))
+            item.status = QStringLiteral("已覆盖指定项");
+        else
+            item.status = QStringLiteral("已全部覆盖");
+    } else {
+        item.status = QStringLiteral("应用失败");
+    }
+    ++m_batchDoneCount;
+    ++m_batchIndex;
+    emitBatchChanged();
+    if (m_batchCancelRequested) {
+        finishBatch(true);
+        return;
+    }
+    QTimer::singleShot(0, this, &OnlineMetadataService::advanceBatch);
+}
+
+void OnlineMetadataService::cancelPlaylistMetadata()
+{
+    if (!m_batchActive)
+        return;
+    m_batchCancelRequested = true;
+    if (m_applying) {
+        m_batchStatus = QStringLiteral("正在取消，等待当前曲目写入完成…");
+        emitBatchChanged();
+        return;
+    }
+    if (m_pending > 0)
+        reset();
+    m_batchAwaitSearch = false;
+    finishBatch(true);
+}
+
+void OnlineMetadataService::resetBatch()
+{
+    if (m_batchActive) {
+        cancelPlaylistMetadata();
+        return;
+    }
+    m_batchItems.clear();
+    m_batchRows.clear();
+    m_batchStatus.clear();
+    m_batchDoneCount = 0;
+    m_batchIndex = -1;
+    emit batchChanged();
+}
+
+void OnlineMetadataService::finishBatch(bool cancelled)
+{
+    if (!m_batchActive)
+        return;
+    m_batchActive = false;
+    m_batchAwaitSearch = false;
+    m_batchAwaitApply = false;
+    m_batchCancelRequested = false;
+    if (cancelled) {
+        for (int i = qMax(0, m_batchIndex); i < m_batchItems.size(); ++i) {
+            if (m_batchItems[i].status == QLatin1String("等待")
+                || m_batchItems[i].status == QLatin1String("检索中")) {
+                m_batchItems[i].status = QStringLiteral("已取消");
+                m_batchItems[i].detail.clear();
+            }
+        }
+        m_batchStatus = QStringLiteral("任务已取消，已处理 %1 / %2 首")
+                            .arg(m_batchDoneCount)
+                            .arg(m_batchItems.size());
+    } else {
+        int applied = 0;
+        int skipped = 0;
+        int unmatched = 0;
+        int failed = 0;
+        for (const BatchItem &item : m_batchItems) {
+            if (item.status.startsWith(QStringLiteral("已")) && item.status != QLatin1String("已取消"))
+                ++applied;
+            else if (item.status == QLatin1String("跳过"))
+                ++skipped;
+            else if (item.status == QLatin1String("未匹配"))
+                ++unmatched;
+            else if (item.status == QLatin1String("应用失败"))
+                ++failed;
+        }
+        m_batchStatus = QStringLiteral("已完成：%1 首已处理，%2 首跳过，%3 首未匹配，%4 首失败")
+                            .arg(applied).arg(skipped).arg(unmatched).arg(failed);
+    }
+    emitBatchChanged();
+    emit notice(m_batchStatus);
 }

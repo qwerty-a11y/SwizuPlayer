@@ -28,6 +28,8 @@ Item {
     signal propertiesRequested(int trackId)
     /*! 请求打开在线音乐信息检索 */
     signal metadataSearchRequested(int trackId, var meta)
+    /*! 请求打开全歌单元数据获取 */
+    signal batchMetadataRequested()
     /*! 请求打开挑歌单弹窗 */
     signal pickerRequested(var trackIds)
 
@@ -249,6 +251,9 @@ Item {
                                 onClicked: function(mouse) {
                                     var p = mapToItem(null, mouse.x, mouse.y);
                                     var items = [];
+                                    items.push({ label: "全歌单获取元数据…", action: function() {
+                                        root.batchMetadataRequested();
+                                    } });
                                     if (!Playlists.currentIsSystem) {
                                         items.push({ label: "编辑歌单", action: function() {
                                             root.editRequested();

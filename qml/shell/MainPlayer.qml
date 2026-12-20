@@ -214,6 +214,11 @@ Item {
                             metadataDialog.openTrack(trackId, Playlists.currentIsIndependent,
                                                      Playlists.currentId, meta);
                         }
+                        onBatchMetadataRequested: {
+                            batchMetadataDialog.openPlaylist(Playlists.currentIsIndependent,
+                                                             Playlists.currentId,
+                                                             Playlists.currentName);
+                        }
                         onEditRequested: playlistEditor.openEdit(root.openPlaylistId,
                                                                  Playlists.currentName)
                     }
@@ -510,6 +515,11 @@ Item {
     /* 在线音乐信息检索：音乐库与独立歌单的曲目右键入口共用 */
     OnlineMetadataDialog {
         id: metadataDialog
+    }
+
+    /* 全歌单获取元数据：歌单详情菜单进入，支持只补缺失、覆盖指定项与全部覆盖 */
+    BatchMetadataDialog {
+        id: batchMetadataDialog
     }
 
     /* 歌单编辑：新建与编辑共用同一个框 */

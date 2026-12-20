@@ -428,6 +428,9 @@ QVariantMap LibraryService::trackMeta(qint64 trackId) const
     m.insert(QStringLiteral("sampleRate"), t.sampleRate);
     m.insert(QStringLiteral("bitDepth"), t.bitDepth);
     m.insert(QStringLiteral("durationMs"), t.durationMs);
+    m.insert(QStringLiteral("coverPath"), AppControllerDetail::coverUrlOf(t));
+    m.insert(QStringLiteral("hasCover"), !t.contentHash.isEmpty() && m_db->hasCover(t.contentHash));
+    m.insert(QStringLiteral("hasLyrics"), m_db->hasLyrics(trackId));
     return m;
 }
 
