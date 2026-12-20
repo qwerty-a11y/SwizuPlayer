@@ -561,8 +561,11 @@ bool LibraryService::applyOnlineMetadata(qint64 trackId, const QString &title,
             changed = true;
     }
 
-    if (changed)
+    if (changed) {
         reload();
+        if (m_playback)
+            m_playback->refreshOriginTracks(static_cast<PlaybackOrigin *>(this), {trackId});
+    }
     return changed;
 }
 

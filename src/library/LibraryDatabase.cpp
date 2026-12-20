@@ -1,4 +1,5 @@
 #include "LibraryDatabase.h"
+#include "CoverCache.h"
 
 #include <QThread>
 #include "audio/LoudnessAnalyzer.h"
@@ -17,9 +18,7 @@ QVariantMap TrackRecord::toVariantMap() const
     m.insert(QStringLiteral("id"), id);
     m.insert(QStringLiteral("path"), path);
     m.insert(QStringLiteral("coverPath"), coverUrl.isEmpty()
-                                              ? (contentHash.isEmpty()
-                                                     ? QString()
-                                                     : QStringLiteral("image://swizu-cover/") + contentHash)
+                                              ? CoverCache::libraryUrl(contentHash)
                                               : coverUrl);
     m.insert(QStringLiteral("title"), title.isEmpty() ? QFileInfo(path).fileName() : title);
     m.insert(QStringLiteral("artist"), artist);
@@ -610,6 +609,7 @@ bool LibraryDatabase::applyImportedMetadata(qint64 id, const TrackRecord &rec,
         conn.rollback();
         return false;
     }
+    CoverCache::bumpLibrary(existing.contentHash);
     emit libraryChanged();
     return true;
 }
@@ -956,7 +956,10 @@ bool LibraryDatabase::saveCover(const QString &contentHash, const QByteArray &fu
     q.addBindValue(full);
     q.addBindValue(mime);
     q.addBindValue(QDateTime::currentSecsSinceEpoch());
-    return q.exec();
+    const bool ok = q.exec();
+    if (ok)
+        CoverCache::bumpLibrary(contentHash);
+    return ok;
 }
 
 QByteArray LibraryDatabase::coverFull(const QString &contentHash) const
@@ -1192,7 +1195,10 @@ bool LibraryDatabase::removeCover(const QString &contentHash)
     QSqlQuery q(db());
     q.prepare(QStringLiteral("DELETE FROM cover_cache WHERE content_hash = ?"));
     q.addBindValue(contentHash);
-    return q.exec();
+    const bool ok = q.exec();
+    if (ok)
+        CoverCache::bumpLibrary(contentHash);
+    return ok;
 }
 
 bool LibraryDatabase::setLiked(qint64 id, bool liked)

@@ -104,6 +104,7 @@ qt_add_executable(appSwizuPlayer
     src/playback/PlaybackOrigin.h
     src/library/CoverImageProvider.cpp
     src/library/CoverImageProvider.h
+    src/library/CoverCache.h
     src/platform/FileRevealer.cpp
     src/platform/FileRevealer.h
     src/platform/WindowEffects.cpp

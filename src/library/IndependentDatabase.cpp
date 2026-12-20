@@ -1,4 +1,5 @@
 #include "IndependentDatabase.h"
+#include "CoverCache.h"
 
 #include "audio/LoudnessAnalyzer.h"
 
@@ -261,11 +262,7 @@ bool IndependentDatabase::ensureSchema(QString *error)
 
 QString IndependentDatabase::coverUrlFor(const QString &filename) const
 {
-    const QByteArray encoded = filename.toUtf8().toBase64(
-        QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
-    return QStringLiteral("image://swizu-indep/%1/%2")
-        .arg(m_playlistId)
-        .arg(QString::fromLatin1(encoded));
+    return CoverCache::independentUrl(m_playlistId, filename);
 }
 
 TrackRecord IndependentDatabase::readRow(const QSqlQuery &q) const
@@ -310,7 +307,7 @@ TrackRecord IndependentDatabase::readRow(const QSqlQuery &q) const
             t.liked = lib.liked;
             t.coverUrl = lib.contentHash.isEmpty()
                              ? coverUrlFor(filename)
-                             : QStringLiteral("image://swizu-cover/") + lib.contentHash;
+                             : CoverCache::libraryUrl(lib.contentHash);
         } else {
             t.libraryId = -1;   // 关联的音乐库曲目已被删除，退回独立缓存
         }
@@ -576,7 +573,10 @@ bool IndependentDatabase::saveCover(const QString &filename, const QByteArray &f
     q.addBindValue(full);
     q.addBindValue(mime);
     q.addBindValue(QDateTime::currentSecsSinceEpoch());
-    return q.exec();
+    const bool ok = q.exec();
+    if (ok)
+        CoverCache::bumpIndependent(m_playlistId, filename);
+    return ok;
 }
 
 QByteArray IndependentDatabase::coverFull(const QString &filename) const
@@ -603,7 +603,10 @@ bool IndependentDatabase::removeCover(const QString &filename)
     QSqlQuery q(db());
     q.prepare(QStringLiteral("DELETE FROM cover_cache WHERE filename = ?"));
     q.addBindValue(filename);
-    return q.exec();
+    const bool ok = q.exec();
+    if (ok)
+        CoverCache::bumpIndependent(m_playlistId, filename);
+    return ok;
 }
 
 bool IndependentDatabase::saveLyrics(qint64 trackId, const QString &format, const QString &content)

@@ -1,4 +1,5 @@
 #include "TrackModels.h"
+#include "../library/CoverCache.h"
 
 #include <QFileInfo>
 
@@ -39,9 +40,7 @@ QVariant TrackListModel::data(const QModelIndex &index, int role) const
     case LibraryIdRole:   return t.libraryId;
     case CoverRole:       return !t.coverUrl.isEmpty()
                                 ? t.coverUrl
-                                : (t.contentHash.isEmpty()
-                                       ? QString()
-                                       : QStringLiteral("image://swizu-cover/") + t.contentHash);
+                                : CoverCache::libraryUrl(t.contentHash);
     default:              return {};
     }
 }
@@ -177,9 +176,7 @@ QVariant PlaylistListModel::data(const QModelIndex &index, int role) const
     case FolderRole:       return p.folder;
     case CoverRole:        return !p.coverUrl.isEmpty()
                                 ? p.coverUrl
-                                : (p.coverHash.isEmpty()
-                                       ? QString()
-                                       : QStringLiteral("image://swizu-cover/") + p.coverHash);
+                                : CoverCache::libraryUrl(p.coverHash);
     default:               return {};
     }
 }

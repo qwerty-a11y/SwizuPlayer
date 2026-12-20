@@ -188,12 +188,14 @@ QByteArray CoverImageProvider::coverBlob(const QString &hash) const
 
 QImage CoverImageProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize)
 {
-    /* id 形式：<contentHash> 或 <contentHash>@blur */
+    /* id 形式：<contentHash>[@v<版本>][@blur]；版本只用于让 QML 换新 URL，取图仍读最新库内容 */
     QString hash = id;
     QString variant;
     const int at = hash.indexOf(QLatin1Char('@'));
     if (at > 0) {
-        variant = hash.mid(at + 1);
+        const QStringList tags = hash.mid(at + 1).split(QLatin1Char('@'), Qt::SkipEmptyParts);
+        if (tags.contains(QStringLiteral("blur")))
+            variant = QStringLiteral("blur");
         hash = hash.left(at);
     }
 

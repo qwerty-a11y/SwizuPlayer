@@ -572,6 +572,11 @@ void OnlineMetadataService::applyToTrack(qint64 trackId, bool independent, qint6
     m_applyCover.clear();
     m_applyCoverMime.clear();
     m_applyLyrics.clear();
+    m_applyResultTitle = choice.value(QStringLiteral("title")).toString().trimmed();
+    m_applyResultArtist = choice.value(QStringLiteral("artist")).toString().trimmed();
+    m_applyLyricSource.clear();
+    m_applyLyricOriginal.clear();
+    m_applyLyricTranslation.clear();
     m_applyNotes.clear();
     m_applyPending = 0;
     m_applyReplies.clear();
@@ -586,7 +591,7 @@ void OnlineMetadataService::applyToTrack(qint64 trackId, bool independent, qint6
             requestApplyCover(coverUrl, source);
     }
     if (m_wantLyrics)
-        requestApplyLyrics(source, id);
+        requestApplyLyrics(source, id, m_applyResultTitle, m_applyResultArtist);
 
     if (m_applyPending == 0)
         finishApply();
@@ -617,8 +622,15 @@ void OnlineMetadataService::requestApplyCover(const QString &url, const QString 
     });
 }
 
-void OnlineMetadataService::requestApplyLyrics(const QString &source, const QString &id)
+void OnlineMetadataService::requestApplyLyrics(const QString &source, const QString &id,
+                                               const QString &title, const QString &artist)
 {
+    m_applyResultTitle = title.trimmed();
+    m_applyResultArtist = artist.trimmed();
+    m_applyLyricSource = source;
+    m_applyLyricOriginal.clear();
+    m_applyLyricTranslation.clear();
+
     QUrl url;
     QByteArray referer;
     if (source == QLatin1String("qq")) {
@@ -663,28 +675,166 @@ void OnlineMetadataService::requestApplyLyrics(const QString &source, const QStr
     m_applyReplies.append(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, source]() {
         QString lyric;
+        QString translation;
         if (reply->error() == QNetworkReply::NoError) {
             const QByteArray data = reply->readAll();
             if (source == QLatin1String("qq")) {
                 const QJsonObject root = QJsonDocument::fromJson(data).object();
-                const QByteArray encoded = root.value(QStringLiteral("lyric")).toString().toLatin1();
-                lyric = QString::fromUtf8(QByteArray::fromBase64(encoded));
+                const auto decodeField = [&root](const QString &key) {
+                    const QByteArray encoded = root.value(key).toString().toLatin1();
+                    return encoded.isEmpty() ? QString()
+                                             : QString::fromUtf8(QByteArray::fromBase64(encoded));
+                };
+                lyric = decodeField(QStringLiteral("lyric"));
+                translation = decodeField(QStringLiteral("trans"));
             } else if (source == QLatin1String("netease")) {
                 const QJsonObject root = QJsonDocument::fromJson(data).object();
                 lyric = root.value(QStringLiteral("lrc")).toObject()
                             .value(QStringLiteral("lyric")).toString();
+                translation = root.value(QStringLiteral("tlyric")).toObject()
+                                  .value(QStringLiteral("lyric")).toString();
             } else if (source == QLatin1String("kugou")) {
                 lyric = QString::fromUtf8(data);
             }
         }
-        lyric = decodeHtmlEntities(lyric).trimmed();
-        if (lyric.isEmpty())
-            m_applyNotes.append(QStringLiteral("歌词获取失败"));
-        else
-            m_applyLyrics = lyric;
+        m_applyLyricOriginal = decodeHtmlEntities(lyric).trimmed();
+        m_applyLyricTranslation = decodeHtmlEntities(translation).trimmed();
         reply->deleteLater();
-        finishApplyPart();
+        continueLyricsAfterPrimary();
     });
+}
+
+void OnlineMetadataService::continueLyricsAfterPrimary()
+{
+    /* QQ / 酷狗没有返回翻译时，用同一首歌去网易云补一份翻译；
+       网易云本身尚未带翻译则说明该曲目没有可用的翻译歌词。 */
+    if (m_applyLyricTranslation.isEmpty()
+        && m_applyLyricSource != QLatin1String("netease")
+        && !m_applyResultTitle.isEmpty()) {
+        requestNetEaseTranslationFallback();
+        return;
+    }
+    commitLyricsAndFinish();
+}
+
+void OnlineMetadataService::requestNetEaseTranslationFallback()
+{
+    QString keyword = m_applyResultTitle;
+    if (!m_applyResultArtist.isEmpty())
+        keyword += QLatin1Char(' ') + m_applyResultArtist;
+    keyword = keyword.trimmed();
+    if (keyword.isEmpty()) {
+        commitLyricsAndFinish();
+        return;
+    }
+
+    QUrl url(QStringLiteral("https://music.163.com/api/cloudsearch/pc"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("s"), keyword);
+    query.addQueryItem(QStringLiteral("type"), QStringLiteral("1"));
+    query.addQueryItem(QStringLiteral("limit"), QStringLiteral("5"));
+    query.addQueryItem(QStringLiteral("offset"), QStringLiteral("0"));
+    url.setQuery(query);
+    QNetworkReply *reply = m_nam.get(makeRequest(url, QByteArrayLiteral("https://music.163.com/")));
+    m_applyReplies.append(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        finishLyricsFallbackSearch(reply);
+        reply->deleteLater();
+    });
+}
+
+void OnlineMetadataService::finishLyricsFallbackSearch(QNetworkReply *reply)
+{
+    if (reply->error() != QNetworkReply::NoError) {
+        commitLyricsAndFinish();
+        return;
+    }
+    const QJsonArray songs = QJsonDocument::fromJson(reply->readAll()).object()
+                                 .value(QStringLiteral("result")).toObject()
+                                 .value(QStringLiteral("songs")).toArray();
+    QString bestId;
+    int bestScore = -1;
+    int examined = 0;
+    for (const QJsonValue &value : songs) {
+        if (examined++ >= 6)
+            break;
+        const QJsonObject song = value.toObject();
+        const QString songId = song.value(QStringLiteral("id")).toVariant().toString();
+        if (songId.isEmpty())
+            continue;
+        const int titleScore = matchScore(m_applyResultTitle,
+                                          song.value(QStringLiteral("name")).toString());
+        if (titleScore == 0)
+            continue;
+        QStringList artists;
+        const QJsonArray ar = song.contains(QStringLiteral("ar"))
+                                  ? song.value(QStringLiteral("ar")).toArray()
+                                  : song.value(QStringLiteral("artists")).toArray();
+        for (const QJsonValue &artist : ar) {
+            const QString name = artist.toObject().value(QStringLiteral("name")).toString();
+            if (!name.isEmpty())
+                artists.append(name);
+        }
+        const int score = titleScore
+                          + artistMatchScore(m_applyResultArtist, artists.join(QStringLiteral(" / ")));
+        if (score > bestScore) {
+            bestScore = score;
+            bestId = songId;
+        }
+    }
+    if (bestId.isEmpty()) {
+        commitLyricsAndFinish();
+        return;
+    }
+
+    QUrl url(QStringLiteral("https://music.163.com/api/song/lyric"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("id"), bestId);
+    query.addQueryItem(QStringLiteral("lv"), QStringLiteral("-1"));
+    query.addQueryItem(QStringLiteral("kv"), QStringLiteral("-1"));
+    query.addQueryItem(QStringLiteral("tv"), QStringLiteral("-1"));
+    url.setQuery(query);
+    QNetworkReply *lyricReply = m_nam.get(makeRequest(url, QByteArrayLiteral("https://music.163.com/")));
+    m_applyReplies.append(lyricReply);
+    connect(lyricReply, &QNetworkReply::finished, this, [this, lyricReply]() {
+        finishLyricsFallbackLyric(lyricReply);
+        lyricReply->deleteLater();
+    });
+}
+
+void OnlineMetadataService::finishLyricsFallbackLyric(QNetworkReply *reply)
+{
+    if (reply->error() == QNetworkReply::NoError) {
+        const QJsonObject root = QJsonDocument::fromJson(reply->readAll()).object();
+        const QString fallbackOriginal = root.value(QStringLiteral("lrc")).toObject()
+                                            .value(QStringLiteral("lyric")).toString();
+        const QString fallbackTranslation = root.value(QStringLiteral("tlyric")).toObject()
+                                                .value(QStringLiteral("lyric")).toString();
+        if (m_applyLyricOriginal.isEmpty() && !fallbackOriginal.trimmed().isEmpty())
+            m_applyLyricOriginal = decodeHtmlEntities(fallbackOriginal).trimmed();
+        if (!fallbackTranslation.trimmed().isEmpty())
+            m_applyLyricTranslation = decodeHtmlEntities(fallbackTranslation).trimmed();
+    }
+    commitLyricsAndFinish();
+}
+
+void OnlineMetadataService::commitLyricsAndFinish()
+{
+    const QString original = decodeHtmlEntities(m_applyLyricOriginal).trimmed();
+    QString translation = decodeHtmlEntities(m_applyLyricTranslation).trimmed();
+    if (translation == original)
+        translation.clear();
+    if (!original.isEmpty() && !translation.isEmpty())
+        m_applyLyrics = original + QLatin1Char('\n') + translation;
+    else if (!original.isEmpty())
+        m_applyLyrics = original;
+    else
+        m_applyLyrics = translation;
+    if (m_applyLyrics.trimmed().isEmpty()) {
+        m_applyLyrics.clear();
+        m_applyNotes.append(QStringLiteral("歌词获取失败"));
+    }
+    finishApplyPart();
 }
 
 void OnlineMetadataService::finishApplyPart()

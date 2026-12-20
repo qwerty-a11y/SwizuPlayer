@@ -6,6 +6,7 @@
    宿主能力（借给插件的解码句柄）的实现在 AppControllerPlugin.cpp。 */
 
 #include "library/LibraryDatabase.h"
+#include "library/CoverCache.h"
 #include "core/EngineConfig.h"
 #include "SwizuFormatPlugin.h"
 
@@ -25,9 +26,7 @@ inline QString coverUrlOf(const TrackRecord &t)
 {
     if (!t.coverUrl.isEmpty())
         return t.coverUrl;
-    return t.contentHash.isEmpty()
-               ? QString()
-               : QStringLiteral("image://swizu-cover/") + t.contentHash;
+    return CoverCache::libraryUrl(t.contentHash);
 }
 
 /*! 波形包络在库里的存储形式：96 个 float 的原始字节 */

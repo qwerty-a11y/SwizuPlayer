@@ -88,7 +88,13 @@ private:
     void startKugouSearch(int generation, const QString &keyword);
 
     void requestApplyCover(const QString &url, const QString &source);
-    void requestApplyLyrics(const QString &source, const QString &id);
+    void requestApplyLyrics(const QString &source, const QString &id,
+                            const QString &title, const QString &artist);
+    void continueLyricsAfterPrimary();
+    void requestNetEaseTranslationFallback();
+    void finishLyricsFallbackSearch(QNetworkReply *reply);
+    void finishLyricsFallbackLyric(QNetworkReply *reply);
+    void commitLyricsAndFinish();
     void finishApplyPart();
     void finishApply();
 
@@ -123,6 +129,11 @@ private:
     QByteArray m_applyCover;
     QString m_applyCoverMime;
     QString m_applyLyrics;
+    QString m_applyResultTitle;
+    QString m_applyResultArtist;
+    QString m_applyLyricSource;
+    QString m_applyLyricOriginal;
+    QString m_applyLyricTranslation;
     QStringList m_applyNotes;
     int m_applyPending = 0;
     QVector<QPointer<QNetworkReply>> m_applyReplies;

@@ -1,6 +1,7 @@
 #include "PlaylistService.h"
 #include "AppControllerInternal.h"
 #include "LibraryService.h"
+#include "library/CoverCache.h"
 #include "LyricsService.h"
 #include "MetadataDiff.h"
 #include "PlaybackService.h"
@@ -94,7 +95,7 @@ QString PlaylistService::currentCover() const
         return {};
     const PlaylistRecord p = m_db->playlist(m_currentId);
     if (!p.coverHash.isEmpty())
-        return QStringLiteral("image://swizu-cover/") + p.coverHash;
+        return CoverCache::libraryUrl(p.coverHash);
     if (p.independent) {
         IndependentDatabase *idb = const_cast<PlaylistService *>(this)->independentDatabase(m_currentId);
         if (idb) {
@@ -811,14 +812,8 @@ bool PlaylistService::applyOnlineMetadata(qint64 playlistId, qint64 trackId,
 
     if (m_currentIsIndependent && m_currentId == playlistId)
         refreshCurrentIndependent();
-    if (m_playback) {
-        const TrackRecord enriched = idb->track(trackId);
-        if (enriched.id > 0) {
-            const QString filename = QFileInfo(enriched.path).fileName();
-            m_playback->replaceOriginTrack(static_cast<PlaybackOrigin *>(idb), filename,
-                                           idb->toPlaybackTrack(enriched));
-        }
-    }
+    if (m_playback)
+        m_playback->refreshOriginTracks(static_cast<PlaybackOrigin *>(idb), {trackId});
     return true;
 }
 
