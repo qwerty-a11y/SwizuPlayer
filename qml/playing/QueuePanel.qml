@@ -35,9 +35,8 @@ Item {
     GlassPanel {
         id: panel
 
-        /* 队列不是模态框，打开时身后的正在播放页仍会继续动，快照要跟着窗口刷新。 */
+        /* 捕获身后真实画面做磨砂；换曲、换词时才重录，空闲及逐帧动画不触发重算。 */
         blursBehind: true
-        followsScene: true
         width: 460
         height: root.opened ? Math.min(680, header.height + list.contentHeight + 24) : 0
         opacity: root.opened ? 1 : 0
@@ -54,6 +53,18 @@ Item {
 
         Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
         Behavior on height { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+        /* 底层实际的图像内容变化频率远低于动画帧率：只在换曲与歌词位置变化时补录。 */
+        Connections {
+            target: Player
+            function onSourceChanged() { panel.refreshLiveSnapshot() }
+        }
+
+        Connections {
+            target: Lyrics
+            function onCurrentLyricChanged() { panel.refreshLiveSnapshot() }
+            function onLyricsChanged() { panel.refreshLiveSnapshot() }
+        }
 
         /* 面板本体也接管 hover，但不消费点击，让 ListView 正常响应 */
         MouseArea {

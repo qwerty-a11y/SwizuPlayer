@@ -19,13 +19,8 @@ Rectangle {
 
     /*! 浮层/模态窗口设为 true，把身后的实际画面一起磨砂。 */
     property bool blursBehind: false
-    /*! 非模态浮层设为 true：打开期间底层画面仍在变化，快照跟随窗口出帧按需刷新。 */
-    property bool followsScene: false
     property Item sceneSource: null
     property bool liveWanted: false
-    property bool selfScheduled: false
-    property var watchedWindow: null
-    property var frameCallback: null
     property rect liveCaptureRect: Qt.rect(0, 0, 0, 0)
     readonly property real liveBleed: Constants.customBackgroundBlurMax
     readonly property bool liveBlurActive: root.blursBehind && root.liveWanted
@@ -138,42 +133,6 @@ Rectangle {
         root.sceneSource = root.locateScene(win.contentItem);
     }
 
-    function requestCapture() {
-        liveSnapshot.scheduleUpdate();
-        root.selfScheduled = true;
-    }
-
-    function attachFrameWatcher() {
-        if (!root.followsScene || !root.blursBehind || root.watchedWindow)
-            return;
-        const win = Window.window;
-        if (!win)
-            return;
-        root.watchedWindow = win;
-        root.frameCallback = root.onFrameAnimating;
-        win.afterAnimating.connect(root.frameCallback);
-    }
-
-    function detachFrameWatcher() {
-        if (root.watchedWindow && root.frameCallback)
-            root.watchedWindow.afterAnimating.disconnect(root.frameCallback);
-        root.watchedWindow = null;
-        root.frameCallback = null;
-        root.selfScheduled = false;
-    }
-
-    /* 窗口因底层滚动、歌词切换或动画本来就要出帧时补录一张；自己排出的帧不重复排，
-       窗口静止后便不再调度新帧，非模态浮层也不会让 GPU 常亮。 */
-    function onFrameAnimating() {
-        if (!root.followsScene || !root.liveBlurActive)
-            return;
-        if (root.selfScheduled) {
-            root.selfScheduled = false;
-            return;
-        }
-        root.requestCapture();
-    }
-
     /* 捕获范围比面板四周各多一截，给模糊采样留余量，只把面板范围内的结果裁出来。 */
     function syncBackdrop() {
         if (!root.blursBehind) {
@@ -203,10 +162,17 @@ Rectangle {
             root.liveWanted = true;
             dirty = true;
         }
-        /* 出现或几何变化时录一次；模态框打开期间底层被遮住，不需要跟着后台逐帧更新。
-           非模态浮层通过 followsScene 跟随窗口出帧补录。 */
+        /* 快照只在弹窗出现或几何变化时录一次，之后空闲不再重录；
+           模态框打开期间底层本来就被遮住，不需要跟着后台画面逐帧更新。 */
         if (dirty)
-            root.requestCapture();
+            liveSnapshot.scheduleUpdate();
+    }
+
+    /*! 底层内容发生换曲、换词等真实变化时补录一次；不跟随逐帧动画刷新。
+        播放均衡器等无限动画会让窗口持续出帧，逐帧捕获整块底层场景会把 GPU 拖满。 */
+    function refreshLiveSnapshot() {
+        if (root.liveWanted && root.blursBehind && root.sceneSource)
+            liveSnapshot.scheduleUpdate();
     }
 
     /* 异步 Loader 中的面板可能在窗口/蒙版尚未就绪时完成创建；延后一帧再试一次。 */
@@ -216,24 +182,10 @@ Rectangle {
         root.attachScene();
         Qt.callLater(root.attachScene);
         root.syncBackdrop();
-        root.attachFrameWatcher();
-        Qt.callLater(root.attachFrameWatcher);
     }
-    Component.onDestruction: {
-        root.detachFrameWatcher();
-        if (root.maskShape) root.maskShape.destroy();
-    }
+    Component.onDestruction: if (root.maskShape) root.maskShape.destroy()
     onGlassActiveChanged: { root.attachMask(); if (root.maskShape) root.syncMask(); root.attachScene(); root.syncBackdrop(); }
-    onBlursBehindChanged: {
-        root.attachScene();
-        if (root.blursBehind) root.attachFrameWatcher(); else root.detachFrameWatcher();
-        root.syncBackdrop();
-    }
-    onFollowsSceneChanged: {
-        if (root.followsScene) root.attachFrameWatcher(); else root.detachFrameWatcher();
-        if (root.liveBlurActive) root.requestCapture();
-    }
-    onLiveWantedChanged: if (!root.liveBlurActive) root.selfScheduled = false
+    onBlursBehindChanged: { root.attachScene(); root.syncBackdrop(); }
     onSceneSourceChanged: root.syncBackdrop()
     onVisibleChanged: { root.attachMask(); root.syncMask(); root.attachScene(); root.syncBackdrop(); }
     onParentChanged: { root.attachMask(); root.attachScene(); root.syncBackdrop(); }
