@@ -35,6 +35,9 @@ Item {
     GlassPanel {
         id: panel
 
+        /* 队列不是模态框，打开时身后的正在播放页仍会继续动，快照要跟着窗口刷新。 */
+        blursBehind: true
+        followsScene: true
         width: 460
         height: root.opened ? Math.min(680, header.height + list.contentHeight + 24) : 0
         opacity: root.opened ? 1 : 0

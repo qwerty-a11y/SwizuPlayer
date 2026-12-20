@@ -67,8 +67,8 @@ Item {
         anchors.fill: parent
     }
 
-    /* 底层场景容器：模态窗口的实时磨砂从这里捕获底图、页面、播放条等真实画面。
-       所有模态对话框都挂在它外面，捕获时不会把对话框自己算进去。 */
+    /* 底层场景容器：模态窗口和播放队列的实时磨砂从这里捕获底图、页面、播放条等真实画面。
+       会用到实时磨砂的浮层都挂在它外面，捕获时不会把浮层自己算进去。 */
     Item {
         id: sceneRoot
         objectName: "swizuScene"
@@ -392,18 +392,6 @@ Item {
         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
     }
 
-    /* 透明自绘标题栏直接浮在界面之上：左侧叠在侧栏玻璃上，右侧叠在内容背景上，
-       没有独立底色与分隔线，整窗像一块连续的表面。 */
-    WindowTitleBar {
-        id: windowTitleBar
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        height: root.titleBarHeight
-        z: 300
-        targetWindow: Window.window
-    }
-
     /* 正在播放：封面大图 + 歌词。关掉时整个界面树一并销毁，
        模糊底图和歌词列表都不必在看不见的时候占着内存。 */
     Loader {
@@ -449,6 +437,10 @@ Item {
         onTriggered: nowPlaying.fading = false
     }
 
+    }
+
+    /* 队列面板要捕获身后的真实画面做磨砂，所以不能放在 sceneRoot 里，否则会拍到
+       自己。在这里它与标题栏仍是 sceneRoot 的兄弟，z 值保证页面 < 队列 < 标题栏。 */
     Loader {
         id: queuePanel
         anchors.fill: parent
@@ -487,6 +479,16 @@ Item {
         onTriggered: queuePanel.fading = false
     }
 
+    /* 透明自绘标题栏直接浮在界面之上：左侧叠在侧栏玻璃上，右侧叠在内容背景上，
+       没有独立底色与分隔线，整窗像一块连续的表面。 */
+    WindowTitleBar {
+        id: windowTitleBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: root.titleBarHeight
+        z: 300
+        targetWindow: Window.window
     }
 
     /* 全局上下文菜单：始终位于播放条、队列面板之上 */
