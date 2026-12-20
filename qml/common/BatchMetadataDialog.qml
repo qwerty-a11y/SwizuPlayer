@@ -103,6 +103,10 @@ Item {
             anchors.fill: parent
             onClicked: root.close()
         }
+
+        /* 吃掉滚轮：弹窗开着时，背后的曲目列表不能跟着滚；
+           弹窗内的进度列表仍先接收自己的滚轮事件。 */
+        WheelHandler { }
     }
 
     GlassPanel {
