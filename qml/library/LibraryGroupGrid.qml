@@ -27,7 +27,10 @@ Item {
         cellHeight: 76
         model: root.groups
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: AppScrollBar {}
+        ScrollBar.vertical: AppScrollBar {
+            /* 网格底边已留出页面下边距，轨道只再避开播放条并留 6px 间隙。 */
+            trackBottomMargin: Constants.playerHeight - Constants.pagePadding + 6
+        }
 
         delegate: Item {
             width: grid.cellWidth

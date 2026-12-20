@@ -35,7 +35,10 @@ Item {
         contentWidth: width
         contentHeight: body.height + root.pad * 2 + Constants.playerHeight
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: AppScrollBar {}
+        ScrollBar.vertical: AppScrollBar {
+            /* 轨道到播放条上沿前 6px 为止，不再伸到半透明播放条后面。 */
+            trackBottomMargin: Constants.playerHeight + 6
+        }
 
         Column {
             id: body

@@ -507,6 +507,7 @@ Item {
             trackModel: Playlists.tracks
             rowCount: Playlists.tracks.count
             bottomInset: Constants.playerHeight
+            scrollBarBottomMargin: Constants.playerHeight - Constants.pagePadding + 6
             emptyHint: "这个歌单还没有曲目"
             selectionMode: root.selectionMode
             /* 歌单顺序由用户自己定，音乐库不行 */

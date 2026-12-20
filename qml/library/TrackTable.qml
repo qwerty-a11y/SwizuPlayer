@@ -12,6 +12,8 @@ Item {
     /*! 独立歌单曲目不属于音乐库，没有「喜欢」入口 */
     property bool showLike: true
     property real bottomInset: 0
+    /*! 滚动条轨道底端距表格底边的距离，用来避开压在页面底部的播放条。 */
+    property real scrollBarBottomMargin: 6
     property string emptyHint: "没有匹配的曲目"
     property string playingPath: Player ? Player.sourceFile : ""
 
@@ -489,7 +491,7 @@ Item {
         anchors.top: parent.top
         anchors.topMargin: trackTop
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 6
+        anchors.bottomMargin: root.scrollBarBottomMargin
 
         opacity: needed ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 140 } }

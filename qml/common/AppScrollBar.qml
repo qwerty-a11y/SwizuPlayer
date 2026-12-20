@@ -9,9 +9,16 @@ import SwizuPlayer
 Basic.ScrollBar {
     id: root
 
+    /*! 轨道底端距滚动区域底边的距离，用来给底部播放条等常驻浮层让位。
+        只收缩轨道与滑块的绘制区域，视图高度和滚动范围保持不变。 */
+    property real trackBottomMargin: 0
+
     policy: Basic.ScrollBar.AsNeeded
     minimumSize: 0.08
-    padding: 3
+    topPadding: 3
+    leftPadding: 3
+    rightPadding: 3
+    bottomPadding: 3 + trackBottomMargin
     /* Basic 样式的可见性只区分 AlwaysOff；这里显式按可滚动比例隐藏，
        内容完全容纳在视口内时连轨道也不出现。 */
     visible: root.policy !== Basic.ScrollBar.AlwaysOff
@@ -28,11 +35,16 @@ Basic.ScrollBar {
         Behavior on color { ColorAnimation { duration: 100 } }
     }
 
-    background: Rectangle {
+    background: Item {
         implicitWidth: 6
         implicitHeight: 6
-        radius: width / 2
-        color: Constants.withAlpha(Constants.ink, root.active ? 0.12 : 0.07)
-        Behavior on color { ColorAnimation { duration: 100 } }
+
+        Rectangle {
+            width: parent.width
+            height: Math.max(0, parent.height - root.trackBottomMargin)
+            radius: width / 2
+            color: Constants.withAlpha(Constants.ink, root.active ? 0.12 : 0.07)
+            Behavior on color { ColorAnimation { duration: 100 } }
+        }
     }
 }

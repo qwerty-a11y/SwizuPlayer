@@ -401,6 +401,8 @@ Item {
             trackModel: root.model
             rowCount: Library.count
             bottomInset: Constants.playerHeight
+            /* 页面底边已留出 pagePadding，滚动条只补剩下的播放条高度，再留 6px 间隙。 */
+            scrollBarBottomMargin: Constants.playerHeight - Constants.pagePadding + 6
             emptyHint: Library.groupOpened ? "这一组没有曲目" : "库里没有曲目"
 
             onPlayRequested: function(index) { Library.playTrack(index) }
