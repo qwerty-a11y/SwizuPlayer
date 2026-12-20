@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SwizuPlayer VERSION 0.1 LANGUAGES CXX)
+project(SwizuPlayer VERSION 0.1.1 LANGUAGES CXX)
 
 # 链接是 Debug 构建里最慢的一步：ld.bfd 单线程合并几十兆 DWARF。
 # gold 更快但认不了 Qt 传来的 --subsystem,windows（只接受 = 形式），用不了。

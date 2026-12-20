@@ -1150,7 +1150,7 @@ Item {
 
                         Txt {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Swizu Player 0.1.0"
+                            text: "Swizu Player 0.1.1"
                             font.pixelSize: Constants.fsH3
                             font.weight: Font.DemiBold
                         }
