@@ -9,7 +9,10 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 530
+    z: OverlayManager.layerOf(root)
+    onOpenedChanged: OverlayManager.sync(root, opened)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     property bool opened: false
     property int trackId: -1
@@ -34,6 +37,7 @@ Item {
     property bool hasAlbum: false
     property bool hasCover: false
     property bool hasLyrics: false
+    signal closed()
 
     readonly property bool anyOptionSelected: optTitle || optArtist || optAlbum || optCover || optLyrics
     readonly property var sourceKeys: ["all", "qq", "netease", "kugou"]
@@ -96,8 +100,11 @@ Item {
     function close() {
         if (MetadataSearch.applying)
             return;
+        const wasOpen = opened;
         opened = false;
         MetadataSearch.reset();
+        if (wasOpen)
+            closed();
     }
 
     function formatDuration(seconds) {
@@ -175,14 +182,8 @@ Item {
         }
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
-        }
+    ModalScrim {
+        onDismissed: root.close()
     }
 
     GlassPanel {
@@ -195,7 +196,7 @@ Item {
         border.width: 1
         border.color: Constants.line
 
-        MouseArea { anchors.fill: parent }
+        InputShield { }
 
         ColumnLayout {
             anchors.fill: parent

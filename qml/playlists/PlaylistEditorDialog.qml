@@ -31,7 +31,10 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 430
+    z: OverlayManager.layerOf(root)
+    onOpenedChanged: OverlayManager.sync(root, opened)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     function openCreate(trackIds) {
         playlistId = -1;
@@ -82,14 +85,8 @@ Item {
         opened = false;
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
-        }
+    ModalScrim {
+        onDismissed: root.close()
     }
 
     GlassPanel {
@@ -102,7 +99,7 @@ Item {
         border.width: 1
         border.color: Constants.line
 
-        MouseArea { anchors.fill: parent }
+        InputShield { }
 
         Column {
             id: body

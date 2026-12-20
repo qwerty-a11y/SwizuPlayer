@@ -21,7 +21,10 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 450
+    z: OverlayManager.layerOf(root)
+    onOpenedChanged: OverlayManager.sync(root, opened)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     function open() {
         opened = true;
@@ -36,10 +39,7 @@ Item {
 
     onOpened: tab = Health.hasReport && Health.invalidEntries.length === 0 ? 1 : 0
 
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-    }
+    ModalScrim { }
 
     GlassPanel {
         blursBehind: true

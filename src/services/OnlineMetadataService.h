@@ -32,6 +32,7 @@ class OnlineMetadataService : public QObject
     Q_PROPERTY(QVariantList batchRows READ batchRows NOTIFY batchChanged)
     Q_PROPERTY(int batchDone READ batchDone NOTIFY batchChanged)
     Q_PROPERTY(int batchTotal READ batchTotal NOTIFY batchChanged)
+    Q_PROPERTY(bool batchPaused READ batchPaused NOTIFY batchChanged)
 public:
     explicit OnlineMetadataService(LibraryService *library, PlaylistService *playlists,
                                    QObject *parent = nullptr);
@@ -45,6 +46,7 @@ public:
     QVariantList batchRows() const { return m_batchRows; }
     int batchDone() const { return m_batchDoneCount; }
     int batchTotal() const { return int(m_batchItems.size()); }
+    bool batchPaused() const { return m_batchPaused; }
 
     /*! source 可为 all / qq / netease / kugou；hintTitle 等用于对结果排序。 */
     Q_INVOKABLE void search(const QString &keyword, const QString &source,
@@ -59,11 +61,16 @@ public:
     /*! 当前曲目的既有资料与缺失状态，供单曲对话框预览与默认勾选。 */
     Q_INVOKABLE QVariantMap trackInfo(bool independent, qint64 playlistId, qint64 trackId);
 
-    /*! 全歌单获取元数据。mode: missing（只补缺失）/ selected（覆盖指定项）/ all（全部覆盖）。 */
+    /*! 全歌单获取元数据。mode: missing（只补缺失）/ selected（覆盖指定项）/ all（全部覆盖）。
+        preferredSource 为 all 时沿用默认排序，否则该平台的可信结果优先、没有时回退其他平台。 */
     Q_INVOKABLE void startPlaylistMetadata(bool independent, qint64 playlistId,
-                                           const QString &mode, const QVariantMap &fields);
+                                           const QString &mode, const QVariantMap &fields,
+                                           const QString &preferredSource);
     Q_INVOKABLE void cancelPlaylistMetadata();
     Q_INVOKABLE void resetBatch();
+    /*! 从批量结果打开单曲检索前暂停自动流程；关闭单曲检索后恢复。 */
+    Q_INVOKABLE bool pausePlaylistMetadata();
+    Q_INVOKABLE void resumePlaylistMetadata();
 
 signals:
     void searchingChanged();
@@ -104,6 +111,7 @@ private:
         QString status;
         QString detail;
         QVariantMap fields;
+        bool handled = false;
     };
 
     using ReplyHandler = std::function<void(QNetworkReply *, bool)>;
@@ -141,6 +149,7 @@ private:
     void onBatchApplyFinished(bool success);
     void finishBatch(bool cancelled);
     void emitBatchChanged();
+    void noteManualBatchApply(qint64 trackId, const QStringList &parts);
 
     QNetworkAccessManager m_nam;
     LibraryService *m_library = nullptr;
@@ -189,10 +198,15 @@ private:
     bool m_batchIndependent = false;
     qint64 m_batchPlaylistId = -1;
     QString m_batchMode;
+    QString m_batchPreferredSource = QStringLiteral("all");
     QVariantMap m_batchInputFields;
     QVector<BatchItem> m_batchItems;
     QVariantList m_batchRows;
     QString m_batchStatus;
     int m_batchIndex = -1;
     int m_batchDoneCount = 0;
+    bool m_batchPaused = false;
+    bool m_batchPauseRequested = false;
+    /*! 当前单曲检索来自批量结果列表；成功应用后同步更新那一行的状态。 */
+    bool m_batchAwaitManual = false;
 };

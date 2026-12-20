@@ -25,9 +25,12 @@ Item {
         anchors.fill: parent
         enabled: root.opened
         hoverEnabled: true
-        onClicked: {
-            root.opened = false;
-            root.closed();
+        acceptedButtons: Qt.AllButtons
+        onClicked: function(mouse) {
+            if (mouse.button === Qt.LeftButton) {
+                root.opened = false;
+                root.closed();
+            }
         }
         onWheel: function(event) { event.accepted = true }
     }

@@ -907,8 +907,11 @@ void OnlineMetadataService::finishApply()
     if (!m_batchAwaitApply)
         emit notice(message);
     const bool anyApplied = !parts.isEmpty();
-    if (anyApplied)
+    if (anyApplied) {
+        if (!m_batchAwaitApply && m_batchAwaitManual)
+            noteManualBatchApply(m_applyTrackId, parts);
         emit applied(m_applyIndependent, m_applyPlaylistId, m_applyTrackId);
+    }
     emit applyFinished(anyApplied, m_applyIndependent, m_applyPlaylistId, m_applyTrackId);
 }
 
@@ -987,7 +990,8 @@ void OnlineMetadataService::emitBatchChanged()
 }
 
 void OnlineMetadataService::startPlaylistMetadata(bool independent, qint64 playlistId,
-                                                  const QString &mode, const QVariantMap &fields)
+                                                  const QString &mode, const QVariantMap &fields,
+                                                  const QString &preferredSource)
 {
     if (m_batchActive)
         return;
@@ -1026,6 +1030,13 @@ void OnlineMetadataService::startPlaylistMetadata(bool independent, qint64 playl
     m_batchIndependent = independent;
     m_batchPlaylistId = playlistId;
     m_batchMode = modeKey;
+    QString preferred = preferredSource.trimmed().toLower();
+    if (preferred.isEmpty() || preferred == QLatin1String("all"))
+        preferred = QStringLiteral("all");
+    else if (preferred != QLatin1String("qq") && preferred != QLatin1String("netease")
+             && preferred != QLatin1String("kugou"))
+        preferred = QStringLiteral("all");
+    m_batchPreferredSource = preferred;
     m_batchInputFields = fields;
     m_batchItems.clear();
     m_batchRows.clear();
@@ -1034,6 +1045,9 @@ void OnlineMetadataService::startPlaylistMetadata(bool independent, qint64 playl
     m_batchCancelRequested = false;
     m_batchAwaitSearch = false;
     m_batchAwaitApply = false;
+    m_batchPaused = false;
+    m_batchPauseRequested = false;
+    m_batchAwaitManual = false;
 
     for (const TrackRecord &track : tracks) {
         const QVariantMap info = trackInfo(independent, playlistId, track.id);
@@ -1069,8 +1083,15 @@ void OnlineMetadataService::advanceBatch()
         finishBatch(true);
         return;
     }
+    if (m_batchPaused || m_batchPauseRequested)
+        return;
     while (m_batchIndex >= 0 && m_batchIndex < m_batchItems.size()) {
         BatchItem &item = m_batchItems[m_batchIndex];
+        /* 暂停期间可能已经用单曲检索手工处理过这一行，恢复后不再覆盖。 */
+        if (item.handled) {
+            ++m_batchIndex;
+            continue;
+        }
         const QVariantMap fields = batchFieldsFor(item);
         const bool any = fields.value(QStringLiteral("title"), false).toBool()
                          || fields.value(QStringLiteral("artist"), false).toBool()
@@ -1082,6 +1103,7 @@ void OnlineMetadataService::advanceBatch()
             item.detail = m_batchMode == QLatin1String("missing")
                               ? QStringLiteral("已有资料完整")
                               : QStringLiteral("没有选择要覆盖的项目");
+            item.handled = true;
             ++m_batchDoneCount;
             ++m_batchIndex;
             emitBatchChanged();
@@ -1090,6 +1112,7 @@ void OnlineMetadataService::advanceBatch()
         if (item.title.trimmed().isEmpty()) {
             item.status = QStringLiteral("跳过");
             item.detail = QStringLiteral("缺少检索关键词");
+            item.handled = true;
             ++m_batchDoneCount;
             ++m_batchIndex;
             emitBatchChanged();
@@ -1117,6 +1140,8 @@ void OnlineMetadataService::processBatchSearchResult()
 {
     if (!m_batchActive)
         return;
+    if (m_batchPaused || m_batchPauseRequested)
+        return;
     if (m_batchCancelRequested) {
         finishBatch(true);
         return;
@@ -1128,17 +1153,28 @@ void OnlineMetadataService::processBatchSearchResult()
     BatchItem &item = m_batchItems[m_batchIndex];
 
     const Candidate *best = nullptr;
-    for (const Candidate &candidate : m_candidates) {
-        if (matchScore(item.title, candidate.title) == 0)
-            continue;
-        if (!item.artist.isEmpty() && artistMatchScore(item.artist, candidate.artist) == 0)
-            continue;
-        best = &candidate;
-        break;
+    const bool preferSource = !m_batchPreferredSource.isEmpty()
+                              && m_batchPreferredSource != QLatin1String("all");
+    /* 先在优先平台里找可信匹配；该平台没有结果或全部不可信时再回退其他来源。 */
+    for (int pass = 0; pass < (preferSource ? 2 : 1) && !best; ++pass) {
+        for (const Candidate &candidate : m_candidates) {
+            if (preferSource) {
+                const bool preferred = candidate.source == m_batchPreferredSource;
+                if ((pass == 0 && !preferred) || (pass == 1 && preferred))
+                    continue;
+            }
+            if (matchScore(item.title, candidate.title) == 0)
+                continue;
+            if (!item.artist.isEmpty() && artistMatchScore(item.artist, candidate.artist) == 0)
+                continue;
+            best = &candidate;
+            break;
+        }
     }
     if (!best) {
         item.status = QStringLiteral("未匹配");
-        item.detail = QStringLiteral("未找到可信匹配，可右键单曲手动检索");
+        item.detail = QStringLiteral("未找到可信匹配，可点击右侧“单独检索”手动查找");
+        item.handled = true;
         ++m_batchDoneCount;
         ++m_batchIndex;
         emitBatchChanged();
@@ -1157,7 +1193,8 @@ void OnlineMetadataService::processBatchSearchResult()
     choice.insert(QStringLiteral("durationSec"), best->durationSec);
 
     item.status = QStringLiteral("应用中");
-    item.detail = best->title + (best->artist.isEmpty() ? QString() : QStringLiteral(" - ") + best->artist);
+    item.detail = best->sourceName + QStringLiteral(" · ") + best->title
+                  + (best->artist.isEmpty() ? QString() : QStringLiteral(" - ") + best->artist);
     m_batchStatus = QStringLiteral("正在写入 %1 / %2：%3")
                         .arg(m_batchIndex + 1)
                         .arg(m_batchItems.size())
@@ -1185,6 +1222,7 @@ void OnlineMetadataService::onBatchApplyFinished(bool success)
     } else {
         item.status = QStringLiteral("应用失败");
     }
+    item.handled = true;
     ++m_batchDoneCount;
     ++m_batchIndex;
     emitBatchChanged();
@@ -1192,6 +1230,81 @@ void OnlineMetadataService::onBatchApplyFinished(bool success)
         finishBatch(true);
         return;
     }
+    if (m_batchPauseRequested) {
+        m_batchPauseRequested = false;
+        m_batchPaused = true;
+        m_batchStatus = QStringLiteral("批量任务已暂停，关闭单曲检索后继续");
+        emitBatchChanged();
+        return;
+    }
+    QTimer::singleShot(0, this, &OnlineMetadataService::advanceBatch);
+}
+
+void OnlineMetadataService::noteManualBatchApply(qint64 trackId, const QStringList &parts)
+{
+    if (parts.isEmpty())
+        return;
+    for (BatchItem &item : m_batchItems) {
+        if (item.trackId != trackId)
+            continue;
+        if (!item.handled && m_batchActive) {
+            item.handled = true;
+            ++m_batchDoneCount;
+        }
+        item.status = QStringLiteral("已手动处理");
+        item.detail = QStringLiteral("单曲检索已更新：%1").arg(parts.join(QStringLiteral("、")));
+        emitBatchChanged();
+        return;
+    }
+}
+
+bool OnlineMetadataService::pausePlaylistMetadata()
+{
+    if (!m_batchActive) {
+        m_batchAwaitManual = !m_batchItems.isEmpty();
+        return true;
+    }
+    if (m_batchPaused) {
+        m_batchAwaitManual = true;
+        return true;
+    }
+    m_batchAwaitManual = true;
+    if (m_applying) {
+        /* 正在写回当前曲目时不能中断，标记一下，写完就停。 */
+        m_batchPauseRequested = true;
+        m_batchStatus = QStringLiteral("等待当前曲目写入完成后暂停…");
+        emitBatchChanged();
+        return true;
+    }
+    if (m_batchAwaitSearch || m_pending > 0) {
+        reset();
+        m_batchAwaitSearch = false;
+    }
+    m_batchPauseRequested = false;
+    m_batchPaused = true;
+    if (m_batchIndex >= 0 && m_batchIndex < m_batchItems.size()) {
+        BatchItem &item = m_batchItems[m_batchIndex];
+        if (!item.handled) {
+            item.status = QStringLiteral("等待");
+            item.detail = QStringLiteral("已暂停，关闭单曲检索后继续");
+        }
+    }
+    m_batchStatus = QStringLiteral("批量任务已暂停，关闭单曲检索后继续");
+    emitBatchChanged();
+    return true;
+}
+
+void OnlineMetadataService::resumePlaylistMetadata()
+{
+    m_batchAwaitManual = false;
+    if (!m_batchActive)
+        return;
+    m_batchPauseRequested = false;
+    if (!m_batchPaused)
+        return;
+    m_batchPaused = false;
+    m_batchStatus = QStringLiteral("正在继续批量处理…");
+    emitBatchChanged();
     QTimer::singleShot(0, this, &OnlineMetadataService::advanceBatch);
 }
 
@@ -1200,6 +1313,7 @@ void OnlineMetadataService::cancelPlaylistMetadata()
     if (!m_batchActive)
         return;
     m_batchCancelRequested = true;
+    m_batchPauseRequested = false;
     if (m_applying) {
         m_batchStatus = QStringLiteral("正在取消，等待当前曲目写入完成…");
         emitBatchChanged();
@@ -1233,6 +1347,9 @@ void OnlineMetadataService::finishBatch(bool cancelled)
     m_batchAwaitSearch = false;
     m_batchAwaitApply = false;
     m_batchCancelRequested = false;
+    m_batchPaused = false;
+    m_batchPauseRequested = false;
+    m_batchAwaitManual = false;
     if (cancelled) {
         for (int i = qMax(0, m_batchIndex); i < m_batchItems.size(); ++i) {
             if (m_batchItems[i].status == QLatin1String("等待")

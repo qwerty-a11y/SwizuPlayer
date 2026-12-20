@@ -16,7 +16,10 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 470
+    z: OverlayManager.layerOf(root)
+    onOpenedChanged: OverlayManager.sync(root, opened)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     function open(id, name, folderPath) {
         playlistId = id;
@@ -29,10 +32,7 @@ Item {
         opened = false;
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-    }
+    ModalScrim { }
 
     GlassPanel {
         blursBehind: true

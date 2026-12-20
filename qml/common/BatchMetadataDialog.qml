@@ -9,13 +9,17 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 535
+    z: OverlayManager.layerOf(root)
+    onOpenedChanged: OverlayManager.sync(root, opened)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     property bool opened: false
     property bool independent: false
     property int playlistId: -1
     property string playlistName: ""
     property int modeIndex: 0
+    property int preferredSourceIndex: 0
     property bool optTitle: true
     property bool optArtist: true
     property bool optAlbum: true
@@ -24,6 +28,9 @@ Item {
 
     readonly property var modeKeys: ["missing", "selected", "all"]
     readonly property var modeLabels: ["只补缺失", "覆盖指定项", "全部覆盖"]
+    readonly property var sourceKeys: ["all", "qq", "netease", "kugou"]
+    readonly property var sourceLabels: ["自动", "QQ音乐", "网易云", "酷狗"]
+    signal manualSearchRequested(int trackId, bool independent, int playlistId, var meta)
     readonly property var fieldModel: [
         { key: "title", label: "标题" },
         { key: "artist", label: "艺人" },
@@ -41,6 +48,7 @@ Item {
         playlistId = plId;
         playlistName = name ? String(name) : "";
         modeIndex = 0;
+        preferredSourceIndex = 0;
         optTitle = true;
         optArtist = true;
         optAlbum = true;
@@ -82,7 +90,16 @@ Item {
             album: optAlbum,
             cover: optCover,
             lyrics: optLyrics
-        });
+        }, sourceKeys[Math.max(0, Math.min(sourceKeys.length - 1, preferredSourceIndex))]);
+    }
+
+    /*! 打开单曲检索前先暂停自动批量；后打开的单曲弹窗会由 OverlayManager 排到批量弹窗之上。 */
+    function openSingleSearch(item) {
+        if (!item || !item.trackId)
+            return;
+        if (!MetadataSearch.pausePlaylistMetadata())
+            return;
+        manualSearchRequested(item.trackId, root.independent, root.playlistId, item);
     }
 
     function statusColor(status) {
@@ -95,18 +112,8 @@ Item {
         return Constants.inkFaint;
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
-        }
-
-        /* 吃掉滚轮：弹窗开着时，背后的曲目列表不能跟着滚；
-           弹窗内的进度列表仍先接收自己的滚轮事件。 */
-        WheelHandler { }
+    ModalScrim {
+        onDismissed: root.close()
     }
 
     GlassPanel {
@@ -119,7 +126,7 @@ Item {
         border.width: 1
         border.color: Constants.line
 
-        MouseArea { anchors.fill: parent }
+        InputShield { }
 
         ColumnLayout {
             anchors.fill: parent
@@ -200,6 +207,35 @@ Item {
                     onActivated: function(i) { root.modeIndex = i; }
                 }
                 Item { Layout.fillWidth: true }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Txt {
+                    text: "优先来源"
+                    font.pixelSize: Constants.fsSmall
+                    color: Constants.inkMuted
+                }
+                Segmented {
+                    small: true
+                    segWidth: 88
+                    options: root.sourceLabels
+                    currentIndex: root.preferredSourceIndex
+                    enabled: !MetadataSearch.batchRunning
+                    onActivated: function(i) { root.preferredSourceIndex = i; }
+                }
+                Txt {
+                    Layout.fillWidth: true
+                    text: root.preferredSourceIndex === 0
+                          ? "综合匹配，同分时按 QQ、网易云、酷狗排序"
+                          : "优先采用所选平台的可信结果，没有时回退其他平台"
+                    font.pixelSize: Constants.fsTiny
+                    color: Constants.inkFaint
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideRight
+                }
             }
 
             Txt {
@@ -357,6 +393,32 @@ Item {
                                     font.pixelSize: Constants.fsSmall
                                     font.weight: Font.DemiBold
                                     color: root.statusColor(modelData.status)
+                                }
+
+                                /* 行内快捷入口：打开完整的单曲检索弹窗，继承当前歌单来源与曲目 id。 */
+                                Rectangle {
+                                    Layout.preferredWidth: 72
+                                    Layout.preferredHeight: 26
+                                    Layout.alignment: Qt.AlignVCenter
+                                    radius: Constants.radiusS + 2
+                                    color: singleHover.hovered ? Constants.control : Constants.transparentOf(Constants.control)
+                                    border.width: 1
+                                    border.color: Constants.line
+
+                                    HoverHandler {
+                                        id: singleHover
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    Txt {
+                                        anchors.centerIn: parent
+                                        text: "单独检索"
+                                        font.pixelSize: Constants.fsTiny
+                                        color: Constants.accent
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: root.openSingleSearch(modelData)
+                                    }
                                 }
                             }
                         }

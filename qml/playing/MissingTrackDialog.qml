@@ -15,7 +15,10 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 460
+    z: OverlayManager.layerOf(root)
+    onOpenedChanged: OverlayManager.sync(root, opened)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     function open(title, canRepair) {
         trackTitle = title;
@@ -27,10 +30,7 @@ Item {
         opened = false;
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-    }
+    ModalScrim { }
 
     GlassPanel {
         blursBehind: true

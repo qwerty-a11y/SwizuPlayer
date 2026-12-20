@@ -22,27 +22,27 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 300
+    z: OverlayManager.layerOf(root)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     function refreshLyrics() {
         hasLyrics = trackId > 0 && Lyrics.has(trackId);
     }
 
-    onOpenedChanged: if (opened) refreshLyrics()
+    onOpenedChanged: {
+        OverlayManager.sync(root, opened);
+        if (opened)
+            refreshLyrics();
+    }
 
     Connections {
         target: Lyrics
         function onLyricsChanged() { if (root.opened) root.refreshLyrics(); }
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.opened = false
-        }
+    ModalScrim {
+        onDismissed: root.opened = false
     }
 
     GlassPanel {
@@ -57,7 +57,7 @@ Item {
         border.width: 1
         border.color: Constants.line
 
-        MouseArea { anchors.fill: parent }
+        InputShield { }
 
         Column {
             id: content

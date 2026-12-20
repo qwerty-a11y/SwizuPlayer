@@ -491,7 +491,6 @@ Item {
         id: editor
         parent: root.overlayHost ? root.overlayHost : root
         anchors.centerIn: parent
-        z: 100
         onSaved: function(title, artist, album) {
             if (editorOpenedId > 0)
                 Library.updateTrackMeta(editorOpenedId, title, artist, album);

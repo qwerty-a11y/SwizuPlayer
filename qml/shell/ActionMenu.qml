@@ -13,10 +13,8 @@ Item {
     visible: opened
     z: 200
 
-    MouseArea {
-        anchors.fill: parent
-        onClicked: root.opened = false
-        onWheel: function(event) { event.accepted = true; }
+    InputShield {
+        onLeftClicked: root.opened = false
     }
 
     Rectangle {
@@ -106,6 +104,9 @@ Item {
 
     /* px/py 为场景坐标，这里换算成菜单自身的坐标系 */
     function openAtScene(sceneX, sceneY, list) {
+        /* 模态弹窗打开期间不再弹右键菜单；正常从弹窗控件触发时由弹窗自己处理菜单。 */
+        if (OverlayManager.modalOpen)
+            return;
         var local = mapFromItem(null, sceneX, sceneY);
         items = list;
         panel.anchorX = local.x;

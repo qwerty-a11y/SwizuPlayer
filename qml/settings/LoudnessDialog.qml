@@ -52,7 +52,10 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 320
+    z: OverlayManager.layerOf(root)
+    onOpenedChanged: OverlayManager.sync(root, opened)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     /* 关掉界面时把试听一起收掉，否则它会一直响下去 */
     onVisibleChanged: {
@@ -114,20 +117,11 @@ Item {
     }
 
     /* ── 遮罩 ─────────────────────────────── */
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: {
-                root.opened = false;
-                root.closed();
-            }
+    ModalScrim {
+        onDismissed: {
+            root.opened = false;
+            root.closed();
         }
-
-        /* 吃掉滚轮：弹窗开着的时候，背后那个列表不该跟着滚 */
-        WheelHandler { }
     }
 
     /* ── 卡片 ─────────────────────────────── */
@@ -141,7 +135,7 @@ Item {
         border.width: 1
         border.color: Constants.line
 
-        MouseArea { anchors.fill: parent }
+        InputShield { }
 
         ColumnLayout {
             anchors.fill: parent

@@ -517,11 +517,16 @@ Item {
     /* 在线音乐信息检索：音乐库与独立歌单的曲目右键入口共用 */
     OnlineMetadataDialog {
         id: metadataDialog
+        /* 单曲弹窗关闭后，如果批量任务因它暂停就继续；普通单曲检索调用无副作用。 */
+        onClosed: MetadataSearch.resumePlaylistMetadata()
     }
 
     /* 全歌单获取元数据：歌单详情菜单进入，支持只补缺失、覆盖指定项与全部覆盖 */
     BatchMetadataDialog {
         id: batchMetadataDialog
+        onManualSearchRequested: function(trackId, independent, playlistId, meta) {
+            metadataDialog.openTrack(trackId, independent, playlistId, meta);
+        }
     }
 
     /* 歌单编辑：新建与编辑共用同一个框 */

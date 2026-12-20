@@ -19,7 +19,10 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 420
+    z: OverlayManager.layerOf(root)
+    onOpenedChanged: OverlayManager.sync(root, opened)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     function open(ids) {
         trackIds = ids;
@@ -30,14 +33,8 @@ Item {
         opened = false;
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
-        }
+    ModalScrim {
+        onDismissed: root.close()
     }
 
     GlassPanel {
@@ -51,7 +48,7 @@ Item {
         border.color: Constants.line
 
         /* 吃掉点击，别穿透到遮罩上把自己关掉 */
-        MouseArea { anchors.fill: parent }
+        InputShield { }
 
         Column {
             id: body

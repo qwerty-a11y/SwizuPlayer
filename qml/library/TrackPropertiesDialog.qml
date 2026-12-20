@@ -16,7 +16,10 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 440
+    z: OverlayManager.layerOf(root)
+    onOpenedChanged: OverlayManager.sync(root, opened)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     function open(trackId) {
         openInfo(Library.trackProperties(trackId));
@@ -50,14 +53,8 @@ Item {
     /*! 宿主负责的四项里，大小这一项要转成可读文字 */
     readonly property string sizeLabel: root.sizeText(root.info.fileSize)
 
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
-        }
+    ModalScrim {
+        onDismissed: root.close()
     }
 
     GlassPanel {
@@ -70,7 +67,7 @@ Item {
         border.width: 1
         border.color: Constants.line
 
-        MouseArea { anchors.fill: parent }
+        InputShield { }
 
         Column {
             id: body

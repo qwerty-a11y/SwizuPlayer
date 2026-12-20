@@ -232,7 +232,8 @@ if(WIN32)
 endif()
 
 # ---------------------------------------------------------------- QML 模块
-set_source_files_properties(qml/Constants.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Constants.qml qml/common/OverlayManager.qml
+                            PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(appSwizuPlayer
     URI SwizuPlayer
@@ -240,12 +241,15 @@ qt_add_qml_module(appSwizuPlayer
     QML_FILES
         qml/Main.qml
         qml/Constants.qml
+        qml/common/OverlayManager.qml
 
         # 跨功能复用的基础件
         qml/common/Txt.qml
         qml/common/IconGlyph.qml
         qml/common/AlbumArt.qml
         qml/common/Segmented.qml
+        qml/common/InputShield.qml
+        qml/common/ModalScrim.qml
         qml/common/ConfirmDialog.qml
         qml/common/MetadataConflictDialog.qml
         qml/common/OnlineMetadataDialog.qml

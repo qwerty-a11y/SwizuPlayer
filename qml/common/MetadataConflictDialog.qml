@@ -14,7 +14,10 @@ Item {
 
     anchors.fill: parent
     visible: opened
-    z: 520
+    z: OverlayManager.layerOf(root)
+    onOpenedChanged: OverlayManager.sync(root, opened)
+    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onDestruction: OverlayManager.sync(root, false)
 
     signal resolved(var choices)
     signal cancelled()
@@ -41,15 +44,7 @@ Item {
         choices = copy;
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Constants.scrim
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: { }
-        }
-    }
+    ModalScrim { }
 
     GlassPanel {
         blursBehind: true
@@ -61,7 +56,7 @@ Item {
         border.width: 1
         border.color: Constants.line
 
-        MouseArea { anchors.fill: parent }
+        InputShield { }
 
         ColumnLayout {
             anchors.fill: parent
