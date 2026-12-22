@@ -78,6 +78,8 @@ Item {
     signal loudnessRequested()
     /*! 请求打开音乐库文件检查结果窗口 */
     signal healthRequested()
+    /*! 请求打开音乐特征查重结果窗口 */
+    signal duplicateRequested()
 
     readonly property real pad: Constants.pagePadding
     readonly property real contentWidth: width - pad * 2
@@ -769,6 +771,107 @@ Item {
                                         Health.check();
                                         root.healthRequested();
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    /* 音乐特征查重：可选，默认关闭；识别结果只读，清理走受控回收站流程。 */
+                    Column {
+                        width: parent.width
+                        spacing: 10
+
+                        Item { width: 1; height: 8 }
+
+                        Row {
+                            height: 26
+                            spacing: 9
+
+                            IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 17; color: Constants.accent }
+                            Txt { anchors.verticalCenter: parent.verticalCenter; text: "音乐特征查重"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
+                        }
+
+                        Txt {
+                            width: parent.width
+                            text: "可选功能，默认关闭。开启后在本机用声学指纹分析音乐库，只认完整解码时长相差小于 2 秒且整曲特征严格相似的录音；宁可漏检，不把不同版本或拼接音频误合并。"
+                                + "首次开启需要为全库建立指纹并比对，可能较慢；之后复用已有指纹。全程不联网，不自动删除或修改音频。"
+                            font.pixelSize: Constants.fsSmall
+                            color: Constants.inkMuted
+                            wrapMode: Text.WordWrap
+                            lineHeight: 1.4
+                        }
+
+                        SettingRow {
+                            width: parent.width
+                            title: "启用音乐特征查重"
+                            subtitle: {
+                                if (Duplicate.scanning) {
+                                    if (Duplicate.stage === "comparing")
+                                        return "正在全库比对 " + Duplicate.compared + " / " + Duplicate.compareTotal;
+                                    return "正在分析 " + Duplicate.analyzed + " / " + Duplicate.analyzeTotal;
+                                }
+                                if (Duplicate.cleanupRunning)
+                                    return "正在执行清理…";
+                                if (Duplicate.groups.length > 0)
+                                    return "发现 " + Duplicate.groups.length + " 组重复音乐";
+                                return Duplicate.enabled ? "已开启，尚未发现严格匹配的重复组" : "默认关闭，不占用后台线程";
+                            }
+
+                            ToggleSwitch {
+                                checked: Duplicate.enabled
+                                onToggled: function(v) { Duplicate.enabled = v; }
+                            }
+                        }
+
+                        Row {
+                            spacing: 10
+
+                            Rectangle {
+                                width: 148
+                                height: 32
+                                radius: Constants.radiusS + 2
+                                color: scanHover.hovered && !Duplicate.busy ? Constants.accentHover : Constants.accent
+                                opacity: Duplicate.enabled && !Duplicate.busy ? 1.0 : 0.5
+                                Txt { anchors.centerIn: parent; text: "开始全盘查重"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.accentInk }
+                                HoverHandler { id: scanHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: Duplicate.enabled && !Duplicate.busy
+                                    onClicked: Duplicate.startScan()
+                                }
+                            }
+
+                            Rectangle {
+                                width: 132
+                                height: 32
+                                radius: Constants.radiusS + 2
+                                color: resultHover.hovered ? Constants.controlHover : Constants.controlHigh
+                                border.width: 1
+                                border.color: Constants.line
+                                opacity: Duplicate.groups.length > 0 ? 1.0 : 0.5
+                                Txt { anchors.centerIn: parent; text: "查看重复列表 (" + Duplicate.groups.length + ")"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
+                                HoverHandler { id: resultHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: Duplicate.groups.length > 0
+                                    onClicked: root.duplicateRequested()
+                                }
+                            }
+
+                            Rectangle {
+                                width: 112
+                                height: 32
+                                radius: Constants.radiusS + 2
+                                color: clearHover.hovered ? Constants.controlHover : Constants.controlHigh
+                                border.width: 1
+                                border.color: Constants.line
+                                opacity: !Duplicate.busy && Duplicate.enabled ? 1.0 : 0.5
+                                Txt { anchors.centerIn: parent; text: "清除查重数据"; font.pixelSize: Constants.fsSmall; color: Constants.inkMuted }
+                                HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: !Duplicate.busy && Duplicate.enabled
+                                    onClicked: Duplicate.clearFingerprintCache()
                                 }
                             }
                         }

@@ -27,6 +27,15 @@ if(NOT EXISTS "${FFMPEG_ROOT}/include/libavcodec/avcodec.h")
     message(FATAL_ERROR "未找到 FFmpeg 开发文件，请检查 FFMPEG_ROOT: ${FFMPEG_ROOT}")
 endif()
 
+# ---------------------------------------------------------------- Chromaprint
+# 音乐特征指纹。源码自带 MIT 许可，发行版整体按 LGPL-2.1（含 FFmpeg 片段）。
+# 本项目 GPL v3 与 LGPL-2.1 兼容；使用 FFmpeg 的 avtx FFT，不引入 FFTW。
+set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+set(BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(FFT_LIB avtx CACHE STRING "" FORCE)
+add_subdirectory(vendor/chromaprint EXCLUDE_FROM_ALL)
+
 # ---------------------------------------------------------------- FluidSynth
 # MIDI 合成的唯一后端。LGPL-2.1，与本工程的 GPL v3 兼容。
 set(FLUIDSYNTH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fluidsynth"
@@ -111,6 +120,16 @@ qt_add_executable(appSwizuPlayer
     src/platform/WindowEffects.h
     src/audio/LoudnessAnalyzer.cpp
     src/audio/LoudnessAnalyzer.h
+    src/audio/FingerprintAnalyzer.cpp
+    src/audio/FingerprintAnalyzer.h
+    src/library/DuplicateStore.cpp
+    src/library/DuplicateStore.h
+    src/services/DuplicateService.cpp
+    src/services/DuplicateService.h
+    src/platform/FileOperations.cpp
+    src/platform/FileOperations.h
+    src/platform/AppTrash.cpp
+    src/platform/AppTrash.h
     src/models/TrackModels.cpp
     src/models/TrackModels.h
     ${SWIZU_AUDIO_CORE}
@@ -121,12 +140,14 @@ target_include_directories(appSwizuPlayer PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins"
     "${FFMPEG_ROOT}/include"
     "${FLUIDSYNTH_ROOT}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/vendor/chromaprint/src"
 )
 
 target_link_directories(appSwizuPlayer PRIVATE "${FFMPEG_ROOT}/lib")
 target_link_libraries(appSwizuPlayer PRIVATE
     Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent Qt6::Network Qt6::CorePrivate
     avformat avcodec avutil swresample
+    chromaprint
     # MinGW 可以直接按 DLL 的导出表链接，不需要中间的 import 库
     "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
 )
@@ -224,11 +245,13 @@ set_source_files_properties(plugins/midi/MidiLoaderImpl.cpp
 if(WIN32)
     # shell32：在文件管理器里定位文件（SHOpenFolderAndSelectItems）
     target_link_libraries(appSwizuPlayer PRIVATE
-        ole32 uuid avrt ksuser shell32)
+        ole32 uuid avrt ksuser shell32 advapi32)
     target_link_libraries(appSwizuPlayer PRIVATE dwmapi)
     target_sources(appSwizuPlayer PRIVATE
         src/platform/WindowsFileRevealer.cpp
-        src/platform/WindowsFileRevealer.h)
+        src/platform/WindowsFileRevealer.h
+        src/platform/WindowsFileOperations.cpp
+        src/platform/WindowsFileOperations.h)
 endif()
 
 # ---------------------------------------------------------------- QML 模块
@@ -287,6 +310,8 @@ qt_add_qml_module(appSwizuPlayer
         qml/settings/ThemeColorField.qml
         qml/settings/SettingSlider.qml
         qml/settings/LibraryHealthDialog.qml
+        qml/settings/DuplicateDialog.qml
+        qml/settings/DuplicateVolumeDialog.qml
 
         # 窗口骨架：主框架、侧栏、播放条、右键菜单、提示
         qml/shell/MainPlayer.qml
@@ -343,6 +368,7 @@ if(WIN32)
                 "${FFMPEG_ROOT}/bin/swresample-7.dll"
                 "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
                 "${FLUIDSYNTH_ROOT}/bin/sndfile.dll"
+                "$<TARGET_FILE:chromaprint>"
                 "$<TARGET_FILE_DIR:appSwizuPlayer>"
         COMMENT "部署 FFmpeg 与合成器运行库"
         VERBATIM)
@@ -373,6 +399,28 @@ if(SWIZU_BUILD_TESTS AND WIN32)
         tests/PcmContinuityProbe.cpp
         ${SWIZU_AUDIO_CORE}
     )
+
+    # 指纹诊断探针：固定阈值前用它验证同一录音转码与不同录音的分数。
+    qt_add_executable(fingerprintProbe
+        tests/FingerprintProbe.cpp
+        src/audio/FingerprintAnalyzer.cpp
+        src/audio/FingerprintAnalyzer.h
+    )
+    target_include_directories(fingerprintProbe PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${FFMPEG_ROOT}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/vendor/chromaprint/src")
+    target_link_directories(fingerprintProbe PRIVATE "${FFMPEG_ROOT}/lib")
+    target_link_libraries(fingerprintProbe PRIVATE Qt6::Core avformat avcodec avutil swresample chromaprint)
+
+    qt_add_executable(fileOpsProbe
+        tests/FileOpsProbe.cpp
+        src/platform/FileOperations.cpp
+        src/platform/WindowsFileOperations.cpp
+        src/platform/AppTrash.cpp
+    )
+    target_include_directories(fileOpsProbe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(fileOpsProbe PRIVATE Qt6::Core shell32 ole32 advapi32)
 
     target_include_directories(pcmContinuityProbe PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"

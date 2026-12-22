@@ -19,6 +19,7 @@ AppController::AppController(QObject *parent)
     , m_plugins(&m_db)
     , m_health(&m_db, &m_library, &m_playback)
     , m_metadataSearch(&m_library, &m_playlists)
+    , m_duplicates(&m_db, &m_library, &m_playback)
 {
     /* 播放器立在这里，其余服务只持有引用：谁拥有输出通道由组合根说了算 */
     m_player = new AudioPlayer(this);
@@ -119,6 +120,7 @@ void AppController::forwardNotices()
     connect(&m_lyrics, &LyricsService::notice, this, &AppController::notice);
     connect(&m_health, &LibraryHealthService::notice, this, &AppController::notice);
     connect(&m_metadataSearch, &OnlineMetadataService::notice, this, &AppController::notice);
+    connect(&m_duplicates, &DuplicateService::notice, this, &AppController::notice);
 }
 
 void AppController::initialize()
@@ -148,6 +150,7 @@ void AppController::initialize()
     m_library.reload();
     m_playlists.reload();
     m_playback.restoreSession();
+    m_duplicates.initialize();
 }
 
 void AppController::saveSession()

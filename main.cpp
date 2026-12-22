@@ -112,6 +112,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("Health"), controller.health());
     engine.rootContext()->setContextProperty(QStringLiteral("Backup"), controller.backup());
     engine.rootContext()->setContextProperty(QStringLiteral("MetadataSearch"), controller.metadataSearch());
+    engine.rootContext()->setContextProperty(QStringLiteral("Duplicate"), controller.duplicates());
     WindowEffects windowEffects;
     engine.rootContext()->setContextProperty(QStringLiteral("WindowFx"), &windowEffects);
 

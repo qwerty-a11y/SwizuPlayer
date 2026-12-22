@@ -13,6 +13,7 @@
 #include "services/PlaylistService.h"
 #include "services/PluginService.h"
 #include "services/OnlineMetadataService.h"
+#include "services/DuplicateService.h"
 #include "services/UiSettings.h"
 
 #include <QObject>
@@ -38,6 +39,7 @@ class AppController : public QObject
     Q_PROPERTY(LibraryHealthService *health READ health CONSTANT)
     Q_PROPERTY(BackupService *backup READ backup CONSTANT)
     Q_PROPERTY(OnlineMetadataService *metadataSearch READ metadataSearch CONSTANT)
+    Q_PROPERTY(DuplicateService *duplicates READ duplicates CONSTANT)
 public:
     explicit AppController(QObject *parent = nullptr);
     ~AppController() override;
@@ -55,6 +57,7 @@ public:
     LibraryHealthService *health() { return &m_health; }
     BackupService *backup() { return &m_backup; }
     OnlineMetadataService *metadataSearch() { return &m_metadataSearch; }
+    DuplicateService *duplicates() { return &m_duplicates; }
 
 public slots:
     /*! 打开数据库、登记格式插件、重读库与歌单、恢复上次会话 */
@@ -85,4 +88,5 @@ private:
     OnlineMetadataService m_metadataSearch;
 
     AudioPlayer *m_player = nullptr;
+    DuplicateService m_duplicates;
 };

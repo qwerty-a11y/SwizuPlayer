@@ -250,6 +250,7 @@ Item {
                     SettingsPage {
                         onLoudnessRequested: { Loudness.activate(0); loudnessDialog.open(); }
                         onHealthRequested: healthDialog.open()
+                        onDuplicateRequested: duplicateDialog.open()
                     }
                 }
             }
@@ -571,6 +572,25 @@ Item {
     /* 音乐库文件检查结果 */
     LibraryHealthDialog {
         id: healthDialog
+    }
+
+    /* 音乐特征查重结果；全盘查重结束且存在重复组时自动打开 */
+    DuplicateDialog {
+        id: duplicateDialog
+    }
+
+    /* 系统回收站不可安全使用时按卷询问：默认应用回收站，绝不自动永久删除 */
+    DuplicateVolumeDialog {
+        id: duplicateVolumeDialog
+        opened: Duplicate.pendingVolume.count > 0
+    }
+
+    Connections {
+        target: Duplicate
+        function onScanCompleted(groups) {
+            if (groups > 0)
+                duplicateDialog.open();
+        }
     }
 
     /* 桌面歌词悬浮窗：置顶透明窗口，显示状态由 DesktopLyrics 持久化管理 */

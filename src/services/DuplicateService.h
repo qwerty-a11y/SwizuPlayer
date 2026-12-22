@@ -1,0 +1,200 @@
+#pragma once
+
+#include "audio/FingerprintAnalyzer.h"
+#include "library/DuplicateStore.h"
+#include "platform/FileOperations.h"
+
+#include <QFutureWatcher>
+#include <QObject>
+#include <QVariantList>
+#include <QVariantMap>
+
+#include <atomic>
+#include <memory>
+
+class LibraryDatabase;
+class LibraryService;
+class PlaybackService;
+
+/*! 音乐特征查重。
+
+    可选功能：总开关默认关闭。开启后一个后台线程按序分析缺失指纹、再做全库
+    候选比对；不自动删除、不修改原音频，也不改写 tracks/track_paths 的语义。
+    结果按严格的整曲相似关系分组，清理始终由用户点击触发。 */
+class DuplicateService : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
+    Q_PROPERTY(bool scanning READ scanning NOTIFY stateChanged)
+    Q_PROPERTY(QString stage READ stage NOTIFY stateChanged)
+    Q_PROPERTY(qint64 analyzed READ analyzed NOTIFY progressChanged)
+    Q_PROPERTY(qint64 analyzeTotal READ analyzeTotal NOTIFY progressChanged)
+    Q_PROPERTY(qint64 compared READ compared NOTIFY progressChanged)
+    Q_PROPERTY(qint64 compareTotal READ compareTotal NOTIFY progressChanged)
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
+    Q_PROPERTY(QVariantList directoryPriority READ directoryPriority NOTIFY directoryPriorityChanged)
+    Q_PROPERTY(bool cleanupRunning READ cleanupRunning NOTIFY cleanupChanged)
+    Q_PROPERTY(QVariantMap pendingVolume READ pendingVolume NOTIFY pendingVolumeChanged)
+    Q_PROPERTY(QString lastCleanupSummary READ lastCleanupSummary NOTIFY cleanupChanged)
+    Q_PROPERTY(QVariantList appTrashEntries READ appTrashEntries NOTIFY appTrashChanged)
+public:
+    DuplicateService(LibraryDatabase *db, LibraryService *library,
+                     PlaybackService *playback, QObject *parent = nullptr);
+    ~DuplicateService() override;
+
+    /*! 数据库打开后调用一次。若开关已开启则继续未完成的任务。 */
+    void initialize();
+
+    bool enabled() const { return m_enabled; }
+    void setEnabled(bool on);
+    bool busy() const { return m_scanRunning || m_cleanupRunning; }
+    bool scanning() const { return m_scanRunning; }
+    QString stage() const { return m_stage; }
+    qint64 analyzed() const { return m_analyzed; }
+    qint64 analyzeTotal() const { return m_analyzeTotal; }
+    qint64 compared() const { return m_compared; }
+    qint64 compareTotal() const { return m_compareTotal; }
+    QVariantList groups() const { return m_groupsVariant; }
+    QVariantList directoryPriority() const;
+    bool cleanupRunning() const { return m_cleanupRunning; }
+    QVariantMap pendingVolume() const { return m_pendingVolume; }
+    QString lastCleanupSummary() const { return m_lastCleanupSummary; }
+    QVariantList appTrashEntries() const { return m_appTrashEntries; }
+
+    Q_INVOKABLE void startScan();
+    Q_INVOKABLE void cancelScan();
+    Q_INVOKABLE void clearFingerprintCache();
+
+    Q_INVOKABLE void addPriorityDirectory(const QUrl &dir);
+    Q_INVOKABLE void removePriorityDirectory(int index);
+    Q_INVOKABLE void movePriorityDirectory(int index, int delta);
+
+    Q_INVOKABLE void setKeeper(const QString &groupId, const QString &contentHash);
+    Q_INVOKABLE void clearKeeper(const QString &groupId);
+    Q_INVOKABLE void ignoreGroup(const QString &groupId);
+    Q_INVOKABLE void restoreIgnoredGroups();
+
+    /*! 预检并开始“一键移入回收站”。不支持的卷先逐个询问。 */
+    Q_INVOKABLE void requestCleanup();
+    /*! choice: 0 存入应用回收站，1 彻底删除，2 跳过。默认/关闭按存入处理。 */
+    Q_INVOKABLE void chooseCleanupMode(int choice);
+    Q_INVOKABLE void cancelCleanupDecision();
+
+    Q_INVOKABLE void openAppTrashFolder();
+    Q_INVOKABLE void refreshAppTrash();
+    Q_INVOKABLE bool restoreAppTrashEntry(const QString &entryId, const QString &targetPath = {});
+
+signals:
+    void enabledChanged();
+    void stateChanged();
+    void progressChanged();
+    void groupsChanged();
+    void directoryPriorityChanged();
+    void cleanupChanged();
+    void pendingVolumeChanged();
+    void appTrashChanged();
+    void scanCompleted(int groups);
+    void cleanupCompleted(const QString &summary);
+    void notice(const QString &text);
+
+private:
+    struct GroupMember {
+        QString hash;
+        qint64 trackId = -1;
+        QString title;
+        QString artist;
+        QStringList paths;
+        qint64 durationMs = 0;
+        AudioQualitySnapshot quality;
+        int dirRank = -1;
+        bool available = false;
+        bool qualityUsable = false;
+    };
+    struct DuplicateGroup {
+        QString id;
+        QVector<GroupMember> members;
+        QString keeperHash;
+        bool needsChoice = false;
+        QString reason;
+        bool clique = true;
+    };
+    struct CleanupItem {
+        QString groupId;
+        QString hash;
+        qint64 trackId = -1;
+        QString title;
+        QString path;
+        QString volumeKey;
+        int mode = 0;   // 0 系统回收站，1 应用回收站，2 彻底删除，3 跳过
+    };
+    struct CleanupPlan {
+        QVector<CleanupItem> items;
+        QHash<QString, int> volumeModes;
+        QHash<QString, QVariantMap> volumeInfo;
+        QStringList decisionQueue;
+    };
+
+    void loadSettings();
+    void saveSettings(const QString &key, const QVariant &value);
+    void reloadGroups();
+    void updateGroupVariant();
+    int directoryRankForPath(const QString &path) const;
+    int directoryRankForTrack(const QStringList &paths) const;
+    static QString groupSignature(QStringList hashes);
+    static bool qualityUsable(const AudioQualitySnapshot &q);
+    static int compareQuality(const AudioQualitySnapshot &a, const AudioQualitySnapshot &b);
+    static QString qualityLabel(const AudioQualitySnapshot &q);
+    QVariantMap memberToVariant(const GroupMember &m, const QString &keeperHash) const;
+
+    void runScanWorker();
+    void finishScan();
+    void reportAnalysis(qint64 done, qint64 total);
+    void reportCompare(qint64 done, qint64 total);
+    void launchCleanup(std::shared_ptr<CleanupPlan> plan);
+    QVariantMap runCleanupWorker(std::shared_ptr<CleanupPlan> plan);
+    void finishCleanup(const QVariantMap &result);
+    void setStage(const QString &stage);
+
+    LibraryDatabase *m_db = nullptr;
+    LibraryService *m_library = nullptr;
+    PlaybackService *m_playback = nullptr;
+
+    std::unique_ptr<DuplicateStore> m_store;
+    std::unique_ptr<FileOperations> m_fileOps;
+    QString m_dbPath;
+    QString m_trashRoot;
+
+    bool m_enabled = false;
+    bool m_scanRunning = false;
+    bool m_cleanupRunning = false;
+    bool m_initialized = false;
+    QString m_stage;
+    qint64 m_analyzed = 0;
+    qint64 m_analyzeTotal = 0;
+    qint64 m_compared = 0;
+    qint64 m_compareTotal = 0;
+    QString m_workerError;
+
+    QStringList m_priorityDirs;
+    QVariantMap m_keeperChoices;
+    QStringList m_ignoredGroups;
+
+    QVector<DuplicateGroup> m_groups;
+    QVariantList m_groupsVariant;
+    QVector<LibraryTrackInfo> m_tracks;
+    QHash<QString, LibraryTrackInfo> m_trackByHash;
+
+    std::atomic_bool m_cancelScan{false};
+    std::atomic_bool m_cancelCleanup{false};
+    std::atomic<int> m_scanOutcome{0};
+    QFutureWatcher<void> *m_scanWatcher = nullptr;
+    QFutureWatcher<QVariantMap> *m_cleanupWatcher = nullptr;
+
+    std::shared_ptr<CleanupPlan> m_pendingPlan;
+    int m_pendingPos = 0;
+    QVariantMap m_pendingVolume;
+    int m_preSkipped = 0;
+    QString m_lastCleanupSummary;
+    QVariantList m_appTrashEntries;
+};

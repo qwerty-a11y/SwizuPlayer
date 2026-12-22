@@ -12,6 +12,9 @@ Swizu Player 是一款面向本地音乐收藏的播放器，注重音乐库管�
 **在线检索**  
 右键曲目可检索多个音乐平台的曲目资料，默认只补全缺失项，并可对照现有与新资料后选择应用；歌单菜单支持整张歌单批量补全、覆盖指定项或全部覆盖，可指定优先来源平台、按状态筛选结果，并可从结果行直接打开单曲检索。
 
+**音乐查重与安全清理**  
+可选的本机声学指纹查重，只认完整解码时长相差小于 2 秒且整曲特征严格相似的录音；全盘查重结束后列出重复组，按音质规格和可排序的目录优先级自动建议保留项。可一键将其余文件移入系统回收站；回收站被 Windows 策略或按卷设置禁用、介质不支持或容量不足时逐卷询问，可选择应用数据目录内可还原的回收站、明确彻底删除或跳过，程序不会自动彻底删除。
+
 **音乐播放**  
 支持常见音频格式；MIDI 版额外支持 MIDI 音乐及音色库配置。提供无缝播放、播放队列、循环与随机模式、播放进度恢复，以及缺失文件处理。
 
@@ -38,6 +41,7 @@ Swizu Player 以 GNU General Public License v3.0（GPLv3）协议开源。
 
 - [Qt](https://www.qt.io/) — GNU Lesser General Public License v3.0 / GNU General Public License v3.0
 - [FFmpeg](https://ffmpeg.org/) — GNU General Public License v3.0
+- [Chromaprint](https://github.com/acoustid/chromaprint) — GNU Lesser General Public License v2.1（音频指纹提取；源码位于 `vendor/chromaprint`）
 - [Music Tag Web](https://github.com/xhongc/music-tag-web) — GNU General Public License v3.0（多源音乐信息检索设计参考）
 - [FluidSynth](https://www.fluidsynth.org/) — GNU Lesser General Public License v2.1 or later（仅 MIDI 版）
 - [TinyMidiLoader](https://github.com/schellingb/TinySoundFont) — zlib License（仅 MIDI 版）

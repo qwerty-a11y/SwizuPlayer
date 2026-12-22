@@ -80,6 +80,7 @@ Source: "{#MyBuildDir}\formatplugins\midi\*"; DestDir: "{app}\formatplugins\midi
 Source: "{#MyBuildDir}\soundfonts\*"; DestDir: "{app}\soundfonts"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
 Source: "{#MyProjectDir}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "{#MyProjectDir}\vendor\chromaprint\LICENSE.md"; DestDir: "{app}\licenses"; DestName: "chromaprint-LICENSE.md"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
