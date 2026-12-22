@@ -855,12 +855,13 @@ Item {
                                 color: resultHover.hovered ? Constants.controlHover : Constants.controlHigh
                                 border.width: 1
                                 border.color: Constants.line
-                                opacity: Duplicate.groups.length > 0 ? 1.0 : 0.5
+                                opacity: 1.0
                                 Txt { anchors.centerIn: parent; text: "查看重复列表 (" + Duplicate.groups.length + ")"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
                                 HoverHandler { id: resultHover; cursorShape: Qt.PointingHandCursor }
                                 MouseArea {
                                     anchors.fill: parent
-                                    enabled: Duplicate.groups.length > 0
+                                    /* 没有重复组时也允许打开：可能仍有待试听核实或无法分析特征的路径。 */
+                                    enabled: true
                                     onClicked: root.duplicateRequested()
                                 }
                             }

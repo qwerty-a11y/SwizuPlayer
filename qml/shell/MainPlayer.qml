@@ -588,7 +588,7 @@ Item {
     Connections {
         target: Duplicate
         function onScanCompleted(groups) {
-            if (groups > 0)
+            if (groups > 0 || Duplicate.fingerprintFailureCount > 0 || Duplicate.mismatches.length > 0)
                 duplicateDialog.open();
         }
     }
