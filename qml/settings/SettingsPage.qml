@@ -793,7 +793,8 @@ Item {
 
                         Txt {
                             width: parent.width
-                            text: "可选功能，默认关闭。开启后在本机用声学指纹分析音乐库，只认完整解码时长相差小于 2 秒且整曲特征严格相似的录音；宁可漏检，不把不同版本或拼接音频误合并。"
+                            text: "可选功能，默认关闭。开启后导入音乐时会逐首与本机声学指纹库严格比对，命中同一音乐则并入已有曲目的路径列表；关闭时仍会把字节相同的重复文件加入同一路径列表，并可在重复列表中查看。"
+                                + "只认完整解码时长相差小于 2 秒且整曲特征严格相似的录音；同一条目内若有不匹配的路径，会单独提醒试听核实并允许拆分，不自动判为不同音乐。"
                                 + "首次开启需要为全库建立指纹并比对，可能较慢；之后复用已有指纹。全程不联网，不自动删除或修改音频。"
                             font.pixelSize: Constants.fsSmall
                             color: Constants.inkMuted
@@ -814,6 +815,8 @@ Item {
                                     return "正在执行清理…";
                                 if (Duplicate.groups.length > 0)
                                     return "发现 " + Duplicate.groups.length + " 组重复音乐";
+                                if (Duplicate.mismatches.length > 0)
+                                    return "有 " + Duplicate.mismatches.length + " 条路径待试听核实";
                                 return Duplicate.enabled ? "已开启，尚未发现严格匹配的重复组" : "默认关闭，不占用后台线程";
                             }
 

@@ -113,6 +113,8 @@ public:
     Q_INVOKABLE void resetAllOffsets(const QVariantList &trackIds = {});
 
     Q_INVOKABLE void audition(qint64 trackId);
+    /*! 试听任意一个实际文件路径；用于查重待核实路径，不改变当前曲目/上下文。 */
+    Q_INVOKABLE void auditionPath(const QString &path);
     Q_INVOKABLE void stopAudition();
 
 signals:

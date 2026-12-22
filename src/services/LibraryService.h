@@ -11,6 +11,7 @@
 #include <memory>
 
 class PlaybackService;
+class DuplicateService;
 
 /*! 音乐库：曲目清单、分组浏览、搜索、导入、元数据维护。
 
@@ -44,6 +45,7 @@ public:
 
     /*! 播放服务：曲目被删时要通知它把死条目摘掉 */
     void setPlayback(PlaybackService *playback) { m_playback = playback; }
+    void setDuplicates(DuplicateService *duplicates) { m_duplicates = duplicates; }
 
     TrackListModel *tracks() { return &m_model; }
     const QVector<TrackRecord> &records() const { return m_model.tracks(); }
@@ -113,6 +115,8 @@ public:
     Q_INVOKABLE int removeTracks(const QVariantList &trackIds);
     /*! 重新读取元数据：文件可能被重新编码、补了标签、整段换掉 */
     Q_INVOKABLE void refreshTracks(const QVariantList &trackIds);
+    /*! 将条目的某条路径拆成独立曲目。仅从“待试听核实”由用户确认后调用，不删除文件。 */
+    Q_INVOKABLE bool splitTrackPath(qint64 trackId, const QString &path);
 
     /*! 从库里重读一遍当前维度 */
     void reload();
@@ -178,6 +182,7 @@ private:
 
     LibraryDatabase *m_db = nullptr;
     PlaybackService *m_playback = nullptr;
+    DuplicateService *m_duplicates = nullptr;
     TrackListModel m_model;
 
     Group m_group = GroupNone;

@@ -153,7 +153,7 @@ Item {
             Txt {
                 Layout.fillWidth: true
                 visible: !root.showTrash
-                text: "只列出经完整解码且整曲严格通过阈值的重复。保留顺序：无损或更高音质规格 → 高优先级目录 → 其他；"
+                text: "开启特征查重时列出同一条目内已合并的不同存储位置，以及经完整解码且整曲严格通过阈值的跨条目重复；关闭时仅按文件字节/内容身份列出相同音乐。保留顺序：无损或更高音质规格 → 高优先级目录 → 其他；"
                     + "同档并列时标为“需确认”，不会自动清理。移除只通过系统回收站或应用回收站完成；系统回收站被禁用、介质不支持或容量不足时会先逐个卷询问。"
                 font.pixelSize: Constants.fsSmall
                 color: Constants.inkMuted
@@ -296,11 +296,114 @@ Item {
                     width: contentFlick.width
                     spacing: 10
 
+                    /* 条目内部不一致：只提醒试听核实，可拆分为独立曲目，不参与自动选择或清理。 */
+                    Column {
+                        visible: Duplicate.mismatches.length > 0
+                        width: groupsColumn.width
+                        spacing: 8
+
+                        Txt {
+                            text: "待试听核实（" + Duplicate.mismatches.length + "）"
+                            font.pixelSize: Constants.fsSmall
+                            font.weight: Font.DemiBold
+                            color: Constants.danger
+                        }
+                        Txt {
+                            width: parent.width
+                            text: "以下路径仍属于各自的曲目条目，但指纹与该条目的基准路径未达到严格相似阈值。它们不参与自动保留选择，也不会被一键清理。请逐条试听：若确认是不同音乐，可拆分为独立曲目；文件不会被删除。"
+                            font.pixelSize: Constants.fsSmall
+                            color: Constants.inkMuted
+                            wrapMode: Text.WordWrap
+                            lineHeight: 1.35
+                        }
+
+                        Repeater {
+                            model: Duplicate.mismatches
+                            delegate: Rectangle {
+                                id: mismatchCard
+                                property var mismatchData: modelData
+                                width: groupsColumn.width
+                                height: mismatchBody.height + 24
+                                radius: Constants.radiusM
+                                color: Constants.dangerSoft
+                                border.width: 1
+                                border.color: Constants.danger
+
+                                Column {
+                                    id: mismatchBody
+                                    x: 14
+                                    y: 12
+                                    width: parent.width - 28
+                                    spacing: 5
+
+                                    Txt {
+                                        width: parent.width
+                                        text: (mismatchData.title.length > 0 ? mismatchData.title : "未命名")
+                                              + (mismatchData.artist.length > 0 ? " — " + mismatchData.artist : "")
+                                              + "  ·  " + mismatchData.reason
+                                        font.pixelSize: Constants.fsSmall
+                                        font.weight: Font.DemiBold
+                                        color: Constants.ink
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Txt {
+                                        width: parent.width
+                                        text: "疑似路径：" + mismatchData.path + "（" + mismatchData.qualityLabel + "）"
+                                        font.pixelSize: Constants.fsSmall
+                                        color: Constants.ink
+                                        wrapMode: Text.WrapAnywhere
+                                    }
+                                    Txt {
+                                        width: parent.width
+                                        text: "条目基准：" + mismatchData.referencePath + "（" + mismatchData.referenceQualityLabel + "）"
+                                        font.pixelSize: Constants.fsSmall
+                                        color: Constants.inkMuted
+                                        wrapMode: Text.WrapAnywhere
+                                    }
+                                    Row {
+                                        spacing: 8
+                                        Rectangle {
+                                            width: 100; height: 28; radius: Constants.radiusS + 2
+                                            color: Constants.controlHigh
+                                            border.width: 1; border.color: Constants.line
+                                            Txt { anchors.centerIn: parent; text: "试听此路径"; font.pixelSize: Constants.fsSmall }
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            MouseArea { anchors.fill: parent; onClicked: Loudness.auditionPath(mismatchCard.mismatchData.path) }
+                                        }
+                                        Rectangle {
+                                            width: 100; height: 28; radius: Constants.radiusS + 2
+                                            color: Constants.controlHigh
+                                            border.width: 1; border.color: Constants.line
+                                            Txt { anchors.centerIn: parent; text: "试听基准"; font.pixelSize: Constants.fsSmall }
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            MouseArea { anchors.fill: parent; onClicked: Loudness.auditionPath(mismatchCard.mismatchData.referencePath) }
+                                        }
+                                        Rectangle {
+                                            width: 100; height: 28; radius: Constants.radiusS + 2
+                                            color: Constants.accent
+                                            Txt { anchors.centerIn: parent; text: "拆分"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.accentInk }
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                onClicked: {
+                                                    Library.splitTrackPath(mismatchCard.mismatchData.trackId,
+                                                                           mismatchCard.mismatchData.path);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Txt {
                         visible: Duplicate.groups.length === 0
                         width: parent.width
                         text: Duplicate.scanning ? "全盘查重进行中，完成后会自动列出全部重复音乐。"
-                                                 : "当前没有重复组。请确认已开启功能并完成全盘查重，或调高目录优先级后重新查看。"
+                                                 : (Duplicate.enabled
+                                                    ? "当前没有重复组。请确认已完成全盘查重，或调整目录优先级后重新查看。"
+                                                    : "当前没有字节级相同的重复文件。开启特征查重并完成全盘查重后，可识别不同编码的同一音乐。")
                         font.pixelSize: Constants.fsBody
                         color: Constants.inkMuted
                         wrapMode: Text.WordWrap
@@ -435,7 +538,7 @@ Item {
                                                 HoverHandler { id: pickHover; cursorShape: Qt.PointingHandCursor }
                                                 MouseArea {
                                                     anchors.fill: parent
-                                                    onClicked: Duplicate.setKeeper(groupCard.groupData.id, memberRow.memberData.hash)
+                                                    onClicked: Duplicate.setKeeper(groupCard.groupData.id, memberRow.memberData.path)
                                                 }
                                             }
                                         }

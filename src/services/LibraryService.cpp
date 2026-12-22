@@ -2,6 +2,7 @@
 #include "AppControllerInternal.h"
 #include "LyricsService.h"
 #include "PlaybackService.h"
+#include "DuplicateService.h"
 #include "platform/FileRevealer.h"
 #include "plugin/FormatPluginRegistry.h"
 
@@ -223,20 +224,31 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
     const QString hash = AppControllerDetail::contentHashOf(path, meta.audioDataOffset);
     if (hash.isEmpty())
         return -1;
+    const QString absPath = QFileInfo(path).absoluteFilePath();
+
+    /* 开启声学查重时，每首导入音乐都先取指纹并按路径保存，再逐个和库内已有指纹严格比对。 */
+    DuplicateService::ImportMatch acousticMatch;
+    const bool acousticOn = m_duplicates && m_duplicates->enabled();
+    if (acousticOn)
+        acousticMatch = m_duplicates->matchImportedAudio(absPath, hash);
 
     /* 按内容哈希去重：同一首曲子换名换路径不会重复入库。
        哈希与时长都对上才算同一首，单看哈希会把等长片段的重新编码误判成重复 */
     /* 普通导入按「哈希 + 时长」判重；独立歌单转常规时按需求只认哈希，
        同哈希就直接以音乐库中那条记录的元数据为准。 */
-    const qint64 existing = matchAnyHash ? m_db->trackByHash(hash).id
-                                         : m_db->trackIdByHash(hash, meta.durationMs);
+    qint64 existing = matchAnyHash ? m_db->trackByHash(hash).id
+                                   : m_db->trackIdByHash(hash, meta.durationMs);
+    if (existing <= 0)
+        existing = m_db->trackIdByPathIdentity(hash, meta.durationMs);
     if (existing > 0) {
         if (wasDuplicate)
             *wasDuplicate = true;
 
         /* 同一首出现在另一个位置：不是「跳过」，而是多了一条备用路径。
            以后某个位置失效，还有别处可读。按内容哈希记，与曲目 id 无关。 */
-        m_db->addTrackPath(hash, QFileInfo(path).absoluteFilePath());
+        const TrackRecord owner = m_db->track(existing);
+        m_db->addTrackPathAs(owner.contentHash.isEmpty() ? hash : owner.contentHash,
+                             absPath, hash, meta.durationMs);
 
         /* 库里还没有歌词时，这一份旁边的 .lrc 也许正是缺的那份。
            常见情形：先导了音乐，之后才把歌词文件放进去。已有的不覆盖。 */
@@ -249,12 +261,29 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
         return existing;
     }
 
+    /* 字节不同但被严格判为同一音乐：并入已有条目的路径列表，不新建重复曲目。
+       同一曲目条目的多条路径只是同一音乐的不同存储位置。 */
+    if (acousticOn && acousticMatch.trackId > 0) {
+        const TrackRecord target = m_db->track(acousticMatch.trackId);
+        if (target.id > 0) {
+            if (wasDuplicate)
+                *wasDuplicate = true;
+            m_db->addTrackPathAs(target.contentHash, absPath, hash, meta.durationMs);
+            if (!m_db->hasLyrics(target.id)) {
+                const QString lyric = externalLyricFor(path);
+                if (!lyric.isEmpty())
+                    m_db->saveLyrics(target.id, QStringLiteral("lrc"), lyric);
+            }
+            return target.id;
+        }
+    }
+
     /* 封面写入缓存表：原图 + 缩略图，重复导入不会重复存 */
     if (!meta.coverData.isEmpty() && !m_db->hasCover(hash))
         m_db->saveCover(hash, meta.coverData, meta.coverExtension);
 
     TrackRecord rec;
-    rec.path = QFileInfo(path).absoluteFilePath();
+    rec.path = absPath;
     rec.contentHash = hash;
     rec.container = meta.container;
     rec.codec = meta.codec;
@@ -270,7 +299,7 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
 
     const qint64 id = m_db->insertTrack(rec);
     if (id > 0)
-        m_db->addTrackPath(hash, rec.path);
+        m_db->addTrackPathAs(hash, rec.path, hash, rec.durationMs);
 
     /* 歌词入库：同目录的同名 .lrc 优先于文件内嵌的那份。
        独立文件通常是用户自己校对过或下载的，比标签里的更可信。
@@ -336,7 +365,7 @@ int LibraryService::importFiles(const QList<QUrl> &urls)
         }
     }
 
-    m_importSummary = QStringLiteral("新增 %1 首，跳过重复 %2 首，失败 %3 个")
+    m_importSummary = QStringLiteral("新增 %1 首，合并重复 %2 首，失败 %3 个")
                           .arg(added).arg(duplicates).arg(failed);
     reload();
     return added;
@@ -675,6 +704,69 @@ int LibraryService::removeTracks(const QVariantList &trackIds)
         reload();
     }
     return removed;
+}
+
+bool LibraryService::splitTrackPath(qint64 trackId, const QString &path)
+{
+    const TrackRecord old = m_db->track(trackId);
+    if (old.id <= 0) {
+        emit notice(QStringLiteral("拆分失败：曲目已不存在"));
+        return false;
+    }
+    const QString absPath = QFileInfo(path).absoluteFilePath();
+    const QStringList paths = m_db->trackPaths(old.contentHash);
+    if (!paths.contains(absPath) || paths.size() < 2) {
+        emit notice(QStringLiteral("拆分失败：该路径不属于此条目，或拆分后原条目将没有路径"));
+        return false;
+    }
+    const QFileInfo fi(absPath);
+    AudioMetadata meta;
+    if (!fi.isFile() || !DecoderFactory::readMetadata(absPath, meta)) {
+        emit notice(QStringLiteral("拆分失败：文件不可用或无法读取元数据"));
+        return false;
+    }
+    const QString hash = AppControllerDetail::contentHashOf(absPath, meta.audioDataOffset);
+    if (hash.isEmpty() || hash == old.contentHash) {
+        emit notice(QStringLiteral("拆分失败：该路径与条目主文件内容相同，或无法计算自己的内容身份"));
+        return false;
+    }
+    const TrackRecord clash = m_db->trackByHash(hash);
+    const qint64 otherId = m_db->trackIdByPathIdentity(hash, meta.durationMs);
+    if (clash.id > 0 || (otherId > 0 && otherId != old.id)) {
+        emit notice(QStringLiteral("拆分失败：相同的音频内容已经属于另一个曲目条目"));
+        return false;
+    }
+
+    TrackRecord rec;
+    rec.path = absPath;
+    rec.contentHash = hash;
+    rec.container = meta.container;
+    rec.codec = meta.codec;
+    rec.title = meta.title.isEmpty() ? fi.completeBaseName() : meta.title;
+    rec.artist = meta.artist;
+    rec.album = meta.album;
+    rec.durationMs = meta.durationMs;
+    rec.sampleRate = meta.sampleRate;
+    rec.channels = meta.channels;
+    rec.bitDepth = meta.bitDepth;
+    rec.fileSize = fi.size();
+
+    if (!m_db->removeTrackPath(old.contentHash, absPath)) {
+        emit notice(QStringLiteral("拆分失败：无法从原条目摘除路径"));
+        return false;
+    }
+    const qint64 newId = m_db->insertTrack(rec);
+    if (newId <= 0 || !m_db->addTrackPathAs(hash, absPath, hash, rec.durationMs)) {
+        if (newId > 0)
+            m_db->removeTrack(newId);
+        m_db->addTrackPathAs(old.contentHash, absPath, hash, meta.durationMs);
+        emit notice(QStringLiteral("拆分失败：写入数据库失败，路径已恢复到原条目"));
+        reload();
+        return false;
+    }
+    reload();
+    emit notice(QStringLiteral("已将该路径拆为独立曲目，请试听核对"));
+    return true;
 }
 
 void LibraryService::refreshTracks(const QVariantList &trackIds)

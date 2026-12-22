@@ -135,6 +135,15 @@ public:
         这个文件已经在库里（内容哈希相同）或这条路径已被登记过都返回 false。 */
     bool addTrackPath(const QString &contentHash, const QString &path);
 
+    /*! 把另一份同一音乐的音频并入已有条目的路径列表，同时记录该路径自己的
+        内容哈希与时长。允许不同编码的存储位置挂在同一曲目条目下。 */
+    bool addTrackPathAs(const QString &trackKey, const QString &path,
+                        const QString &pathHash, qint64 durationMs);
+
+    /*! 按路径自己的内容身份找所属曲目。字节级重复在功能关闭时也能并回原条目。 */
+    qint64 trackIdByPathIdentity(const QString &pathHash, qint64 durationMs) const;
+    QString pathContentHash(const QString &path) const;
+
     /*! 该曲目的全部路径，按 priority 升序 */
     QStringList trackPaths(const QString &contentHash) const;
 

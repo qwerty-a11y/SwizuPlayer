@@ -120,6 +120,7 @@ void DuplicateService::setEnabled(bool on)
     } else {
         m_cancelScan.store(true);
         setStage(m_scanRunning ? QStringLiteral("cancelling") : QStringLiteral("idle"));
+        reloadGroups();
     }
 }
 
@@ -191,34 +192,39 @@ void DuplicateService::runScanWorker()
 
     const QVector<LibraryTrackInfo> tracks = store->libraryTracks();
     const auto existing = store->fingerprints();
-    QVector<LibraryTrackInfo> todo;
+    const auto identities = store->pathIdentities();
+    struct PathJob { QString path; QString contentHash; };
+    QVector<PathJob> todo;
+    QHash<QString, QString> pathToTrack;
     for (const LibraryTrackInfo &t : tracks) {
-        if (m_cancelScan.load())
-            break;
-        const auto it = existing.constFind(t.contentHash);
-        if (it == existing.cend() || it->algoVersion != FingerprintAnalyzer::kSchemaVersion
-            || it->frameCount < FingerprintComparator::kMinFrames) {
-            todo.append(t);
+        for (const QString &p : t.paths) {
+            if (m_cancelScan.load())
+                break;
+            pathToTrack.insert(p, t.contentHash);
+            const QFileInfo fi(p);
+            if (!fi.exists() || !fi.isFile())
+                continue;
+            const auto it = existing.constFind(p);
+            const bool stale = it == existing.cend()
+                || it->algoVersion != FingerprintAnalyzer::kSchemaVersion
+                || it->frameCount < FingerprintComparator::kMinFrames
+                || it->fileSize != fi.size()
+                || it->mtimeMs != fi.lastModified().toMSecsSinceEpoch();
+            if (stale) {
+                const QString own = identities.value(p, t.contentHash);
+                todo.append(PathJob{p, own});
+            }
         }
     }
 
     post([this, n = qint64(todo.size())] { reportAnalysis(0, n); });
     qint64 analyzed = 0;
-    for (const LibraryTrackInfo &t : todo) {
+    for (const PathJob &job : todo) {
         if (m_cancelScan.load())
             break;
-        QString chosen;
-        for (const QString &p : t.paths) {
-            if (QFileInfo::exists(p)) {
-                chosen = p;
-                break;
-            }
-        }
-        if (!chosen.isEmpty()) {
-            const FingerprintResult r = FingerprintAnalyzer::analyze(chosen, kTrackTimeoutMs, m_cancelScan);
-            if (r.ok && !m_cancelScan.load())
-                store->saveFingerprint(t.contentHash, r);
-        }
+        const FingerprintResult r = FingerprintAnalyzer::analyze(job.path, kTrackTimeoutMs, m_cancelScan);
+        if (r.ok && !m_cancelScan.load())
+            store->saveFingerprint(job.path, job.contentHash, r);
         ++analyzed;
         post([this, analyzed, total = qint64(todo.size())] { reportAnalysis(analyzed, total); });
     }
@@ -237,13 +243,14 @@ void DuplicateService::runScanWorker()
     fps.reserve(fpMap.size());
     for (const StoredFingerprintInfo &info : fpMap) {
         if (info.algoVersion == FingerprintAnalyzer::kSchemaVersion
-            && info.frameCount >= FingerprintComparator::kMinFrames)
+            && info.frameCount >= FingerprintComparator::kMinFrames
+            && pathToTrack.contains(info.path))
             fps.append(info);
     }
     std::sort(fps.begin(), fps.end(), [](const StoredFingerprintInfo &a, const StoredFingerprintInfo &b) {
         if (a.durationMs != b.durationMs)
             return a.durationMs < b.durationMs;
-        return a.contentHash < b.contentHash;
+        return a.path < b.path;
     });
 
     qint64 totalPairs = 0;
@@ -252,6 +259,8 @@ void DuplicateService::runScanWorker()
             const qint64 d = fps[j].durationMs - fps[i].durationMs;
             if (d >= FingerprintAnalyzer::kMaxDurationDeltaMs)
                 break;
+            if (pathToTrack.value(fps[i].path) == pathToTrack.value(fps[j].path))
+                continue;
             ++totalPairs;
         }
     }
@@ -263,7 +272,7 @@ void DuplicateService::runScanWorker()
     for (int i = 0; i < fps.size(); ++i) {
         if (m_cancelScan.load())
             break;
-        const QByteArray blobA = store->fingerprintBlob(fps[i].contentHash);
+        const QByteArray blobA = store->fingerprintBlob(fps[i].path);
         if (!FingerprintComparator::decode(blobA, &rawA))
             continue;
         for (int j = i + 1; j < fps.size(); ++j) {
@@ -272,26 +281,29 @@ void DuplicateService::runScanWorker()
             const qint64 diff = fps[j].durationMs - fps[i].durationMs;
             if (diff >= FingerprintAnalyzer::kMaxDurationDeltaMs)
                 break;
+            /* 同一曲目条目的多条路径天然是同一音乐，只做内部一致性提醒，不当作跨条目候选。 */
+            if (pathToTrack.value(fps[i].path) == pathToTrack.value(fps[j].path))
+                continue;
             ++donePairs;
             if ((donePairs % 64) == 0) {
                 const qint64 doneNow = donePairs;
                 post([this, doneNow, totalPairs] { reportCompare(doneNow, totalPairs); });
             }
             QVector<quint32> rawB;
-            const QByteArray blobB = store->fingerprintBlob(fps[j].contentHash);
+            const QByteArray blobB = store->fingerprintBlob(fps[j].path);
             if (!FingerprintComparator::decode(blobB, &rawB))
                 continue;
             const FingerprintMatchMetrics m = FingerprintComparator::compare(
                 rawA, rawB, fps[i].durationMs, fps[j].durationMs);
             if (!m.passed)
                 continue;
-            QString a = fps[i].contentHash;
-            QString b = fps[j].contentHash;
+            QString a = fps[i].path;
+            QString b = fps[j].path;
             if (b < a)
                 std::swap(a, b);
             StoredPair p;
-            p.aHash = a;
-            p.bHash = b;
+            p.aPath = a;
+            p.bPath = b;
             p.wholeSimilarity = m.wholeSimilarity;
             p.worstWindowSimilarity = m.worstWindowSimilarity;
             p.coverage = m.coverage;
@@ -476,12 +488,14 @@ QString DuplicateService::qualityLabel(const AudioQualitySnapshot &q)
         .arg(codec);
 }
 
-QVariantMap DuplicateService::memberToVariant(const GroupMember &m, const QString &keeperHash) const
+QVariantMap DuplicateService::memberToVariant(const GroupMember &m, const QString &keeperPath) const
 {
     QVariantMap v;
-    v.insert(QStringLiteral("hash"), m.hash);
+    v.insert(QStringLiteral("path"), m.path);
+    v.insert(QStringLiteral("trackKey"), m.trackKey);
+    v.insert(QStringLiteral("contentHash"), m.contentHash);
     v.insert(QStringLiteral("trackId"), m.trackId);
-    v.insert(QStringLiteral("title"), m.title.isEmpty() ? QFileInfo(m.paths.value(0)).completeBaseName() : m.title);
+    v.insert(QStringLiteral("title"), m.title.isEmpty() ? QFileInfo(m.path).completeBaseName() : m.title);
     v.insert(QStringLiteral("artist"), m.artist);
     v.insert(QStringLiteral("durationMs"), m.durationMs);
     v.insert(QStringLiteral("durationText"), QStringLiteral("%1:%2")
@@ -497,10 +511,9 @@ QVariantMap DuplicateService::memberToVariant(const GroupMember &m, const QStrin
     v.insert(QStringLiteral("dirLabel"), m.dirRank >= 0
                                               ? QStringLiteral("目录优先级 %1").arg(m.dirRank + 1)
                                               : QStringLiteral("其他目录"));
-    v.insert(QStringLiteral("paths"), m.paths);
-    v.insert(QStringLiteral("path"), m.paths.value(0));
+    v.insert(QStringLiteral("paths"), QStringList{m.path});
     v.insert(QStringLiteral("available"), m.available);
-    v.insert(QStringLiteral("keeper"), !keeperHash.isEmpty() && m.hash == keeperHash);
+    v.insert(QStringLiteral("keeper"), !keeperPath.isEmpty() && m.path == keeperPath);
     return v;
 }
 
@@ -508,8 +521,10 @@ void DuplicateService::reloadGroups()
 {
     m_groups.clear();
     m_groupsVariant.clear();
+    m_mismatches.clear();
     if (!m_store || !m_store->isOpen()) {
         emit groupsChanged();
+        emit mismatchesChanged();
         return;
     }
     m_tracks = m_store->libraryTracks();
@@ -518,15 +533,149 @@ void DuplicateService::reloadGroups()
         m_trackByHash.insert(t.contentHash, t);
 
     const auto fps = m_store->fingerprints();
-    const QVector<StoredPair> pairs = m_store->pairs(FingerprintAnalyzer::kSchemaVersion);
+    const auto identities = m_store->pathIdentities();
+    const bool featureOn = m_enabled;
+
+    struct Node {
+        QString path;
+        QString trackKey;
+        QString contentHash;
+        QString title;
+        QString artist;
+        qint64 trackId = -1;
+        qint64 durationMs = 0;
+        AudioQualitySnapshot quality;
+        bool hasFingerprint = false;
+        bool qualityUsable = false;
+        bool available = false;
+        int dirRank = -1;
+    };
+    QHash<QString, Node> allNodes;
+    for (const LibraryTrackInfo &t : m_tracks) {
+        for (const QString &p : t.paths) {
+            Node n;
+            n.path = p;
+            n.trackKey = t.contentHash;
+            n.contentHash = identities.value(p, t.contentHash);
+            n.title = t.title;
+            n.artist = t.artist;
+            n.trackId = t.id;
+            n.dirRank = directoryRankForPath(p);
+            n.available = QFileInfo::exists(p);
+            const auto fit = fps.constFind(p);
+            if (fit != fps.cend() && fit->algoVersion == FingerprintAnalyzer::kSchemaVersion) {
+                n.hasFingerprint = true;
+                n.durationMs = fit->durationMs;
+                n.quality = fit->quality;
+                n.qualityUsable = qualityUsable(fit->quality);
+            } else {
+                n.durationMs = t.durationMs;
+            }
+            allNodes.insert(p, n);
+        }
+    }
+
+    /* 先找条目内部的不一致。它们只进入“待试听核实”，不参与自动选择或清理。 */
+    QSet<QString> mismatchPaths;
+    if (featureOn) {
+        for (const LibraryTrackInfo &t : m_tracks) {
+            if (t.paths.size() < 2)
+                continue;
+            QString reference;
+            if (t.paths.contains(t.path) && fps.contains(t.path))
+                reference = t.path;
+            if (reference.isEmpty()) {
+                for (const QString &p : t.paths) {
+                    if (fps.contains(p)) {
+                        reference = p;
+                        break;
+                    }
+                }
+            }
+            if (reference.isEmpty())
+                continue;
+            const StoredFingerprintInfo refInfo = fps.value(reference);
+            QVector<quint32> rawRef;
+            const bool refDecoded = FingerprintComparator::decode(m_store->fingerprintBlob(reference), &rawRef);
+            if (!refDecoded)
+                continue;
+            const Node refNode = allNodes.value(reference);
+            for (const QString &p : t.paths) {
+                if (p == reference || !fps.contains(p))
+                    continue;
+                const Node node = allNodes.value(p);
+                if (node.contentHash == refNode.contentHash)
+                    continue; // 字节/内容身份相同，不做声学猜测
+                QVector<quint32> raw;
+                if (!FingerprintComparator::decode(m_store->fingerprintBlob(p), &raw))
+                    continue;
+                const StoredFingerprintInfo info = fps.value(p);
+                const FingerprintMatchMetrics m = FingerprintComparator::compare(
+                    rawRef, raw, refInfo.durationMs, info.durationMs);
+                if (m.passed)
+                    continue;
+                mismatchPaths.insert(p);
+                QVariantMap mm;
+                mm.insert(QStringLiteral("trackId"), t.id);
+                mm.insert(QStringLiteral("trackKey"), t.contentHash);
+                mm.insert(QStringLiteral("title"), t.title.isEmpty() ? QFileInfo(p).completeBaseName() : t.title);
+                mm.insert(QStringLiteral("artist"), t.artist);
+                mm.insert(QStringLiteral("path"), p);
+                mm.insert(QStringLiteral("referencePath"), reference);
+                mm.insert(QStringLiteral("qualityLabel"), qualityLabel(info.quality));
+                mm.insert(QStringLiteral("referenceQualityLabel"), qualityLabel(refInfo.quality));
+                mm.insert(QStringLiteral("durationMs"), info.durationMs);
+                mm.insert(QStringLiteral("referenceDurationMs"), refInfo.durationMs);
+                QString why;
+                if (!m.durationOk)
+                    why = QStringLiteral("时长与条目基准路径相差达到 2 秒");
+                else
+                    why = QStringLiteral("整曲或局部窗口特征未达到严格相似阈值");
+                mm.insert(QStringLiteral("reason"), why);
+                m_mismatches.append(mm);
+            }
+        }
+    }
+
+    QHash<QString, Node> nodes;
+    for (auto it = allNodes.constBegin(); it != allNodes.constEnd(); ++it) {
+        if (featureOn && mismatchPaths.contains(it.key()))
+            continue;
+        nodes.insert(it.key(), it.value());
+    }
+
     QHash<QString, QSet<QString>> adj;
-    for (const StoredPair &p : pairs) {
-        if (!m_trackByHash.contains(p.aHash) || !m_trackByHash.contains(p.bHash))
-            continue;
-        if (!fps.contains(p.aHash) || !fps.contains(p.bHash))
-            continue;
-        adj[p.aHash].insert(p.bHash);
-        adj[p.bHash].insert(p.aHash);
+    auto addEdge = [&adj](const QString &a, const QString &b) {
+        if (a == b)
+            return;
+        adj[a].insert(b);
+        adj[b].insert(a);
+    };
+    /* 字节级相同：无论功能开关都可用，也是功能关闭时唯一的分组依据。 */
+    QHash<QString, QStringList> byHash;
+    for (auto it = nodes.constBegin(); it != nodes.constEnd(); ++it)
+        byHash[it->contentHash].append(it.key());
+    for (auto it = byHash.constBegin(); it != byHash.constEnd(); ++it) {
+        const QStringList &ps = it.value();
+        for (int i = 0; i < ps.size(); ++i)
+            for (int j = i + 1; j < ps.size(); ++j)
+                addEdge(ps[i], ps[j]);
+    }
+    if (featureOn) {
+        /* 同一条目的所有路径语义上就是同一音乐的不同存储位置。 */
+        for (const LibraryTrackInfo &t : m_tracks)
+            for (int i = 0; i < t.paths.size(); ++i)
+                for (int j = i + 1; j < t.paths.size(); ++j)
+                    if (nodes.contains(t.paths[i]) && nodes.contains(t.paths[j]))
+                        addEdge(t.paths[i], t.paths[j]);
+        /* 跨条目：只使用严格全曲比较通过的指纹配对。 */
+        const QVector<StoredPair> pairs = m_store->pairs(FingerprintAnalyzer::kSchemaVersion);
+        for (const StoredPair &p : pairs) {
+            if (!nodes.contains(p.aPath) || !nodes.contains(p.bPath))
+                continue;
+            if (nodes.value(p.aPath).trackKey != nodes.value(p.bPath).trackKey)
+                addEdge(p.aPath, p.bPath);
+        }
     }
 
     QSet<QString> visited;
@@ -547,17 +696,10 @@ void DuplicateService::reloadGroups()
                 }
             }
         }
-        std::sort(component.begin(), component.end(), [&](const QString &a, const QString &b) {
-            const QString ta = m_trackByHash.value(a).title;
-            const QString tb = m_trackByHash.value(b).title;
-            if (ta != tb)
-                return ta < tb;
-            return a < b;
-        });
-        QStringList hashes;
-        for (const QString &h : component)
-            hashes.append(h);
-        const QString id = groupSignature(hashes);
+        if (component.size() < 2)
+            continue;
+        std::sort(component.begin(), component.end());
+        const QString id = groupSignature(component);
         if (m_ignoredGroups.contains(id))
             continue;
 
@@ -570,58 +712,62 @@ void DuplicateService::reloadGroups()
                     g.clique = false;
                     break;
                 }
-
-        for (const QString &hash : component) {
-            const LibraryTrackInfo t = m_trackByHash.value(hash);
-            const StoredFingerprintInfo f = fps.value(hash);
+        bool byteIdentical = true;
+        const QString firstHash = nodes.value(component.first()).contentHash;
+        for (const QString &p : component) {
+            const Node n = nodes.value(p);
+            if (n.contentHash != firstHash)
+                byteIdentical = false;
             GroupMember m;
-            m.hash = hash;
-            m.trackId = t.id;
-            m.title = t.title;
-            m.artist = t.artist;
-            m.paths = t.paths;
-            if (m.paths.isEmpty() && !t.path.isEmpty())
-                m.paths.append(t.path);
-            m.durationMs = f.durationMs;
-            m.quality = f.quality;
-            m.qualityUsable = qualityUsable(f.quality);
-            m.dirRank = directoryRankForTrack(m.paths);
-            for (const QString &p : m.paths) {
-                if (QFileInfo::exists(p)) {
-                    m.available = true;
-                    break;
-                }
-            }
+            m.path = p;
+            m.trackKey = n.trackKey;
+            m.contentHash = n.contentHash;
+            m.trackId = n.trackId;
+            m.title = n.title;
+            m.artist = n.artist;
+            m.durationMs = n.durationMs;
+            m.quality = n.quality;
+            m.qualityUsable = n.qualityUsable;
+            m.dirRank = n.dirRank;
+            m.available = n.available;
             g.members.append(m);
         }
 
         const QString manual = m_keeperChoices.value(id).toString();
         bool manualValid = false;
         for (const GroupMember &m : g.members)
-            if (!manual.isEmpty() && m.hash == manual)
+            if (!manual.isEmpty() && m.path == manual)
                 manualValid = true;
         if (manualValid) {
-            g.keeperHash = manual;
-        } else if (!g.clique) {
+            g.keeperPath = manual;
+        } else if (featureOn && !g.clique) {
             g.needsChoice = true;
             g.reason = QStringLiteral("成员之间并非全部达到严格相似阈值，需要手动选择保留项");
         } else {
-            bool allUsable = true;
-            for (const GroupMember &m : g.members)
-                if (!m.qualityUsable)
-                    allUsable = false;
+            bool allUsable = byteIdentical || !featureOn;
+            if (!allUsable) {
+                allUsable = true;
+                for (const GroupMember &m : g.members)
+                    if (!m.qualityUsable)
+                        allUsable = false;
+            }
             if (!allUsable) {
                 g.needsChoice = true;
                 g.reason = QStringLiteral("部分成员音质信息不完整，不自动选择");
             } else {
-                int bestIdx = 0;
-                for (int i = 1; i < g.members.size(); ++i)
-                    if (compareQuality(g.members[i].quality, g.members[bestIdx].quality) > 0)
-                        bestIdx = i;
                 QVector<int> top;
-                for (int i = 0; i < g.members.size(); ++i)
-                    if (compareQuality(g.members[i].quality, g.members[bestIdx].quality) == 0)
+                if (byteIdentical || !featureOn) {
+                    for (int i = 0; i < g.members.size(); ++i)
                         top.append(i);
+                } else {
+                    int bestIdx = 0;
+                    for (int i = 1; i < g.members.size(); ++i)
+                        if (compareQuality(g.members[i].quality, g.members[bestIdx].quality) > 0)
+                            bestIdx = i;
+                    for (int i = 0; i < g.members.size(); ++i)
+                        if (compareQuality(g.members[i].quality, g.members[bestIdx].quality) == 0)
+                            top.append(i);
+                }
                 int bestRank = kUnlistedRank;
                 for (int idx : top) {
                     const int r = g.members[idx].dirRank >= 0 ? g.members[idx].dirRank : kUnlistedRank;
@@ -635,7 +781,7 @@ void DuplicateService::reloadGroups()
                         winners.append(idx);
                 }
                 if (winners.size() == 1) {
-                    g.keeperHash = g.members[winners.first()].hash;
+                    g.keeperPath = g.members[winners.first()].path;
                 } else {
                     g.needsChoice = true;
                     g.reason = QStringLiteral("音质与目录优先级相同，无法自动决定保留项");
@@ -645,7 +791,6 @@ void DuplicateService::reloadGroups()
         m_groups.append(g);
     }
 
-    /* 需要用户确认的组排前面，便于处理。 */
     std::sort(m_groups.begin(), m_groups.end(), [](const DuplicateGroup &a, const DuplicateGroup &b) {
         if (a.needsChoice != b.needsChoice)
             return a.needsChoice;
@@ -655,6 +800,7 @@ void DuplicateService::reloadGroups()
     });
     updateGroupVariant();
     emit groupsChanged();
+    emit mismatchesChanged();
 }
 
 void DuplicateService::updateGroupVariant()
@@ -663,32 +809,32 @@ void DuplicateService::updateGroupVariant()
     for (const DuplicateGroup &g : m_groups) {
         QVariantMap gm;
         gm.insert(QStringLiteral("id"), g.id);
-        gm.insert(QStringLiteral("keeperHash"), g.keeperHash);
+        gm.insert(QStringLiteral("keeperPath"), g.keeperPath);
         gm.insert(QStringLiteral("needsChoice"), g.needsChoice);
         gm.insert(QStringLiteral("reason"), g.reason);
         gm.insert(QStringLiteral("memberCount"), g.members.size());
         QVariantList members;
         for (const GroupMember &m : g.members)
-            members.append(memberToVariant(m, g.keeperHash));
+            members.append(memberToVariant(m, g.keeperPath));
         gm.insert(QStringLiteral("members"), members);
         m_groupsVariant.append(gm);
     }
 }
 
-void DuplicateService::setKeeper(const QString &groupId, const QString &contentHash)
+void DuplicateService::setKeeper(const QString &groupId, const QString &memberPath)
 {
     bool valid = false;
     for (const DuplicateGroup &g : m_groups) {
         if (g.id != groupId)
             continue;
         for (const GroupMember &m : g.members)
-            if (m.hash == contentHash)
+            if (m.path == memberPath)
                 valid = true;
         break;
     }
     if (!valid)
         return;
-    m_keeperChoices.insert(groupId, contentHash);
+    m_keeperChoices.insert(groupId, memberPath);
     saveSettings(QStringLiteral("keeperChoices"), m_keeperChoices);
     reloadGroups();
 }
@@ -741,11 +887,11 @@ void DuplicateService::requestCleanup()
     QHash<QString, int> counts;
     QHash<QString, qint64> bytesByVolume;
     for (const DuplicateGroup &g : m_groups) {
-        if (g.needsChoice || g.keeperHash.isEmpty())
+        if (g.needsChoice || g.keeperPath.isEmpty())
             continue;
         const GroupMember *keeper = nullptr;
         for (const GroupMember &m : g.members) {
-            if (m.hash == g.keeperHash)
+            if (m.path == g.keeperPath)
                 keeper = &m;
         }
         if (!keeper || !keeper->available) {
@@ -753,10 +899,10 @@ void DuplicateService::requestCleanup()
             continue;
         }
         for (const GroupMember &m : g.members) {
-            if (m.hash == g.keeperHash)
+            if (m.path == g.keeperPath)
                 continue;
-            for (const QString &path : m.paths) {
-                const QFileInfo fi(path);
+            {
+                const QFileInfo fi(m.path);
                 if (!fi.exists() || !fi.isFile())
                     continue;
                 if (playing.contains(fi.absoluteFilePath())) {
@@ -765,7 +911,7 @@ void DuplicateService::requestCleanup()
                 }
                 CleanupItem item;
                 item.groupId = g.id;
-                item.hash = m.hash;
+                item.trackKey = m.trackKey;
                 item.trackId = m.trackId;
                 item.title = m.title;
                 item.path = fi.absoluteFilePath();
@@ -947,7 +1093,7 @@ QVariantMap DuplicateService::runCleanupWorker(std::shared_ptr<CleanupPlan> plan
                 ++permanentCount;
             QVariantMap s;
             s.insert(QStringLiteral("groupId"), original.groupId);
-            s.insert(QStringLiteral("hash"), original.hash);
+            s.insert(QStringLiteral("trackKey"), original.trackKey);
             s.insert(QStringLiteral("trackId"), original.trackId);
             s.insert(QStringLiteral("title"), original.title);
             s.insert(QStringLiteral("path"), original.path);
@@ -985,7 +1131,7 @@ void DuplicateService::finishCleanup(const QVariantMap &result)
     QHash<QString, QStringList> successfulPathsByHash;
     for (const QVariant &v : succeeded) {
         const QVariantMap m = v.toMap();
-        successfulPathsByHash[m.value(QStringLiteral("hash")).toString()].append(m.value(QStringLiteral("path")).toString());
+        successfulPathsByHash[m.value(QStringLiteral("trackKey")).toString()].append(m.value(QStringLiteral("path")).toString());
     }
     for (auto it = successfulPathsByHash.constBegin(); it != successfulPathsByHash.constEnd(); ++it) {
         const QString hash = it.key();
@@ -1088,4 +1234,56 @@ bool DuplicateService::restoreAppTrashEntry(const QString &entryId, const QStrin
     }
     emit notice(QStringLiteral("已还原到：%1").arg(destination));
     return true;
+}
+
+void DuplicateService::notifyLibraryChanged()
+{
+    if (m_initialized && m_store && m_store->isOpen())
+        reloadGroups();
+}
+
+DuplicateService::ImportMatch DuplicateService::matchImportedAudio(const QString &path,
+                                                                   const QString &contentHash)
+{
+    ImportMatch out;
+    if (!m_enabled || !m_store || !m_store->isOpen() || path.isEmpty() || contentHash.isEmpty())
+        return out;
+    std::atomic_bool cancel{false};
+    const FingerprintResult incoming = FingerprintAnalyzer::analyze(path, kTrackTimeoutMs, cancel);
+    if (!incoming.ok)
+        return out;
+    m_store->saveFingerprint(path, contentHash, incoming);
+    QVector<quint32> incomingRaw;
+    if (!FingerprintComparator::decode(incoming.compressed, &incomingRaw))
+        return out;
+
+    struct Owner { qint64 id = -1; QString key; };
+    QHash<QString, Owner> owners;
+    const QVector<LibraryTrackInfo> tracks = m_store->libraryTracks();
+    for (const LibraryTrackInfo &t : tracks)
+        for (const QString &p : t.paths)
+            owners.insert(p, Owner{t.id, t.contentHash});
+
+    const auto fps = m_store->fingerprints();
+    double best = -1.0;
+    for (auto it = fps.constBegin(); it != fps.constEnd(); ++it) {
+        if (it.key() == path || it->algoVersion != FingerprintAnalyzer::kSchemaVersion)
+            continue;
+        const auto ownerIt = owners.constFind(it.key());
+        if (ownerIt == owners.cend())
+            continue;
+        QVector<quint32> raw;
+        if (!FingerprintComparator::decode(m_store->fingerprintBlob(it.key()), &raw))
+            continue;
+        const FingerprintMatchMetrics m = FingerprintComparator::compare(
+            incomingRaw, raw, incoming.durationMs, it->durationMs);
+        if (!m.passed)
+            continue;
+        if (m.wholeSimilarity > best) {
+            best = m.wholeSimilarity;
+            out.trackId = ownerIt->id;
+            out.trackKey = ownerIt->key;
+        }
+    }
+    return out;
 }

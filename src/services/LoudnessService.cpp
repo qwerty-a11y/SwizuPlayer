@@ -662,3 +662,24 @@ void LoudnessService::stopAudition()
         emit auditionChanged();
     }
 }
+
+void LoudnessService::auditionPath(const QString &path)
+{
+    if (!m_audition || !m_player || path.isEmpty() || !QFileInfo::exists(path))
+        return;
+    AudioPlayer *player = m_audition;
+    if (player->isPlaying())
+        player->stop();
+    if (m_player->isPlaying())
+        m_player->pause();
+    player->setStaticGainDb(0.0);
+    player->setVolume(m_player->volume());
+    QString error;
+    if (!player->load(path, &error)) {
+        emit notice(QStringLiteral("试听失败：%1").arg(error));
+        return;
+    }
+    player->play();
+    m_auditionTrackId = -2;
+    emit auditionChanged();
+}

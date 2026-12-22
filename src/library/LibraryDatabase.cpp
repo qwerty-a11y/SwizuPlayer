@@ -233,6 +233,15 @@ bool LibraryDatabase::ensureSchema(QString *error)
         QStringLiteral(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_track_paths_path"
             " ON track_paths(path)"),
+        /* 每条物理路径自己的音频身份。通常等于所属条目的 content_hash；
+           合并进来的不同编码保留自己的哈希与时长。条目身份仍是 tracks.content_hash。 */
+        QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS track_path_identity ("
+            " path TEXT PRIMARY KEY, content_hash TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0)"),
+        QStringLiteral(
+            "INSERT OR IGNORE INTO track_path_identity (path, content_hash, duration_ms)"
+            " SELECT p.path, p.content_hash, COALESCE(t.duration_ms, 0) FROM track_paths p"
+            " LEFT JOIN tracks t ON t.content_hash = p.content_hash"),
         QStringLiteral(
             /* cover_hash 是用户指定的封面图片，存在 cover_cache 里；
                cover_track_id 是「用某首曲目的封面」，两者都为空时
@@ -1220,6 +1229,48 @@ bool LibraryDatabase::setLiked(qint64 id, bool liked)
 
 bool LibraryDatabase::addTrackPath(const QString &contentHash, const QString &path)
 {
+    return addTrackPathAs(contentHash, path, contentHash, 0);
+}
+
+QString LibraryDatabase::pathContentHash(const QString &path) const
+{
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral("SELECT content_hash FROM track_path_identity WHERE path = ?"));
+    q.addBindValue(path);
+    if (q.exec() && q.next())
+        return q.value(0).toString();
+    return {};
+}
+
+qint64 LibraryDatabase::trackIdByPathIdentity(const QString &pathHash, qint64 durationMs) const
+{
+    if (pathHash.isEmpty())
+        return -1;
+    QSqlQuery q(db());
+    if (durationMs > 0) {
+        q.prepare(QStringLiteral(
+            "SELECT t.id FROM track_path_identity i"
+            " JOIN track_paths p ON p.path = i.path"
+            " JOIN tracks t ON t.content_hash = p.content_hash"
+            " WHERE i.content_hash = ? AND (i.duration_ms = ? OR i.duration_ms = 0) LIMIT 1"));
+        q.addBindValue(pathHash);
+        q.addBindValue(durationMs);
+    } else {
+        q.prepare(QStringLiteral(
+            "SELECT t.id FROM track_path_identity i"
+            " JOIN track_paths p ON p.path = i.path"
+            " JOIN tracks t ON t.content_hash = p.content_hash"
+            " WHERE i.content_hash = ? LIMIT 1"));
+        q.addBindValue(pathHash);
+    }
+    if (q.exec() && q.next())
+        return q.value(0).toLongLong();
+    return -1;
+}
+
+bool LibraryDatabase::addTrackPathAs(const QString &contentHash, const QString &path,
+                                     const QString &pathHash, qint64 durationMs)
+{
     /* 写操作串行化：多线程各持一条连接，同时写会撞 SQLITE_BUSY */
     WriteLock writeLock(this);
 
@@ -1256,6 +1307,13 @@ bool LibraryDatabase::addTrackPath(const QString &contentHash, const QString &pa
             insPrimary.addBindValue(contentHash);
             insPrimary.addBindValue(primary);
             insPrimary.exec();
+            QSqlQuery idPrimary(db());
+            idPrimary.prepare(QStringLiteral(
+                "INSERT OR IGNORE INTO track_path_identity (path, content_hash, duration_ms) VALUES (?, ?, ?)"));
+            idPrimary.addBindValue(primary);
+            idPrimary.addBindValue(contentHash);
+            idPrimary.addBindValue(0);
+            idPrimary.exec();
         }
     }
 
@@ -1272,6 +1330,16 @@ bool LibraryDatabase::addTrackPath(const QString &contentHash, const QString &pa
     q.addBindValue(path);
     q.addBindValue(priority);
     if (!q.exec())
+        return false;
+
+    QSqlQuery ident(db());
+    ident.prepare(QStringLiteral(
+        "INSERT INTO track_path_identity (path, content_hash, duration_ms) VALUES (?, ?, ?)"
+        " ON CONFLICT(path) DO UPDATE SET content_hash=excluded.content_hash, duration_ms=excluded.duration_ms"));
+    ident.addBindValue(path);
+    ident.addBindValue(pathHash.isEmpty() ? contentHash : pathHash);
+    ident.addBindValue(durationMs);
+    if (!ident.exec())
         return false;
 
     emit libraryChanged();
@@ -1556,6 +1624,13 @@ bool LibraryDatabase::removeTrackPath(const QString &contentHash, const QString 
     del.addBindValue(path);
     if (!del.exec())
         return false;
+    {
+        QSqlQuery identDel(db());
+        identDel.prepare(QStringLiteral("DELETE FROM track_path_identity WHERE path = ? AND NOT EXISTS"
+                                        " (SELECT 1 FROM track_paths tp WHERE tp.path = track_path_identity.path)"));
+        identDel.addBindValue(path);
+        identDel.exec();
+    }
 
     /* 首选被删掉时同步到剩余的第一条，取路径的人看到的仍是可用位置 */
     QStringList remaining;
@@ -1587,8 +1662,12 @@ bool LibraryDatabase::removeTrackPaths(const QString &contentHash)
     q.prepare(QStringLiteral("DELETE FROM track_paths WHERE content_hash = ?"));
     q.addBindValue(contentHash);
     const bool ok = q.exec();
-    if (ok)
+    if (ok) {
+        QSqlQuery identDel(db());
+        identDel.exec(QStringLiteral("DELETE FROM track_path_identity WHERE NOT EXISTS"
+                                     " (SELECT 1 FROM track_paths tp WHERE tp.path = track_path_identity.path)"));
         emit libraryChanged();
+    }
     return ok;
 }
 
@@ -1648,6 +1727,23 @@ bool LibraryDatabase::replaceTrackContent(qint64 id, const TrackRecord &rec, con
         setError(ins.lastError().text());
         conn.rollback();
         return false;
+    }
+
+    {
+        QSqlQuery identDel(conn);
+        identDel.exec(QStringLiteral("DELETE FROM track_path_identity WHERE NOT EXISTS"
+                                     " (SELECT 1 FROM track_paths tp WHERE tp.path = track_path_identity.path)"));
+        QSqlQuery ident(conn);
+        ident.prepare(QStringLiteral(
+            "INSERT INTO track_path_identity (path, content_hash, duration_ms) VALUES (?, ?, ?)"
+            " ON CONFLICT(path) DO UPDATE SET content_hash=excluded.content_hash, duration_ms=excluded.duration_ms"));
+        ident.addBindValue(rec.path);
+        ident.addBindValue(rec.contentHash);
+        ident.addBindValue(rec.durationMs);
+        if (!ident.exec()) {
+            conn.rollback();
+            return false;
+        }
     }
 
     if (!conn.commit()) {

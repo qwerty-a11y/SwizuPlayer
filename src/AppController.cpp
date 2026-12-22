@@ -27,6 +27,7 @@ AppController::AppController(QObject *parent)
     m_loudness.setPlayer(m_player);
 
     m_library.setPlayback(&m_playback);
+    m_library.setDuplicates(&m_duplicates);
     m_playlists.setLibrary(&m_library);
     m_playlists.setPlayback(&m_playback);
     m_loudness.setPlaylists(&m_playlists);
@@ -121,6 +122,7 @@ void AppController::forwardNotices()
     connect(&m_health, &LibraryHealthService::notice, this, &AppController::notice);
     connect(&m_metadataSearch, &OnlineMetadataService::notice, this, &AppController::notice);
     connect(&m_duplicates, &DuplicateService::notice, this, &AppController::notice);
+    connect(&m_library, &LibraryService::changed, &m_duplicates, &DuplicateService::notifyLibraryChanged);
 }
 
 void AppController::initialize()

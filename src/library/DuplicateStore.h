@@ -26,7 +26,8 @@ struct LibraryTrackInfo {
 };
 
 struct StoredFingerprintInfo {
-    QString contentHash;
+    QString path;
+    QString contentHash;   //!< 该物理文件自己的内容哈希
     int algoVersion = 0;
     qint64 durationMs = 0;
     int frameCount = 0;
@@ -37,8 +38,8 @@ struct StoredFingerprintInfo {
 };
 
 struct StoredPair {
-    QString aHash;
-    QString bHash;
+    QString aPath;
+    QString bPath;
     double wholeSimilarity = 0.0;
     double worstWindowSimilarity = 0.0;
     double coverage = 0.0;
@@ -64,8 +65,10 @@ public:
 
     QVector<LibraryTrackInfo> libraryTracks() const;
     QHash<QString, StoredFingerprintInfo> fingerprints() const;
-    QByteArray fingerprintBlob(const QString &contentHash) const;
-    bool saveFingerprint(const QString &contentHash, const FingerprintResult &result);
+    QByteArray fingerprintBlob(const QString &path) const;
+    bool saveFingerprint(const QString &path, const QString &contentHash,
+                         const FingerprintResult &result);
+    QHash<QString, QString> pathIdentities() const;
 
     bool replacePairs(int schemaVersion, const QVector<StoredPair> &pairs);
     QVector<StoredPair> pairs(int schemaVersion) const;

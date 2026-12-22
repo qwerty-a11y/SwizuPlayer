@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QPair>
 
 #include <atomic>
 #include <memory>
@@ -38,7 +39,13 @@ class DuplicateService : public QObject
     Q_PROPERTY(QVariantMap pendingVolume READ pendingVolume NOTIFY pendingVolumeChanged)
     Q_PROPERTY(QString lastCleanupSummary READ lastCleanupSummary NOTIFY cleanupChanged)
     Q_PROPERTY(QVariantList appTrashEntries READ appTrashEntries NOTIFY appTrashChanged)
+    Q_PROPERTY(QVariantList mismatches READ mismatches NOTIFY mismatchesChanged)
 public:
+    struct ImportMatch {
+        qint64 trackId = -1;
+        QString trackKey;
+    };
+
     DuplicateService(LibraryDatabase *db, LibraryService *library,
                      PlaybackService *playback, QObject *parent = nullptr);
     ~DuplicateService() override;
@@ -61,6 +68,7 @@ public:
     QVariantMap pendingVolume() const { return m_pendingVolume; }
     QString lastCleanupSummary() const { return m_lastCleanupSummary; }
     QVariantList appTrashEntries() const { return m_appTrashEntries; }
+    QVariantList mismatches() const { return m_mismatches; }
 
     Q_INVOKABLE void startScan();
     Q_INVOKABLE void cancelScan();
@@ -70,7 +78,7 @@ public:
     Q_INVOKABLE void removePriorityDirectory(int index);
     Q_INVOKABLE void movePriorityDirectory(int index, int delta);
 
-    Q_INVOKABLE void setKeeper(const QString &groupId, const QString &contentHash);
+    Q_INVOKABLE void setKeeper(const QString &groupId, const QString &memberPath);
     Q_INVOKABLE void clearKeeper(const QString &groupId);
     Q_INVOKABLE void ignoreGroup(const QString &groupId);
     Q_INVOKABLE void restoreIgnoredGroups();
@@ -85,6 +93,11 @@ public:
     Q_INVOKABLE void refreshAppTrash();
     Q_INVOKABLE bool restoreAppTrashEntry(const QString &entryId, const QString &targetPath = {});
 
+    /*! 功能开启时在导入阶段调用：分析文件、按路径保存指纹并和库内逐个严格比对。 */
+    ImportMatch matchImportedAudio(const QString &path, const QString &contentHash);
+    /*! 音乐库路径/曲目变化后刷新重复列表。 */
+    Q_INVOKABLE void notifyLibraryChanged();
+
 signals:
     void enabledChanged();
     void stateChanged();
@@ -94,17 +107,19 @@ signals:
     void cleanupChanged();
     void pendingVolumeChanged();
     void appTrashChanged();
+    void mismatchesChanged();
     void scanCompleted(int groups);
     void cleanupCompleted(const QString &summary);
     void notice(const QString &text);
 
 private:
     struct GroupMember {
-        QString hash;
+        QString path;
+        QString trackKey;
+        QString contentHash;
         qint64 trackId = -1;
         QString title;
         QString artist;
-        QStringList paths;
         qint64 durationMs = 0;
         AudioQualitySnapshot quality;
         int dirRank = -1;
@@ -114,14 +129,14 @@ private:
     struct DuplicateGroup {
         QString id;
         QVector<GroupMember> members;
-        QString keeperHash;
+        QString keeperPath;
         bool needsChoice = false;
         QString reason;
         bool clique = true;
     };
     struct CleanupItem {
         QString groupId;
-        QString hash;
+        QString trackKey;
         qint64 trackId = -1;
         QString title;
         QString path;
@@ -145,7 +160,7 @@ private:
     static bool qualityUsable(const AudioQualitySnapshot &q);
     static int compareQuality(const AudioQualitySnapshot &a, const AudioQualitySnapshot &b);
     static QString qualityLabel(const AudioQualitySnapshot &q);
-    QVariantMap memberToVariant(const GroupMember &m, const QString &keeperHash) const;
+    QVariantMap memberToVariant(const GroupMember &m, const QString &keeperPath) const;
 
     void runScanWorker();
     void finishScan();
@@ -197,4 +212,5 @@ private:
     int m_preSkipped = 0;
     QString m_lastCleanupSummary;
     QVariantList m_appTrashEntries;
+    QVariantList m_mismatches;
 };
