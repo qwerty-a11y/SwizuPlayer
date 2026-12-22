@@ -587,8 +587,9 @@ Item {
 
     Connections {
         target: Duplicate
-        function onScanCompleted(groups) {
-            if (groups > 0 || Duplicate.fingerprintFailureCount > 0 || Duplicate.mismatches.length > 0)
+        function onScanCompleted(groups, presentWindow) {
+            /* 启动时后台续跑不自动弹窗；用户在界面主动发起或重试扫描才展示结果。 */
+            if (presentWindow && (groups > 0 || Duplicate.fingerprintFailureCount > 0 || Duplicate.mismatches.length > 0))
                 duplicateDialog.open();
         }
     }

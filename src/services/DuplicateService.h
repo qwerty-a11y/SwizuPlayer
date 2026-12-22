@@ -131,7 +131,7 @@ signals:
     void importProgressChanged();
     void fingerprintFailuresChanged();
     void importTracksMerged(qint64 sourceTrackId, qint64 targetTrackId);
-    void scanCompleted(int groups);
+    void scanCompleted(int groups, bool presentWindow);
     void cleanupCompleted(const QString &summary);
     void notice(const QString &text);
 
@@ -193,6 +193,7 @@ private:
     QVariantMap runCleanupWorker(std::shared_ptr<CleanupPlan> plan);
     void finishCleanup(const QVariantMap &result);
     void setStage(const QString &stage);
+    void beginScan(bool announce);
     struct ImportTask { qint64 trackId = -1; QString path; QString contentHash; QString title; bool tryMerge = false; };
     void runImportWorker(int generation);
     void finishImportWorker(int totalDone, int mergedCount);
@@ -250,4 +251,5 @@ private:
     int m_importDone = 0;
     QString m_importCurrent;
     int m_importGeneration = 0;
+    bool m_scanAnnounce = false;
 };

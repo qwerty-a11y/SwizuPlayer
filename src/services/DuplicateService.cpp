@@ -88,7 +88,7 @@ void DuplicateService::initialize()
     reloadGroups();
     refreshAppTrash();
     if (m_enabled)
-        startScan();
+        beginScan(false);
 }
 
 void DuplicateService::loadSettings()
@@ -127,7 +127,7 @@ void DuplicateService::setEnabled(bool on)
     emit enabledChanged();
     if (on) {
         m_cancelImport.store(false);
-        startScan();
+        beginScan(true);
     } else {
         m_cancelScan.store(true);
         m_cancelImport.store(true);
@@ -142,9 +142,15 @@ void DuplicateService::setEnabled(bool on)
 
 void DuplicateService::startScan()
 {
+    beginScan(true);
+}
+
+void DuplicateService::beginScan(bool announce)
+{
     if (!m_store || m_scanRunning || m_cleanupRunning)
         return;
     m_cancelScan.store(false);
+    m_scanAnnounce = announce;
     m_scanOutcome.store(0);
     m_workerError.clear();
     m_analyzed = 0;
@@ -380,7 +386,7 @@ void DuplicateService::finishScan()
         m_store->removePairsForMissingTracks();
     }
     reloadGroups();
-    emit scanCompleted(m_groups.size());
+    emit scanCompleted(m_groups.size(), m_scanAnnounce);
     QString doneMessage = m_groups.isEmpty()
                               ? QStringLiteral("全盘查重完成，没有发现达到严格阈值的重复音乐")
                               : QStringLiteral("全盘查重完成：发现 %1 组重复音乐").arg(m_groups.size());
@@ -1328,7 +1334,7 @@ void DuplicateService::retryFailedFingerprints()
     reloadGroups();
     if (m_enabled) {
         emit notice(QStringLiteral("将重新尝试分析之前失败的音频…"));
-        startScan();
+        beginScan(true);
     }
 }
 
