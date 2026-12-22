@@ -59,6 +59,8 @@ void EngineConfig::load()
             backend = QStringLiteral("pulse");
         playback.linuxAudioBackend = backend;
     }
+    playback.windowsOutputDeviceId = s.value(QStringLiteral("windowsOutputDeviceId"),
+                                             playback.windowsOutputDeviceId).toString().trimmed();
     s.endGroup();
 
     s.beginGroup(QStringLiteral("engine/midi"));
@@ -107,6 +109,7 @@ void EngineConfig::save() const
     s.setValue(QStringLiteral("volumeSmoothingStep"), double(playback.volumeSmoothingStep));
     s.setValue(QStringLiteral("seekSilenceMs"), playback.seekSilenceMs);
     s.setValue(QStringLiteral("linuxAudioBackend"), playback.linuxAudioBackend);
+    s.setValue(QStringLiteral("windowsOutputDeviceId"), playback.windowsOutputDeviceId);
     s.endGroup();
 
     s.beginGroup(QStringLiteral("engine/midi"));

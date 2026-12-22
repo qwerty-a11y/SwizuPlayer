@@ -15,7 +15,9 @@
 std::unique_ptr<AudioOutput> AudioOutputFactory::createDefault()
 {
 #if defined(Q_OS_WIN)
-    return std::make_unique<WasapiOutput>();
+    auto output = std::make_unique<WasapiOutput>();
+    output->setDeviceId(EngineConfig::instance().playback.windowsOutputDeviceId);
+    return output;
 #elif defined(Q_OS_LINUX)
     return create(EngineConfig::instance().playback.linuxAudioBackend);
 #elif defined(Q_OS_MACOS)
@@ -60,6 +62,23 @@ QVector<AudioBackendOption> AudioOutputFactory::availableBackends()
     out.append({ QStringLiteral("alsa"), QStringLiteral("ALSA") });
 #elif defined(Q_OS_WIN)
     out.append({ QStringLiteral("wasapi"), QStringLiteral("WASAPI (shared)") });
+#endif
+    return out;
+}
+
+QVector<AudioBackendOption> AudioOutputFactory::availableOutputDevices()
+{
+    QVector<AudioBackendOption> out;
+    out.append({ QString(), QStringLiteral("系统默认输出") });
+#if defined(Q_OS_WIN)
+    QString defaultId;
+    const QVector<AudioBackendOption> physical = WasapiOutput::renderDevices(&defaultId);
+    for (const AudioBackendOption &device : physical) {
+        const QString label = device.id == defaultId
+                                  ? QStringLiteral("%1（默认）").arg(device.label)
+                                  : device.label;
+        out.append({ device.id, label });
+    }
 #endif
     return out;
 }

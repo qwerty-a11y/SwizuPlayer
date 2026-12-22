@@ -9,8 +9,6 @@ Item {
 
     /* 全部从持久化存储初始化 */
     property int fadeMode: Ui.value("fadeMode", 1)
-    property int outputDevice: Ui.value("outputDevice", 0)
-    property bool exclusive: Ui.value("exclusive", false)
     property bool dynamicCover: Ui.value("dynamicCover", true)
 
     /* 自定义主题：颜色改动实时预览，短暂合并后写盘；背景图直接存文件 URL。 */
@@ -306,55 +304,126 @@ Item {
                         width: parent.width
                         title: "输出设备"
 
-                        Rectangle {
-                            width: 176
+                        /* 真下拉：展开当前系统实际枚举到的渲染端点，选中项带勾，点击外部/Esc 关闭。 */
+                        Item {
+                            id: outputDeviceField
+                            width: 248
                             height: 32
-                            radius: Constants.radiusS + 2
-                            color: Constants.controlHigh
-                            border.width: 1
-                            border.color: Constants.line
 
-                            Row {
+                            readonly property int currentIndex: Player.outputDeviceIds.indexOf(Player.outputDevice)
+                            readonly property bool selectedMissing: Player.outputDevice.length > 0 && currentIndex < 0
+
+                            Rectangle {
                                 anchors.fill: parent
-                                anchors.leftMargin: 11
-                                anchors.rightMargin: 9
-                                spacing: 6
+                                radius: Constants.radiusS + 2
+                                color: (deviceMouse.containsMouse || devicePopup.visible) ? Constants.controlHover : Constants.controlHigh
+                                border.width: 1
+                                border.color: devicePopup.visible ? Constants.accent : Constants.line
 
                                 Txt {
-                                    text: root.outputDevice === 0 ? "默认扬声器" : "外接耳机"
-                                    font.pixelSize: Constants.fsSmall
-                                    color: Constants.ink
-                                    width: parent.width - 24
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 11
+                                    anchors.right: deviceArrow.left
+                                    anchors.rightMargin: 6
                                     anchors.verticalCenter: parent.verticalCenter
+                                    text: outputDeviceField.selectedMissing
+                                          ? "所选设备已断开，使用系统默认"
+                                          : Player.outputDeviceLabels[Math.max(0, outputDeviceField.currentIndex)]
+                                    font.pixelSize: Constants.fsSmall
+                                    color: outputDeviceField.selectedMissing ? Constants.inkMuted : Constants.ink
                                 }
                                 IconGlyph {
+                                    id: deviceArrow
                                     name: "arrowDown"
                                     size: 15
                                     color: Constants.inkMuted
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 9
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
                             }
 
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
                             MouseArea {
+                                id: deviceMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    var v = root.outputDevice === 0 ? 1 : 0;
-                                    root.outputDevice = v;
-                                    Ui.setValue("outputDevice", v);
+                                    Player.refreshOutputDevices();
+                                    devicePopup.open();
                                 }
                             }
-                        }
-                    }
 
-                    SettingRow {
-                        visible: Qt.platform.os !== "linux"
-                        width: parent.width
-                        title: "独占输出模式"
+                            Popup {
+                                id: devicePopup
+                                popupType: Popup.Window
+                                x: outputDeviceField.width - width
+                                y: outputDeviceField.height + 8
+                                width: 264
+                                height: Math.max(48, Math.min(deviceList.contentHeight + 12, 332))
+                                padding: 0
+                                modal: false
+                                focus: true
+                                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-                        ToggleSwitch {
-                            checked: root.exclusive
-                            onToggled: function(v) { root.exclusive = v; Ui.setValue("exclusive", v); }
+                                background: Rectangle {
+                                    radius: 14
+                                    color: Constants.surfaceSolid
+                                    border.width: 1
+                                    border.color: Constants.line
+                                }
+
+                                contentItem: ListView {
+                                    id: deviceList
+                                    y: 6
+                                    height: Math.min(contentHeight, 320)
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    model: Player.outputDeviceIds
+                                    ScrollBar.vertical: ScrollBar {
+                                        policy: deviceList.contentHeight > deviceList.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                                    }
+
+                                    delegate: Rectangle {
+                                        readonly property bool current: modelData === Player.outputDevice
+                                        width: deviceList.width
+                                        height: 36
+                                        radius: Constants.radiusS
+                                        color: deviceItemMouse.containsMouse ? Constants.controlHover : "transparent"
+
+                                        Txt {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 12
+                                            anchors.right: deviceCheck.left
+                                            anchors.rightMargin: 8
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: Player.outputDeviceLabels[index]
+                                            font.pixelSize: 13
+                                            color: parent.current ? Constants.accent : Constants.ink
+                                        }
+                                        IconGlyph {
+                                            id: deviceCheck
+                                            visible: parent.current
+                                            name: "check"
+                                            size: 14
+                                            color: Constants.accent
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 12
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        MouseArea {
+                                            id: deviceItemMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                Player.outputDevice = modelData;
+                                                devicePopup.close();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

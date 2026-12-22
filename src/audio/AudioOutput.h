@@ -57,6 +57,8 @@ public:
     static std::unique_ptr<AudioOutput> create(const QString &backendId);
     /*! 当前平台可选的后端列表（Linux 用于设置界面）。 */
     static QVector<AudioBackendOption> availableBackends();
+    /*! 当前平台可选的物理输出设备；首项为空 id 的“系统默认输出”，其后为实际枚举到的端点。 */
+    static QVector<AudioBackendOption> availableOutputDevices();
 
     /*! 当前平台后端的展示名，例如 "WASAPI (shared)" */
     static QString platformBackendName();

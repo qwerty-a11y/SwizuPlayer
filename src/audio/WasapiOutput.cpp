@@ -17,6 +17,13 @@
 namespace {
 constexpr DWORD kEventWaitTimeoutMs = 200;      // 等待设备缓冲事件的超时
 constexpr float kVolumeUnity = 0.999f;          // 视为"无需缩放"的音量阈值
+
+/* PKEY_Device_FriendlyName：{A45C254E-DF1C-4EFD-8020-67D146A850E0}, 14。
+   本地定义避免为取一个属性键额外链接 propsys。 */
+const PROPERTYKEY kPkeyDeviceFriendlyName = {
+    { 0xa45c254e, 0xdf1c, 0x4efd, { 0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0 } },
+    14
+};
 }
 
 struct WasapiOutput::Impl {
@@ -63,6 +70,78 @@ SampleFormat fromWaveFormat(const WAVEFORMATEX *wf)
 
 } // namespace
 
+QVector<AudioBackendOption> WasapiOutput::renderDevices(QString *defaultId)
+{
+    QVector<AudioBackendOption> devices;
+    if (defaultId)
+        defaultId->clear();
+
+    const HRESULT coHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IMMDeviceEnumerator *enumerator = nullptr;
+    const HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                        __uuidof(IMMDeviceEnumerator),
+                                        reinterpret_cast<void **>(&enumerator));
+    if (FAILED(hr) || !enumerator) {
+        if (SUCCEEDED(coHr))
+            CoUninitialize();
+        return devices;
+    }
+
+    if (defaultId) {
+        IMMDevice *def = nullptr;
+        if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &def)) && def) {
+            LPWSTR raw = nullptr;
+            if (SUCCEEDED(def->GetId(&raw)) && raw) {
+                *defaultId = QString::fromWCharArray(raw);
+                CoTaskMemFree(raw);
+            }
+            def->Release();
+        }
+    }
+
+    IMMDeviceCollection *collection = nullptr;
+    if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection)) && collection) {
+        UINT count = 0;
+        collection->GetCount(&count);
+        for (UINT i = 0; i < count; ++i) {
+            IMMDevice *device = nullptr;
+            if (FAILED(collection->Item(i, &device)) || !device)
+                continue;
+
+            QString id;
+            LPWSTR rawId = nullptr;
+            if (SUCCEEDED(device->GetId(&rawId)) && rawId) {
+                id = QString::fromWCharArray(rawId);
+                CoTaskMemFree(rawId);
+            }
+
+            QString label;
+            IPropertyStore *store = nullptr;
+            if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &store)) && store) {
+                PROPVARIANT value;
+                PropVariantInit(&value);
+                if (SUCCEEDED(store->GetValue(kPkeyDeviceFriendlyName, &value))
+                    && value.vt == VT_LPWSTR && value.pwszVal) {
+                    label = QString::fromWCharArray(value.pwszVal);
+                }
+                PropVariantClear(&value);
+                store->Release();
+            }
+            if (label.isEmpty())
+                label = id.isEmpty() ? QStringLiteral("未知设备") : id;
+            if (!id.isEmpty())
+                devices.append({ id, label });
+            device->Release();
+        }
+        collection->Release();
+    }
+
+    enumerator->Release();
+    if (SUCCEEDED(coHr))
+        CoUninitialize();
+    return devices;
+}
+
 WasapiOutput::WasapiOutput()
     : d(new Impl)
 {
@@ -95,9 +174,22 @@ bool WasapiOutput::open(int sampleRate, int channels, SampleFormat format, QStri
     if (FAILED(hr))
         return fail(QStringLiteral("无法创建音频设备枚举器"));
 
-    hr = d->enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &d->device);
-    if (FAILED(hr))
-        return fail(QStringLiteral("没有默认音频输出设备"));
+    /* 用户指定了输出端点就打开它；设备被拔掉或 id 失效时退回系统默认，不让播放直接失败。 */
+    if (!m_deviceId.isEmpty()) {
+        hr = d->enumerator->GetDevice(reinterpret_cast<LPCWSTR>(m_deviceId.utf16()), &d->device);
+        if (FAILED(hr) || !d->device) {
+            if (d->device) {
+                d->device->Release();
+                d->device = nullptr;
+            }
+            qWarning().noquote() << "[output] 指定的输出设备不可用，改用系统默认:" << m_deviceId;
+        }
+    }
+    if (!d->device) {
+        hr = d->enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &d->device);
+        if (FAILED(hr))
+            return fail(QStringLiteral("没有默认音频输出设备"));
+    }
 
     hr = d->device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
                              reinterpret_cast<void **>(&d->client));

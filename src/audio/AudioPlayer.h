@@ -41,6 +41,10 @@ class AudioPlayer : public QObject
     Q_PROPERTY(QString audioBackend READ audioBackend WRITE setAudioBackend NOTIFY outputConfigChanged)
     Q_PROPERTY(QStringList audioBackendIds READ audioBackendIds CONSTANT)
     Q_PROPERTY(QStringList audioBackendLabels READ audioBackendLabels CONSTANT)
+    /* 仅 Windows 使用：所选 WASAPI 渲染端点 id（空 = 系统默认）及其枚举列表。 */
+    Q_PROPERTY(QString outputDevice READ outputDevice WRITE setOutputDevice NOTIFY outputDevicesChanged)
+    Q_PROPERTY(QStringList outputDeviceIds READ outputDeviceIds NOTIFY outputDevicesChanged)
+    Q_PROPERTY(QStringList outputDeviceLabels READ outputDeviceLabels NOTIFY outputDevicesChanged)
 
 public:
     explicit AudioPlayer(QObject *parent = nullptr);
@@ -96,6 +100,12 @@ public:
     void setAudioBackend(const QString &id);
     QStringList audioBackendIds() const;
     QStringList audioBackendLabels() const;
+    QString outputDevice() const { return m_playback.windowsOutputDeviceId; }
+    void setOutputDevice(const QString &id);
+    QStringList outputDeviceIds() const;
+    QStringList outputDeviceLabels() const;
+    /*! 设备热插拔后由界面在展开下拉前调用，重新枚举并通知绑定刷新。 */
+    Q_INVOKABLE void refreshOutputDevices();
 
 public slots:
     void play();
@@ -119,6 +129,7 @@ signals:
     void errorOccurred(const QString &message);
     /*! 某个播放规格属性发生了变化 */
     void outputConfigChanged();
+    void outputDevicesChanged();
     /*! 输出已按新规格重建完毕，上层可以据此重新预载下一首 */
     void outputReconfigured();
 

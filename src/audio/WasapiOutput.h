@@ -34,6 +34,12 @@ public:
     bool isOpen() const override { return m_open; }
     bool isRunning() const override { return m_running.load(); }
 
+    /*! 指定渲染端点 id；空则跟随系统默认。必须在 open() 之前调用。 */
+    void setDeviceId(const QString &id) { m_deviceId = id; }
+
+    /*! 枚举当前活跃的渲染端点（不含“系统默认”伪项）。 */
+    static QVector<AudioBackendOption> renderDevices(QString *defaultId = nullptr);
+
 private:
     void runLoop();
     void releaseAll();
@@ -49,6 +55,7 @@ private:
     std::atomic<float> m_volume{1.0f};
     float m_smoothedVolume = 1.0f;   // 音量平滑状态，仅音频线程访问
 
+    QString m_deviceId;
     bool m_open = false;
     int m_sampleRate = 0;
     int m_channels = 0;

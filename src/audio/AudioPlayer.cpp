@@ -333,6 +333,49 @@ QStringList AudioPlayer::audioBackendLabels() const
     return out;
 }
 
+void AudioPlayer::setOutputDevice(const QString &id)
+{
+    const QString normalized = id.trimmed();
+    if (m_playback.windowsOutputDeviceId == normalized)
+        return;
+
+    const QStringList ids = outputDeviceIds();
+    if (!normalized.isEmpty() && !ids.contains(normalized)) {
+        qWarning().noquote() << "[player] 输出设备不存在或已断开:" << normalized;
+        emit outputDevicesChanged();
+        return;
+    }
+
+    m_playback.windowsOutputDeviceId = normalized;
+    persistPlaybackConfig();
+    emit outputDevicesChanged();
+    qInfo().noquote() << "[player] 切换输出设备:" << (normalized.isEmpty() ? QStringLiteral("系统默认") : normalized);
+    reconfigureOutput();
+}
+
+QStringList AudioPlayer::outputDeviceIds() const
+{
+    QStringList out;
+    const auto devices = AudioOutputFactory::availableOutputDevices();
+    for (const AudioBackendOption &device : devices)
+        out << device.id;
+    return out;
+}
+
+QStringList AudioPlayer::outputDeviceLabels() const
+{
+    QStringList out;
+    const auto devices = AudioOutputFactory::availableOutputDevices();
+    for (const AudioBackendOption &device : devices)
+        out << device.label;
+    return out;
+}
+
+void AudioPlayer::refreshOutputDevices()
+{
+    emit outputDevicesChanged();
+}
+
 void AudioPlayer::setNormalizationEnabled(bool on)
 {
     if (m_normalization == on)

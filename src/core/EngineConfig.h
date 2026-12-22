@@ -75,6 +75,8 @@ struct PlaybackConfig {
     qint64 previousRestartThresholdMs = 3000;  // 按上一首时先回本曲开头的阈值
     /* 仅 Linux 生效：音频输出后端 id（qt / null）。其他平台工厂忽略此值。 */
     QString linuxAudioBackend = QStringLiteral("pulse");
+    /* 仅 Windows 生效：WASAPI 渲染端点 id；空表示跟随系统默认。 */
+    QString windowsOutputDeviceId;
 };
 
 /*! MIDI 合成采样率的合法区间。用来挡住配置里的非法值，不是默认值。 */
