@@ -819,6 +819,8 @@ Item {
                                     return "发现 " + Duplicate.groups.length + " 组重复音乐";
                                 if (Duplicate.mismatches.length > 0)
                                     return "有 " + Duplicate.mismatches.length + " 条路径待试听核实";
+                                if (Duplicate.fingerprintFailureCount > 0)
+                                    return Duplicate.fingerprintFailureCount + " 条音频无法分析特征，已跳过；可在重复列表查看原因或重试";
                                 return Duplicate.enabled ? "已开启，尚未发现严格匹配的重复组" : "默认关闭，不占用后台线程";
                             }
 

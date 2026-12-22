@@ -250,6 +250,12 @@ void DuplicateStore::clearDerived()
     q.exec(QStringLiteral("DELETE FROM path_fingerprint_failure"));
 }
 
+void DuplicateStore::clearFingerprintFailures()
+{
+    QSqlQuery q(m_db);
+    q.exec(QStringLiteral("DELETE FROM path_fingerprint_failure"));
+}
+
 bool DuplicateStore::mergeTrackIntoTrack(qint64 sourceId, qint64 targetId)
 {
     if (sourceId <= 0 || targetId <= 0 || sourceId == targetId)

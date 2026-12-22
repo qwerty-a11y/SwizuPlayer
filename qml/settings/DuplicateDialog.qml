@@ -397,6 +397,54 @@ Item {
                         }
                     }
 
+                    /* 特征分析失败的路径明确列出，不静默吞错；只有用户点击重试才重新分析。 */
+                    Column {
+                        visible: Duplicate.fingerprintFailureCount > 0
+                        width: groupsColumn.width
+                        spacing: 6
+                        RowLayout {
+                            width: parent.width
+                            Txt {
+                                Layout.fillWidth: true
+                                text: "以下音频未能建立特征（" + Duplicate.fingerprintFailureCount + "），已在查重中跳过"
+                                font.pixelSize: Constants.fsSmall
+                                font.weight: Font.DemiBold
+                                color: Constants.danger
+                                wrapMode: Text.WordWrap
+                            }
+                            Rectangle {
+                                Layout.preferredWidth: 86
+                                Layout.preferredHeight: 28
+                                radius: Constants.radiusS + 2
+                                color: Constants.controlHigh
+                                border.width: 1
+                                border.color: Constants.line
+                                Txt { anchors.centerIn: parent; text: "重试分析"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                MouseArea { anchors.fill: parent; onClicked: Duplicate.retryFailedFingerprints() }
+                            }
+                        }
+                        Repeater {
+                            model: Duplicate.fingerprintFailures
+                            delegate: Rectangle {
+                                property var failureData: modelData
+                                width: groupsColumn.width
+                                height: 46
+                                radius: Constants.radiusS + 2
+                                color: Constants.controlHigh
+                                border.width: 1
+                                border.color: Constants.line
+                                Column {
+                                    anchors.fill: parent
+                                    anchors.margins: 7
+                                    spacing: 2
+                                    Txt { width: parent.width; text: failureData.title; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                                    Txt { width: parent.width; text: failureData.path + "  ·  " + failureData.reason; font.pixelSize: Constants.fsSmall; color: Constants.inkMuted; elide: Text.ElideMiddle }
+                                }
+                            }
+                        }
+                    }
+
                     Txt {
                         visible: Duplicate.groups.length === 0
                         width: parent.width

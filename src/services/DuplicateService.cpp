@@ -381,9 +381,16 @@ void DuplicateService::finishScan()
     }
     reloadGroups();
     emit scanCompleted(m_groups.size());
-    emit notice(m_groups.isEmpty()
-                    ? QStringLiteral("全盘查重完成，没有发现达到严格阈值的重复音乐")
-                    : QStringLiteral("全盘查重完成：发现 %1 组重复音乐").arg(m_groups.size()));
+    QString doneMessage = m_groups.isEmpty()
+                              ? QStringLiteral("全盘查重完成，没有发现达到严格阈值的重复音乐")
+                              : QStringLiteral("全盘查重完成：发现 %1 组重复音乐").arg(m_groups.size());
+    if (!m_fingerprintFailures.isEmpty()) {
+        const QVariantMap first = m_fingerprintFailures.first().toMap();
+        doneMessage += QStringLiteral("；%1 条音频无法分析特征，已跳过（%2）")
+                           .arg(m_fingerprintFailures.size())
+                           .arg(first.value(QStringLiteral("reason")).toString());
+    }
+    emit notice(doneMessage);
 }
 
 void DuplicateService::clearFingerprintCache()
@@ -551,9 +558,11 @@ void DuplicateService::reloadGroups()
     m_groups.clear();
     m_groupsVariant.clear();
     m_mismatches.clear();
+    m_fingerprintFailures.clear();
     if (!m_store || !m_store->isOpen()) {
         emit groupsChanged();
         emit mismatchesChanged();
+        emit fingerprintFailuresChanged();
         return;
     }
     m_tracks = m_store->libraryTracks();
@@ -851,8 +860,25 @@ void DuplicateService::reloadGroups()
         return a.id < b.id;
     });
     updateGroupVariant();
+    const auto failed = m_store->fingerprintFailures();
+    for (auto it = failed.constBegin(); it != failed.constEnd(); ++it) {
+        QVariantMap fm;
+        fm.insert(QStringLiteral("path"), it->path);
+        fm.insert(QStringLiteral("reason"), it->reason.isEmpty() ? QStringLiteral("无法提取音频特征") : it->reason);
+        fm.insert(QStringLiteral("timedOut"), it->timedOut);
+        fm.insert(QStringLiteral("title"), QFileInfo(it->path).completeBaseName());
+        for (const LibraryTrackInfo &t : m_tracks) {
+            if (t.paths.contains(it->path)) {
+                if (!t.title.isEmpty()) fm.insert(QStringLiteral("title"), t.title);
+                fm.insert(QStringLiteral("trackId"), t.id);
+                break;
+            }
+        }
+        m_fingerprintFailures.append(fm);
+    }
     emit groupsChanged();
     emit mismatchesChanged();
+    emit fingerprintFailuresChanged();
 }
 
 void DuplicateService::updateGroupVariant()
@@ -1294,6 +1320,18 @@ void DuplicateService::notifyLibraryChanged()
         reloadGroups();
 }
 
+void DuplicateService::retryFailedFingerprints()
+{
+    if (!m_store || !m_store->isOpen() || busy())
+        return;
+    m_store->clearFingerprintFailures();
+    reloadGroups();
+    if (m_enabled) {
+        emit notice(QStringLiteral("将重新尝试分析之前失败的音频…"));
+        startScan();
+    }
+}
+
 DuplicateService::ImportMatch DuplicateService::matchImportedAudio(const QString &path,
                                                                    const QString &contentHash)
 {
@@ -1479,6 +1517,14 @@ void DuplicateService::finishImportWorker(int totalDone, int mergedCount)
     m_importCurrent.clear();
     reloadGroups();
     emit importProgressChanged();
+    QString doneMessage;
     if (mergedCount > 0)
-        emit notice(QStringLiteral("导入查重完成：已合并 %1 首重复音乐").arg(mergedCount));
+        doneMessage = QStringLiteral("导入查重完成：已合并 %1 首重复音乐").arg(mergedCount);
+    if (!m_fingerprintFailures.isEmpty()) {
+        if (!doneMessage.isEmpty()) doneMessage += QStringLiteral("；");
+        doneMessage += QStringLiteral("%1 条音频无法分析特征，已跳过（%2）")
+                           .arg(m_fingerprintFailures.size())
+                           .arg(m_fingerprintFailures.first().toMap().value(QStringLiteral("reason")).toString());
+    }
+    if (!doneMessage.isEmpty()) emit notice(doneMessage);
 }

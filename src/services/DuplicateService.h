@@ -47,6 +47,8 @@ class DuplicateService : public QObject
     Q_PROPERTY(int importDone READ importDone NOTIFY importProgressChanged)
     Q_PROPERTY(int importTotal READ importTotal NOTIFY importProgressChanged)
     Q_PROPERTY(QString importCurrent READ importCurrent NOTIFY importProgressChanged)
+    Q_PROPERTY(int fingerprintFailureCount READ fingerprintFailureCount NOTIFY fingerprintFailuresChanged)
+    Q_PROPERTY(QVariantList fingerprintFailures READ fingerprintFailures NOTIFY fingerprintFailuresChanged)
 public:
     struct ImportMatch {
         qint64 trackId = -1;
@@ -80,6 +82,8 @@ public:
     int importDone() const { return m_importDone; }
     int importTotal() const { return m_importTotal.load(); }
     QString importCurrent() const { return m_importCurrent; }
+    int fingerprintFailureCount() const { return m_fingerprintFailures.size(); }
+    QVariantList fingerprintFailures() const { return m_fingerprintFailures; }
 
     Q_INVOKABLE void startScan();
     Q_INVOKABLE void cancelScan();
@@ -111,6 +115,8 @@ public:
                            const QString &title, bool tryMerge);
     /*! 音乐库路径/曲目变化后刷新重复列表。 */
     Q_INVOKABLE void notifyLibraryChanged();
+    /*! 用户明确要求重试：清掉失败标记，下次扫描/导入会重新分析这些路径。 */
+    Q_INVOKABLE void retryFailedFingerprints();
 
 signals:
     void enabledChanged();
@@ -123,6 +129,7 @@ signals:
     void appTrashChanged();
     void mismatchesChanged();
     void importProgressChanged();
+    void fingerprintFailuresChanged();
     void importTracksMerged(qint64 sourceTrackId, qint64 targetTrackId);
     void scanCompleted(int groups);
     void cleanupCompleted(const QString &summary);
@@ -234,6 +241,7 @@ private:
     QString m_lastCleanupSummary;
     QVariantList m_appTrashEntries;
     QVariantList m_mismatches;
+    QVariantList m_fingerprintFailures;
     QThreadPool *m_pool = nullptr;
     QMutex m_importMutex;
     QQueue<ImportTask> m_importQueue;
