@@ -256,6 +256,7 @@ FingerprintResult FingerprintAnalyzer::analyze(const QString &path, int timeoutM
     };
 
     bool decoderDone = false;
+    int decodeErrors = 0;
     bool failed = false;
     QString decodeError;
 
@@ -271,8 +272,13 @@ FingerprintResult FingerprintAnalyzer::analyze(const QString &path, int timeoutM
                 return true;
             }
             if (ret < 0) {
-                decodeError = QStringLiteral("解码失败：%1").arg(avError(ret));
-                return false;
+                /* 播放器可继续的局部损坏：跳过损坏帧继续解码，最终用解码覆盖率把关。 */
+                ++decodeErrors;
+                if (decodeErrors > 256) {
+                    decodeError = QStringLiteral("损坏帧过多，无法可靠计算指纹");
+                    return false;
+                }
+                continue;
             }
             const bool ok = consumeFrame(frameGuard.p);
             av_frame_unref(frameGuard.p);
@@ -322,9 +328,13 @@ FingerprintResult FingerprintAnalyzer::analyze(const QString &path, int timeoutM
         }
         av_packet_unref(packetGuard.p);
         if (ret < 0 && ret != AVERROR_EOF) {
-            decodeError = QStringLiteral("送包失败：%1").arg(avError(ret));
-            failed = true;
-            break;
+            ++decodeErrors;
+            if (decodeErrors > 256) {
+                decodeError = QStringLiteral("损坏包过多，无法可靠计算指纹");
+                failed = true;
+                break;
+            }
+            continue;
         }
         if (!drainDecoder()) {
             failed = !result.cancelled && !result.timedOut;
@@ -383,6 +393,16 @@ FingerprintResult FingerprintAnalyzer::analyze(const QString &path, int timeoutM
         return failure(result, QStringLiteral("没有解出音频样本"));
 
     result.durationMs = totalSamples * 1000 / kOutputRate;
+
+    if (decodeErrors > 0) {
+        qint64 expectedMs = 0;
+        if (stream->duration > 0 && stream->time_base.den > 0)
+            expectedMs = qint64(double(stream->duration) * av_q2d(stream->time_base) * 1000.0);
+        else if (fmtGuard.p->duration > 0)
+            expectedMs = fmtGuard.p->duration / (AV_TIME_BASE / 1000);
+        if (expectedMs > 0 && result.durationMs + qMax<qint64>(2000, expectedMs / 50) < expectedMs)
+            return failure(result, QStringLiteral("解码严重不完整，只恢复了 %1 / %2 毫秒").arg(result.durationMs).arg(expectedMs));
+    }
 
     uint32_t *raw = nullptr;
     int rawSize = 0;
