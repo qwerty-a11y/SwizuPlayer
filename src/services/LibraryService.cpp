@@ -10,6 +10,7 @@
 #include "plugin/DecoderFactory.h"
 
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QImage>
@@ -130,7 +131,10 @@ void LibraryService::rebuildGroups(const QVector<TrackRecord> &tracks)
 
 void LibraryService::reload()
 {
+    QElapsedTimer perfTimer;
+    perfTimer.start();
     const QVector<TrackRecord> all = m_db->allTracks();
+    const qint64 queryMs = perfTimer.elapsed();
 
     /* 先按搜索条件过滤，再在这个结果里分组：分组计数与列表永远对得上 */
     QVector<TrackRecord> visible;
@@ -163,6 +167,8 @@ void LibraryService::reload()
     }
 
     m_model.setTracks(visible);
+    qInfo().noquote() << "[perf] LibraryService::reload" << perfTimer.elapsed()
+                      << "ms (query" << queryMs << "ms, tracks" << visible.size() << ")";
     emit changed();
     emit groupChanged();
 }

@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.16)
 
 project(SwizuPlayer VERSION 0.1.1 LANGUAGES CXX)
 
+include(GNUInstallDirs)
+
 # 链接是 Debug 构建里最慢的一步：ld.bfd 单线程合并几十兆 DWARF。
 # gold 更快但认不了 Qt 传来的 --subsystem,windows（只接受 = 形式），用不了。
 # 折中办法是少生成调试信息，用 EXPERIMENTAL_G1 开关控制，默认关闭。
@@ -17,14 +19,37 @@ find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Concurrent Network
 # 仅使用 Qt 自带的 QZipWriter/QZipReader（NeverCompress 仅存储打包）所需私有头。
 find_package(Qt6CorePrivate REQUIRED)
 
+if(UNIX AND NOT APPLE)
+    find_package(Qt6 REQUIRED COMPONENTS DBus Widgets)
+    find_package(PkgConfig REQUIRED)
+    find_package(LayerShellQt QUIET)
+    find_package(KF6WindowSystem QUIET)
+    pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
+    pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
+    pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
+    pkg_check_modules(PULSE_SIMPLE REQUIRED IMPORTED_TARGET libpulse-simple)
+    pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)
+endif()
+
 qt_standard_project_setup(REQUIRES 6.10)
 
 # ---------------------------------------------------------------- FFmpeg
-set(FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-n9.0-latest-win64-gpl-shared-9.0"
-    CACHE PATH "FFmpeg shared build root")
+if(WIN32)
+    set(FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-n9.0-latest-win64-gpl-shared-9.0"
+        CACHE PATH "FFmpeg shared build root")
 
-if(NOT EXISTS "${FFMPEG_ROOT}/include/libavcodec/avcodec.h")
-    message(FATAL_ERROR "未找到 FFmpeg 开发文件，请检查 FFMPEG_ROOT: ${FFMPEG_ROOT}")
+    if(NOT EXISTS "${FFMPEG_ROOT}/include/libavcodec/avcodec.h")
+        message(FATAL_ERROR "未找到 FFmpeg 开发文件，请检查 FFMPEG_ROOT: ${FFMPEG_ROOT}")
+    endif()
+    set(SWIZU_FFMPEG_INCLUDE_DIRS "${FFMPEG_ROOT}/include")
+    set(SWIZU_FFMPEG_LIBS avformat avcodec avutil swresample)
+    set(SWIZU_FFMPEG_LINK_DIRS "${FFMPEG_ROOT}/lib")
+else()
+    # Linux 原生包使用发行版 FFmpeg；版本门槛由目标发行版保证。
+    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswresample)
+    set(SWIZU_FFMPEG_INCLUDE_DIRS "")
+    set(SWIZU_FFMPEG_LIBS PkgConfig::FFMPEG)
+    set(SWIZU_FFMPEG_LINK_DIRS "")
 endif()
 
 # ---------------------------------------------------------------- Chromaprint
@@ -38,11 +63,19 @@ add_subdirectory(vendor/chromaprint EXCLUDE_FROM_ALL)
 
 # ---------------------------------------------------------------- FluidSynth
 # MIDI 合成的唯一后端。LGPL-2.1，与本工程的 GPL v3 兼容。
-set(FLUIDSYNTH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fluidsynth"
-    CACHE PATH "FluidSynth root")
+if(WIN32)
+    set(FLUIDSYNTH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fluidsynth"
+        CACHE PATH "FluidSynth root")
 
-if(NOT EXISTS "${FLUIDSYNTH_ROOT}/include/fluidsynth.h")
-    message(FATAL_ERROR "未找到 FluidSynth 开发文件，请检查 FLUIDSYNTH_ROOT: ${FLUIDSYNTH_ROOT}")
+    if(NOT EXISTS "${FLUIDSYNTH_ROOT}/include/fluidsynth.h")
+        message(FATAL_ERROR "未找到 FluidSynth 开发文件，请检查 FLUIDSYNTH_ROOT: ${FLUIDSYNTH_ROOT}")
+    endif()
+    set(SWIZU_FLUIDSYNTH_INCLUDES "${FLUIDSYNTH_ROOT}/include")
+    set(SWIZU_FLUIDSYNTH_LIBS "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll")
+else()
+    pkg_check_modules(FLUIDSYNTH REQUIRED IMPORTED_TARGET fluidsynth)
+    set(SWIZU_FLUIDSYNTH_INCLUDES "")
+    set(SWIZU_FLUIDSYNTH_LIBS PkgConfig::FLUIDSYNTH)
 endif()
 
 # 播放核心：解码、后处理、输出、插件路由。主程序与测试探针共用同一份，
@@ -75,6 +108,10 @@ if(WIN32)
     list(APPEND SWIZU_AUDIO_CORE
         src/audio/WasapiOutput.cpp
         src/audio/WasapiOutput.h)
+elseif(UNIX AND NOT APPLE)
+    list(APPEND SWIZU_AUDIO_CORE
+        src/audio/SystemAudioOutput.cpp
+        src/audio/SystemAudioOutput.h)
 endif()
 
 qt_add_executable(appSwizuPlayer
@@ -130,27 +167,66 @@ qt_add_executable(appSwizuPlayer
     src/platform/FileOperations.h
     src/platform/AppTrash.cpp
     src/platform/AppTrash.h
+    src/platform/AppPaths.cpp
+    src/platform/AppPaths.h
+    src/platform/PlatformCapabilities.cpp
+    src/platform/PlatformCapabilities.h
+    src/platform/LayerShellController.cpp
+    src/platform/LayerShellController.h
+    src/platform/NativeFileDialogs.cpp
+    src/platform/NativeFileDialogs.h
     src/models/TrackModels.cpp
     src/models/TrackModels.h
     ${SWIZU_AUDIO_CORE}
 )
 
+if(UNIX AND NOT APPLE)
+    target_sources(appSwizuPlayer PRIVATE
+        src/platform/FreedesktopFileOperations.cpp
+        src/platform/FreedesktopFileOperations.h)
+endif()
+
 target_include_directories(appSwizuPlayer PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins"
-    "${FFMPEG_ROOT}/include"
-    "${FLUIDSYNTH_ROOT}/include"
+    ${SWIZU_FFMPEG_INCLUDE_DIRS}
+    ${SWIZU_FLUIDSYNTH_INCLUDES}
     "${CMAKE_CURRENT_SOURCE_DIR}/vendor/chromaprint/src"
 )
 
-target_link_directories(appSwizuPlayer PRIVATE "${FFMPEG_ROOT}/lib")
-target_link_libraries(appSwizuPlayer PRIVATE
-    Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent Qt6::Network Qt6::CorePrivate
-    avformat avcodec avutil swresample
-    chromaprint
-    # MinGW 可以直接按 DLL 的导出表链接，不需要中间的 import 库
-    "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
-)
+target_link_directories(appSwizuPlayer PRIVATE ${SWIZU_FFMPEG_LINK_DIRS})
+if(WIN32)
+    target_link_libraries(appSwizuPlayer PRIVATE
+        Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent Qt6::Network Qt6::CorePrivate
+        avformat avcodec avutil swresample
+        chromaprint
+        # MinGW 可以直接按 DLL 的导出表链接，不需要中间的 import 库
+        "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
+    )
+else()
+    target_link_libraries(appSwizuPlayer PRIVATE
+        Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent Qt6::Network Qt6::CorePrivate
+        Qt6::DBus Qt6::Widgets
+        PkgConfig::FFMPEG
+        PkgConfig::PULSE
+        PkgConfig::PULSE_SIMPLE
+        PkgConfig::ALSA
+        chromaprint
+        PkgConfig::WAYLAND_CLIENT
+        PkgConfig::XCB
+    )
+    if(TARGET LayerShellQt::Interface)
+        target_link_libraries(appSwizuPlayer PRIVATE LayerShellQt::Interface)
+        target_compile_definitions(appSwizuPlayer PRIVATE SWIZU_HAVE_LAYERSHELLQT=1)
+    endif()
+    if(TARGET KF6::WindowSystem)
+        target_link_libraries(appSwizuPlayer PRIVATE KF6::WindowSystem)
+        target_compile_definitions(appSwizuPlayer PRIVATE SWIZU_HAVE_KWINDOWSYSTEM=1)
+    endif()
+    target_compile_definitions(appSwizuPlayer PRIVATE
+        SWIZU_BUILTIN_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/swizu-player"
+        SWIZU_BUILTIN_PLUGIN_DIR="${CMAKE_INSTALL_FULL_LIBDIR}/swizu-player/formatplugins")
+endif()
 
 # ---------------------------------------------------------------- 格式插件
 # 每个插件是独立动态库，放在 formatplugins/<id>/ 下由宿主运行时加载。
@@ -209,9 +285,9 @@ swizu_add_format_plugin(swizuFormatFfmpeg ffmpeg
         plugins/AudioDecoder.h
         plugins/AudioTypes.h
         plugins/SwizuFormatPlugin.h
-    LIBS avformat avcodec avutil swresample
-    INCLUDES "${FFMPEG_ROOT}/include"
-    LINK_DIRS "${FFMPEG_ROOT}/lib")
+    LIBS ${SWIZU_FFMPEG_LIBS}
+    INCLUDES ${SWIZU_FFMPEG_INCLUDE_DIRS}
+    LINK_DIRS ${SWIZU_FFMPEG_LINK_DIRS})
 
 # ---- midi：靠 SoundFont 合成，并借宿主的解码能力读自己的缓存产物 ----
 swizu_add_format_plugin(swizuFormatMidi midi
@@ -227,16 +303,22 @@ swizu_add_format_plugin(swizuFormatMidi midi
         plugins/AudioDecoder.h
         plugins/AudioTypes.h
         plugins/SwizuFormatPlugin.h
-    LIBS avformat avcodec avutil swresample
+    LIBS ${SWIZU_FFMPEG_LIBS}
     INCLUDES
-        "${FFMPEG_ROOT}/include"
-        "${FLUIDSYNTH_ROOT}/include"
+        ${SWIZU_FFMPEG_INCLUDE_DIRS}
+        ${SWIZU_FLUIDSYNTH_INCLUDES}
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tinysoundfont"
-    LINK_DIRS "${FFMPEG_ROOT}/lib")
+    LINK_DIRS ${SWIZU_FFMPEG_LINK_DIRS})
 
-# FluidSynth 按 DLL 导出表直接链接
-target_link_libraries(swizuFormatMidi PRIVATE
-    "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll")
+if(WIN32)
+    # FluidSynth 按 DLL 导出表直接链接
+    target_link_libraries(swizuFormatMidi PRIVATE
+        "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll")
+else()
+    target_link_libraries(swizuFormatMidi PRIVATE ${SWIZU_FLUIDSYNTH_LIBS})
+    target_compile_definitions(swizuFormatMidi PRIVATE
+        SWIZU_BUILTIN_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/swizu-player")
+endif()
 
 # 单头文件第三方库按 C 语义书写，实现单元不参与本工程的告警口径
 set_source_files_properties(plugins/midi/MidiLoaderImpl.cpp
@@ -449,8 +531,43 @@ if(SWIZU_BUILD_TESTS AND WIN32)
         ole32 uuid avrt ksuser)
 endif()
 
-install(TARGETS appSwizuPlayer
-    BUNDLE DESTINATION .
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+if(UNIX AND NOT APPLE)
+    file(RELATIVE_PATH SWIZU_LIBDIR_FROM_BINDIR
+        "/${CMAKE_INSTALL_BINDIR}" "/${CMAKE_INSTALL_LIBDIR}/swizu-player")
+    set_target_properties(appSwizuPlayer PROPERTIES
+        INSTALL_RPATH "$ORIGIN/${SWIZU_LIBDIR_FROM_BINDIR}")
+
+    install(TARGETS appSwizuPlayer RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(TARGETS chromaprint
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/swizu-player)
+
+    set(SWIZU_LINUX_DATA_DIR "${CMAKE_INSTALL_DATADIR}/swizu-player")
+    set(SWIZU_LINUX_PLUGIN_DIR "${CMAKE_INSTALL_LIBDIR}/swizu-player/formatplugins")
+    install(TARGETS swizuFormatFfmpeg
+        LIBRARY DESTINATION ${SWIZU_LINUX_PLUGIN_DIR}/ffmpeg)
+    install(FILES plugins/ffmpeg/plugin.json
+        DESTINATION ${SWIZU_LINUX_PLUGIN_DIR}/ffmpeg)
+    install(TARGETS swizuFormatMidi
+        LIBRARY DESTINATION ${SWIZU_LINUX_PLUGIN_DIR}/midi)
+    install(FILES plugins/midi/plugin.json
+        DESTINATION ${SWIZU_LINUX_PLUGIN_DIR}/midi)
+    if(EXISTS "${SOUNDFONT_ROOT}/MuseScore_General.sf3")
+        install(FILES "${SOUNDFONT_ROOT}/MuseScore_General.sf3"
+            DESTINATION ${SWIZU_LINUX_DATA_DIR}/soundfonts
+            RENAME default.sf3)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/linux/swizu-player.desktop")
+        install(FILES linux/swizu-player.desktop
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/linux/swizu-player")
+        install(PROGRAMS linux/swizu-player
+            DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
+else()
+    install(TARGETS appSwizuPlayer
+        BUNDLE DESTINATION .
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()

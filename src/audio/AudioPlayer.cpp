@@ -292,6 +292,47 @@ void AudioPlayer::setRequestedChannels(int channels)
     reconfigureOutput();
 }
 
+void AudioPlayer::setAudioBackend(const QString &id)
+{
+    if (m_playback.linuxAudioBackend == id)
+        return;
+    bool known = false;
+    const auto options = AudioOutputFactory::availableBackends();
+    for (const AudioBackendOption &option : options) {
+        if (option.id == id) {
+            known = true;
+            break;
+        }
+    }
+    if (!known) {
+        qWarning().noquote() << "[player] 未知音频输出后端:" << id;
+        return;
+    }
+    m_playback.linuxAudioBackend = id;
+    persistPlaybackConfig();
+    emit outputConfigChanged();
+    qInfo().noquote() << "[player] 切换音频输出后端:" << id;
+    reconfigureOutput();
+}
+
+QStringList AudioPlayer::audioBackendIds() const
+{
+    QStringList out;
+    const auto options = AudioOutputFactory::availableBackends();
+    for (const AudioBackendOption &option : options)
+        out << option.id;
+    return out;
+}
+
+QStringList AudioPlayer::audioBackendLabels() const
+{
+    QStringList out;
+    const auto options = AudioOutputFactory::availableBackends();
+    for (const AudioBackendOption &option : options)
+        out << option.label;
+    return out;
+}
+
 void AudioPlayer::setNormalizationEnabled(bool on)
 {
     if (m_normalization == on)

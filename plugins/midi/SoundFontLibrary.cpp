@@ -154,6 +154,21 @@ QStringList SoundFontLibrary::candidates() const
 {
     QStringList dirs;
     dirs << QDir(QCoreApplication::applicationDirPath()).filePath(QString::fromLatin1(kSearchDir));
+#if defined(Q_OS_LINUX)
+    /* 安装布局：内置音色库位于 <prefix>/share/swizu-player/soundfonts，
+       AppImage 运行时由 APPDIR 指向只读镜像内的同一位置。 */
+    const QByteArray appImageDir = qgetenv("APPDIR");
+    if (!appImageDir.isEmpty()) {
+        dirs << QDir(QString::fromLocal8Bit(appImageDir))
+                    .filePath(QStringLiteral("usr/share/swizu-player/soundfonts"));
+    }
+    QDir binDir(QCoreApplication::applicationDirPath());
+    if (binDir.cdUp())
+        dirs << binDir.filePath(QStringLiteral("share/swizu-player/soundfonts"));
+#ifdef SWIZU_BUILTIN_DATA_DIR
+    dirs << QDir(QStringLiteral(SWIZU_BUILTIN_DATA_DIR)).filePath(QStringLiteral("soundfonts"));
+#endif
+#endif
     const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (!appData.isEmpty())
         dirs << QDir(appData).filePath(QString::fromLatin1(kSearchDir));

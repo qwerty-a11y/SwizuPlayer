@@ -272,7 +272,37 @@ Item {
                         Txt { anchors.verticalCenter: parent.verticalCenter; text: "音频输出"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
                     }
 
+                    /* Linux 可选输出后端；其他平台由各自固定后端提供，不显示该选项。 */
                     SettingRow {
+                        visible: Qt.platform.os === "linux"
+                        width: parent.width
+                        title: "音频输出后端"
+
+                        Segmented {
+                            options: Player.audioBackendLabels
+                            currentIndex: Math.max(0, Player.audioBackendIds.indexOf(Player.audioBackend))
+                            small: true
+                            segWidth: 110
+                            onActivated: function(i) {
+                                const ids = Player.audioBackendIds;
+                                if (i >= 0 && i < ids.length)
+                                    Player.audioBackend = ids[i];
+                            }
+                        }
+                    }
+
+                    Txt {
+                        width: parent.width
+                        visible: Qt.platform.os === "linux"
+                        text: "选择系统层音频后端；切换会立即重建当前输出。"
+                        font.pixelSize: Constants.fsSmall
+                        color: Constants.inkMuted
+                        wrapMode: Text.WordWrap
+                        elide: Text.ElideNone
+                    }
+
+                    SettingRow {
+                        visible: Qt.platform.os !== "linux"
                         width: parent.width
                         title: "输出设备"
 
@@ -318,6 +348,7 @@ Item {
                     }
 
                     SettingRow {
+                        visible: Qt.platform.os !== "linux"
                         width: parent.width
                         title: "独占输出模式"
 
@@ -623,9 +654,12 @@ Item {
                         visible: Constants.themeMode === 3
                         width: parent.width
                         title: "毛玻璃"
-                        subtitle: "开启后可能影响性能"
+                        subtitle: (!Constants.hasCustomBackdrop && !Platform.blurAvailable)
+                                  ? Platform.blurUnavailableReason
+                                  : "开启后可能影响性能"
 
                         ToggleSwitch {
+                            enabled: Constants.hasCustomBackdrop || Platform.blurAvailable
                             checked: Constants.customFrostedEnabled
                             onToggled: function(v) { root.setCustomFrostedEnabled(v); }
                         }
@@ -648,7 +682,9 @@ Item {
                     }
 
                     SettingRow {
-                        visible: Constants.themeMode === 3 && (Constants.customFrostedEnabled || Constants.hasCustomBackdrop)
+                        visible: Constants.themeMode === 3
+                                 && (Constants.hasCustomBackdrop
+                                     || (Constants.customFrostedEnabled && Platform.blurAvailable))
                         width: parent.width
                         title: "不透明度"
 

@@ -211,22 +211,52 @@ void LoudnessService::setSort(int mode)
 
 void LoudnessService::recomputeUpper()
 {
-    LoudnessStore *s = store();
-    if (!s)
+    if (!store())
         return;
+    if (m_analyzing) {
+        emit notice(QStringLiteral("正在测算其他歌单，稍后会自动开始"));
+        return;
+    }
+
+    /* “重新推算”不是只看缓存：重新扫描整个当前音乐库，把所有缺失/过期
+       测量数据的曲目补齐；补完后强制按全库数据重算不削波上限。 */
+    m_recomputeUpperContext = m_context;
+    qInfo().noquote() << QStringLiteral("[loudness] 重新推算上下文 %1：检查全库缺失数据")
+                             .arg(m_context);
+    beginAnalysis(m_context, {}, QString());
+    if (!m_analyzing) {
+        /* 没有缺失数据，直接按现有全库数据重算上界。 */
+        m_recomputeUpperContext = -1;
+        computeUpperAndPersist(m_context);
+        rebuildRows();
+        emit settingsChanged();
+        emit rowsChanged();
+        emit gainChanged();
+    }
+}
+
+bool LoudnessService::computeUpperAndPersist(int contextId)
+{
+    LoudnessStore *s = storeFor(contextId);
+    if (!s)
+        return false;
     bool ok = false;
     const double upper = s->upperLoudnessBound(&ok);
-    m_settings.hasUpper = ok;
-    m_settings.globalUpperDb = upper;
-    m_settings.computedAt = QDateTime::currentSecsSinceEpoch();
-    persistSettings();
-    rebuildRows();
-    emit settingsChanged();
-    emit rowsChanged();
-    emit gainChanged();
+    LoudnessSettings cfg = s->loudnessSettings();
+    cfg.hasUpper = ok;
+    if (ok)
+        cfg.globalUpperDb = upper;
+    cfg.computedAt = QDateTime::currentSecsSinceEpoch();
+    s->saveLoudnessSettings(cfg);
+    if (m_context == contextId)
+        m_settings = cfg;
     if (ok)
         qInfo().noquote() << QStringLiteral("[loudness] 上下文 %1 不削波上限 %2 LUFS")
-                                 .arg(m_context).arg(upper, 0, 'f', 2);
+                                 .arg(contextId).arg(upper, 0, 'f', 2);
+    else
+        qWarning().noquote() << QStringLiteral("[loudness] 上下文 %1 没有有效测量数据，无法推算上限")
+                                    .arg(contextId);
+    return ok;
 }
 
 /* ---------------------------------------------------------------- 增益 */
@@ -424,23 +454,14 @@ void LoudnessService::applyMeasurements(const QVector<MeasureOutcome> &outcomes)
             ++measured;
         }
 
-        /* 新测完就有更尖的曲目了；只在用户没设过时自动补，而且写回被测量的那个上下文 */
+        /* 新测完就有更尖的曲目了；重新推算请求或尚未有上限时，按全库数据重算。 */
         LoudnessSettings cfg = s->loudnessSettings();
-        if (!cfg.hasUpper) {
-            bool ok = false;
-            const double upper = s->upperLoudnessBound(&ok);
-            if (ok) {
-                cfg.hasUpper = true;
-                cfg.globalUpperDb = upper;
-                cfg.computedAt = QDateTime::currentSecsSinceEpoch();
-                s->saveLoudnessSettings(cfg);
-                if (m_context == analyzedContext)
-                    m_settings = cfg;
-            }
-        }
+        if (!cfg.hasUpper || m_recomputeUpperContext == analyzedContext)
+            computeUpperAndPersist(analyzedContext);
     }
 
     m_analyzing = false;
+    m_recomputeUpperContext = -1;
     m_done = m_total;
 
     if (m_context == analyzedContext)

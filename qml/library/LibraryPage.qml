@@ -10,6 +10,8 @@ Item {
     /*! 主界面根节点。模态对话框挂到它下面，才能位于可捕获的底层场景之外。 */
     property Item overlayHost: null
 
+    Component.onCompleted: console.log("[perf] LibraryPage completed", Date.now())
+
     /* 挂出去的对话框不再是本页的子项，页面销毁时手动收走，避免留在浮层上。 */
     Component.onDestruction: {
         if (editor)
@@ -135,7 +137,15 @@ Item {
                 HoverHandler { id: importHover; cursorShape: Qt.PointingHandCursor }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: importDialog.open()
+                    onClicked: {
+                        if (Qt.platform.os === "linux") {
+                            const urls = NativeDialogs.openFiles("导入音乐文件", "所有文件 (*)");
+                            if (urls && urls.length > 0)
+                                Library.importFiles(urls);
+                            return;
+                        }
+                        importDialog.open();
+                    }
                 }
             }
 
@@ -158,7 +168,15 @@ Item {
                 HoverHandler { id: folderHover; cursorShape: Qt.PointingHandCursor }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: folderDialog.open()
+                    onClicked: {
+                        if (Qt.platform.os === "linux") {
+                            const u = NativeDialogs.openDirectory("选择音乐文件夹");
+                            if (u && String(u).length > 0)
+                                Library.importFolder(u);
+                            return;
+                        }
+                        folderDialog.open();
+                    }
                 }
             }
 

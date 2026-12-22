@@ -1,6 +1,7 @@
 #include "AppController.h"
 
 #include "library/IndependentDatabase.h"
+#include "platform/AppPaths.h"
 #include "plugin/FormatPluginRegistry.h"
 
 #include <QCoreApplication>
@@ -141,11 +142,12 @@ void AppController::initialize()
     if (!m_db.open(dbPath, &error))
         qWarning() << "[db] 打开失败:" << error;
 
-    /* 扫描格式插件目录（可执行文件同级 formatplugins/）。
+    /* 扫描格式插件目录：内置目录（发行版数据目录 / AppImage 数据目录 / 开发构建目录）
+       与用户数据目录（AppDataLocation/formatplugins）。
        依赖在清单里声明，注册表按依赖排出加载顺序；有问题会在这里被告知。
        没有任何内置格式——没扫到插件就等于没有任何格式可用。 */
-    const QString pluginDir = QCoreApplication::applicationDirPath() + QStringLiteral("/formatplugins");
-    FormatPluginRegistry::instance().scan(pluginDir);
+    const QStringList pluginDirs = AppPaths::pluginSearchDirs();
+    FormatPluginRegistry::instance().scanDirectories(pluginDirs);
     for (const QString &problem : FormatPluginRegistry::instance().problems())
         emit notice(problem);
 

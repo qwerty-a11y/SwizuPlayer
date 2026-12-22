@@ -73,6 +73,8 @@ struct PlaybackConfig {
     /* seek 后插入的静音过渡长度（毫秒） */
     int seekSilenceMs = 20;
     qint64 previousRestartThresholdMs = 3000;  // 按上一首时先回本曲开头的阈值
+    /* 仅 Linux 生效：音频输出后端 id（qt / null）。其他平台工厂忽略此值。 */
+    QString linuxAudioBackend = QStringLiteral("pulse");
 };
 
 /*! MIDI 合成采样率的合法区间。用来挡住配置里的非法值，不是默认值。 */

@@ -70,6 +70,8 @@ public:
 
     /*! 扫描插件根目录。只下一层：每个子目录是一个插件。 */
     void scan(const QString &directory);
+    /*! 按给定顺序扫描多个插件根目录；靠前的目录优先，重复 id 会在问题列表里报告。 */
+    void scanDirectories(const QStringList &directories);
 
     /*! 按文件头路由。先看声明了文件头的专用格式，再看没声明的，最后兜底。 */
     const SwizuFormatPlugin *findFor(const QString &filePath) const;

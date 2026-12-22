@@ -107,7 +107,11 @@ QString dictLyrics(AVDictionary *dict)
 
     QString prefixed;
     const AVDictionaryEntry *entry = nullptr;
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(58, 29, 100)
     while ((entry = av_dict_iterate(dict, entry)) != nullptr) {
+#else
+    while ((entry = av_dict_get(dict, "", entry, AV_DICT_IGNORE_SUFFIX)) != nullptr) {
+#endif
         if (!entry->value || !*entry->value)
             continue;
 

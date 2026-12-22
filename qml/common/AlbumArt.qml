@@ -31,10 +31,12 @@ Item {
         id: img
         anchors.fill: parent
         source: root.source
-        /* 按控件实际像素尺寸解码。列表里的封面只有几十像素，
-           按原图解码等于把二十兆的位图塞进一个拇指大的格子。 */
-        sourceSize.width: Math.max(1, Math.ceil(width * Screen.devicePixelRatio))
-        sourceSize.height: Math.max(1, Math.ceil(height * Screen.devicePixelRatio))
+        /* sourceSize 的单位是设备无关像素，Qt 在交给图片提供器前会再乘一次
+           窗口的 devicePixelRatio。这里只能传控件逻辑尺寸；再手动乘一次
+           会让 Linux 分数缩放下按 DPR² 解码（1.5 倍屏实际解成 3 倍像素，
+           列表缩略图从 57×57 变成 114×114），解码和 GPU 纹理都成倍浪费。 */
+        sourceSize.width: Math.max(1, Math.ceil(width))
+        sourceSize.height: Math.max(1, Math.ceil(height))
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         cache: false

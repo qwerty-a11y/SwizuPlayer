@@ -23,7 +23,10 @@ Item {
     anchors.fill: parent
     visible: opened
     z: OverlayManager.layerOf(root)
-    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onCompleted: {
+        OverlayManager.sync(root, opened);
+        console.log("[perf] EditTrackDialog completed", Date.now());
+    }
     Component.onDestruction: OverlayManager.sync(root, false)
 
     function refreshLyrics() {
@@ -105,7 +108,15 @@ Item {
                         HoverHandler { id: pickHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: coverDialog.open()
+                            onClicked: {
+                                if (Qt.platform.os === "linux") {
+                                    const u = NativeDialogs.openImage("选择封面图片");
+                                    if (u && String(u).length > 0)
+                                        root.coverChanged(u);
+                                    return;
+                                }
+                                coverDialog.open();
+                            }
                         }
                     }
 
@@ -182,6 +193,12 @@ Item {
                         text: "从文件导入…"
                         onClicked: {
                             root.lyricsTrackId = root.trackId;
+                            if (Qt.platform.os === "linux") {
+                                const u = NativeDialogs.openFile("选择歌词文件", "歌词文件 (*.lrc *.txt);;所有文件 (*)");
+                                if (u && String(u).length > 0)
+                                    Lyrics.importFromFile(root.lyricsTrackId, u);
+                                return;
+                            }
                             lyricsDialog.open();
                         }
                     }

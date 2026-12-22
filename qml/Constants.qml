@@ -216,11 +216,16 @@ QtObject {
     readonly property bool hasCustomBackdrop: themeMode === 3 && customBackgroundImage.length > 0
     /* 有底图 + 毛玻璃：窗口保持不透明，全窗底图做一次模糊，各表面只保留统一半透明底色。 */
     readonly property bool frostedSurfaceActive: themeMode === 3 && customFrostedEnabled && hasCustomBackdrop
+    /* 无底图毛玻璃依赖窗口系统/合成器提供背后模糊；不支持的桌面上关闭透明窗口路径，
+       避免得到一个没有模糊的纯透明窗口。 */
+    readonly property bool nativeBlurAvailable: (typeof Platform !== "undefined")
+                                                && Platform !== null && Platform.blurAvailable === true
     /* 无底图 + DWM 毛玻璃：只有最底层背景底色跟随不透明度且可到 0%；侧栏、卡片、
        播放栏固定保留最低透明度，不随背景滑到 0 而消失；文字/图片始终不透明。
        不透明度到 100% 时退回普通不透明窗口，所以这里只覆盖小于 100% 的区间。 */
     readonly property bool frostedWindowClear: themeMode === 3 && customFrostedEnabled
                                                && !hasCustomBackdrop && customBackgroundOpacity < 0.999
+                                               && nativeBlurAvailable
     readonly property color sidebar: glassSurface(sidebarSolid, dark ? 0.60 : 0.62)
     /* 底部播放栏是另一块独立的玻璃边栏：比左侧栏更实一些，用来区分上下层次。 */
     readonly property color playerBar: glassSurface(surfaceSolid, dark ? 0.70 : 0.72)
@@ -334,6 +339,17 @@ QtObject {
     /*! 歌词区滚轮一格走的像素。默认的三行约 120 px，读歌词偏慢 */
     readonly property int lyricWheelStep: 170
 
-    readonly property string fontFamily: "Microsoft YaHei UI"
+    readonly property string fontFamily: {
+        if (Qt.platform.os !== "linux")
+            return "Microsoft YaHei UI";
+        const families = Qt.fontFamilies();
+        const preferred = ["Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC",
+                           "Source Han Sans CN", "WenQuanYi Micro Hei", "WenQuanYi Zen Hei"];
+        for (let i = 0; i < preferred.length; ++i) {
+            if (families.indexOf(preferred[i]) >= 0)
+                return preferred[i];
+        }
+        return Qt.application.font.family;
+    }
 
 }

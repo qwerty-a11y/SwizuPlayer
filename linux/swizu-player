@@ -1,0 +1,8 @@
+#!/bin/sh
+HERE=/usr/lib/swizu-player
+export LD_LIBRARY_PATH="$HERE/qt6/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export QT_PLUGIN_PATH="$HERE/qt6/plugins"
+export QT_QPA_PLATFORM_PLUGIN_PATH="$HERE/qt6/plugins/platforms"
+export QML2_IMPORT_PATH="$HERE/qt6/qml"
+export QML_IMPORT_PATH="$HERE/qt6/qml"
+exec /usr/bin/appSwizuPlayer "$@"

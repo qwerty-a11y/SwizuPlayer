@@ -115,7 +115,15 @@ Item {
                     HoverHandler { id: moveHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: folderDialog.open()
+                        onClicked: {
+                            if (Qt.platform.os === "linux") {
+                                const u = NativeDialogs.openDirectory("选择独立歌单的新目录");
+                                if (u && String(u).length > 0 && Playlists.relocate(root.playlistId, u))
+                                    root.close();
+                                return;
+                            }
+                            folderDialog.open();
+                        }
                     }
                 }
 

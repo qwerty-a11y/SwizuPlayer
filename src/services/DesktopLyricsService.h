@@ -63,6 +63,10 @@ public:
     Q_INVOKABLE bool hasSavedAnchor() const;
     Q_INVOKABLE QPointF restoredAnchor() const;
     Q_INVOKABLE void saveAnchor(qreal centerX, qreal bottom);
+    /*! layer-shell 桌词的相对输出边距（逻辑像素），与 X11/Windows 屏幕坐标分开保存。 */
+    Q_INVOKABLE bool hasSavedLayerMargins() const;
+    Q_INVOKABLE QPointF restoredLayerMargins() const;
+    Q_INVOKABLE void saveLayerMargins(qreal left, qreal top);
     /*! 用户拖拽边缘自定义的歌词舞台尺寸，按排版方向分别记住。保存的是歌词显示区域
        本身的宽高（不含工具条与设置面板），返回 QPointF(width, height)。 */
     Q_INVOKABLE bool hasSavedSize(bool vertical) const;
@@ -96,7 +100,8 @@ private:
     /* 透明哨兵＝用户还没挑过颜色，由 QML 从当前主题强调色/对比色实时推导。 */
     QColor m_currentColor = QColor(Qt::transparent);
     QColor m_nextColor = QColor(Qt::transparent);
-    QString m_fontFamily = QStringLiteral("Microsoft YaHei UI");
+    /* 空串表示未选择，QML 回退到平台默认字体（Windows 上仍是 Microsoft YaHei UI）。 */
+    QString m_fontFamily;
     bool m_verticalLayout = false;
     qreal m_opacity = 1.0;
     bool m_showNextLine = true;

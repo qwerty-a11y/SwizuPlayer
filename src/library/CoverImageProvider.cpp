@@ -7,6 +7,7 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QThread>
+#include <QElapsedTimer>
 #include <QVariant>
 
 namespace {
@@ -188,6 +189,8 @@ QByteArray CoverImageProvider::coverBlob(const QString &hash) const
 
 QImage CoverImageProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize)
 {
+    QElapsedTimer perfTimer;
+    perfTimer.start();
     /* id 形式：<contentHash>[@v<版本>][@blur]；版本只用于让 QML 换新 URL，取图仍读最新库内容 */
     QString hash = id;
     QString variant;
@@ -257,6 +260,11 @@ QImage CoverImageProvider::requestImage(const QString &id, QSize *size, const QS
     /* 已经是解码阶段定好的尺寸，这里不再缩一次 */
     if (size)
         *size = img.size();
+    if (qEnvironmentVariableIsSet("SWIZU_COVER_LOG")) {
+        qInfo().noquote() << "[perf-cover]" << QString::number(quintptr(QThread::currentThreadId()), 16)
+                          << hash.left(12) << requestedSize << "->" << img.size()
+                          << perfTimer.elapsed() << "ms";
+    }
     return img;
 }
 

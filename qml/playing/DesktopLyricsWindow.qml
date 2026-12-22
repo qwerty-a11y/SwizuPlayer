@@ -15,7 +15,8 @@ Window {
     objectName: "desktopLyricsWindow"
     title: "Swizu 桌面歌词"
 
-    visible: DesktopLyrics.enabled
+    /* 挂接 layer-shell 必须在首次显示之前完成；windowMapped 在组件完成并尝试挂接后置 true。 */
+    visible: DesktopLyrics.enabled && root.windowMapped
     color: "transparent"
     /* 独立顶层窗口，不跟随主窗口最小化；Qt.Tool 不占任务栏，也不出现在切换列表。
        平时用 WindowDoesNotAcceptFocus，点工具条不抢主窗口输入焦点；设置面板打开
@@ -23,9 +24,13 @@ Window {
        判断用户在桌面任意位置点了面板之外。WindowTransparentForInput 让锁定状态
        下的鼠标事件穿透到下层窗口。 */
     transientParent: null
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-           | (root.settingsOpen ? 0 : Qt.WindowDoesNotAcceptFocus)
-           | (root.locked ? Qt.WindowTransparentForInput : 0)
+    flags: root.layerShellActive
+           ? (Qt.FramelessWindowHint
+              | (root.settingsOpen ? 0 : Qt.WindowDoesNotAcceptFocus)
+              | (root.locked ? Qt.WindowTransparentForInput : 0))
+           : (Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+              | (root.settingsOpen ? 0 : Qt.WindowDoesNotAcceptFocus)
+              | (root.locked ? Qt.WindowTransparentForInput : 0))
 
     readonly property bool locked: DesktopLyrics.locked
     readonly property bool verticalMode: DesktopLyrics.verticalLayout
@@ -107,6 +112,18 @@ Window {
 
     property var lines: []
     property bool geometryReady: false
+    /* layer-shell 模式：合成器按锚点 + 输出相对边距摆放窗口，不读写屏幕绝对坐标。 */
+    property bool windowMapped: false
+    property bool layerShellActive: false
+    readonly property bool waylandPlatform: (typeof Platform !== "undefined")
+                                            && Platform !== null && Platform.isWayland === true
+    property real layerMarginLeft: 0
+    property real layerMarginTop: 0
+    property real layerGrabLocalX: 0
+    property real layerGrabLocalY: 0
+    property real layerDragLocalX: 0
+    property real layerDragLocalY: 0
+    property bool layerDragHasMoved: false
     /* 位置锚点：歌词舞台的底部中心。切换横纵排版、打开设置面板、恢复默认尺寸
        或重置屏幕约束时窗口围绕它伸缩；换句不改舞台尺寸，调字号只在尚未自定
        尺寸时按默认规则伸缩舞台。 */
@@ -267,11 +284,39 @@ Window {
        高度只容纳下方的设置面板。锚点固定在屏幕坐标上：x 由外框居中反算，
        y 由舞台高度反算，所以舞台始终钉在锚点上方。 */
     function captureAnchor() {
+        if (root.layerShellActive) {
+            root.lyricsAnchorX = root.layerMarginLeft + root.width / 2;
+            root.lyricsAnchorY = root.layerMarginTop + root.stageHeight;
+            return;
+        }
+        /* 普通 Wayland 窗口位置由合成器管理，程序不保存任何屏幕坐标。 */
+        if (root.waylandPlatform)
+            return;
         root.lyricsAnchorX = root.x + root.width / 2;
         root.lyricsAnchorY = root.y + root.stageHeight;
     }
 
     function repositionFromAnchor() {
+        if (root.layerShellActive) {
+            const sw = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth : 1920;
+            const sh = Screen.desktopAvailableHeight > 0 ? Screen.desktopAvailableHeight : 1080;
+            const w = Math.round(root.width);
+            const minX = w / 2;
+            const maxX = Math.max(minX, sw - w / 2);
+            const minY = root.stageHeight;
+            const maxY = Math.max(minY, sh);
+            root.lyricsAnchorX = Math.max(minX, Math.min(maxX, root.lyricsAnchorX));
+            root.lyricsAnchorY = Math.max(minY, Math.min(maxY, root.lyricsAnchorY));
+            root.layerMarginLeft = Math.round(root.lyricsAnchorX - w / 2);
+            root.layerMarginTop = Math.round(root.lyricsAnchorY - root.stageHeight);
+            if (typeof LyricsShell !== "undefined" && LyricsShell) {
+                LyricsShell.setMargins(root.layerMarginLeft, root.layerMarginTop, 0, 0);
+                LyricsShell.requestCommit();
+            }
+            return;
+        }
+        if (root.waylandPlatform)
+            return;
         const nx = Math.round(root.lyricsAnchorX - root.width / 2);
         const ny = Math.round(root.lyricsAnchorY - root.stageHeight);
         const p = DesktopLyrics.clampedPosition(nx, ny, Math.round(root.width), Math.round(root.height));
@@ -282,7 +327,86 @@ Window {
     function saveAnchor() {
         if (!root.geometryReady)
             return;
+        if (root.layerShellActive) {
+            DesktopLyrics.saveLayerMargins(root.layerMarginLeft, root.layerMarginTop);
+            return;
+        }
+        if (root.waylandPlatform)
+            return;
         DesktopLyrics.saveAnchor(root.lyricsAnchorX, root.lyricsAnchorY);
+    }
+
+    function tryAttachLayerShell() {
+        if (typeof LyricsShell === "undefined" || !LyricsShell)
+            return false;
+        if (typeof Platform === "undefined" || !Platform || !Platform.layerShellAvailable) {
+            if (typeof Platform !== "undefined" && Platform && Platform.isWayland
+                    && Platform.layerShellUnavailableReason)
+                console.info("[desktop-lyrics] layer-shell 不可用: " + Platform.layerShellUnavailableReason);
+            return false;
+        }
+        const ok = LyricsShell.attach(root);
+        if (!ok) {
+            console.warn("[desktop-lyrics] layer-shell 挂接失败，回退普通窗口");
+            return false;
+        }
+        return true;
+    }
+
+    function initLayerPosition() {
+        const sw = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth : 1920;
+        const sh = Screen.desktopAvailableHeight > 0 ? Screen.desktopAvailableHeight : 1080;
+        let left;
+        let top;
+        if (DesktopLyrics.hasSavedLayerMargins()) {
+            const m = DesktopLyrics.restoredLayerMargins();
+            left = m.x;
+            top = m.y;
+        } else {
+            left = (sw - Math.round(root.width)) / 2;
+            top = sh * 0.72 - root.stageHeight;
+        }
+        root.layerMarginLeft = Math.max(0, Math.min(Math.max(0, sw - Math.round(root.width)), Math.round(left)));
+        root.layerMarginTop = Math.max(0, Math.min(Math.max(0, sh - Math.round(root.height)), Math.round(top)));
+        root.lyricsAnchorX = root.layerMarginLeft + root.width / 2;
+        root.lyricsAnchorY = root.layerMarginTop + root.stageHeight;
+        root.geometryReady = true;
+        if (typeof LyricsShell !== "undefined" && LyricsShell) {
+            LyricsShell.setMargins(root.layerMarginLeft, root.layerMarginTop, 0, 0);
+            LyricsShell.requestCommit();
+        }
+    }
+
+    function updateLayerDrag(localX, localY) {
+        root.layerDragLocalX = localX;
+        root.layerDragLocalY = localY;
+        root.layerDragHasMoved = true;
+    }
+
+    /* 每次只处理“当前指针到抓取点的剩余距离”，并等下一帧提交边距后再处理下一次；
+       不能用逐事件增量，否则还没落地的移动会被重复计入导致窗口加速乱飞。 */
+    function applyLayerDragTick() {
+        if (!root.layerShellActive || !root.draggingByUser || !root.layerDragHasMoved)
+            return;
+        root.layerDragHasMoved = false;
+        const dx = root.layerDragLocalX - root.layerGrabLocalX;
+        const dy = root.layerDragLocalY - root.layerGrabLocalY;
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5)
+            return;
+        const sw = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth : 1920;
+        const sh = Screen.desktopAvailableHeight > 0 ? Screen.desktopAvailableHeight : 1080;
+        const w = Math.round(root.width);
+        const h = Math.round(root.height);
+        const left = Math.max(0, Math.min(Math.max(0, sw - w), Math.round(root.layerMarginLeft + dx)));
+        const top = Math.max(0, Math.min(Math.max(0, sh - h), Math.round(root.layerMarginTop + dy)));
+        root.layerMarginLeft = left;
+        root.layerMarginTop = top;
+        root.lyricsAnchorX = left + root.width / 2;
+        root.lyricsAnchorY = top + root.stageHeight;
+        if (typeof LyricsShell !== "undefined" && LyricsShell) {
+            LyricsShell.setMargins(left, top, 0, 0);
+            LyricsShell.requestCommit();
+        }
     }
 
     /* 把舞台尺寸与下方 chrome 合成外框宽高。手动缩放进行中由
@@ -341,12 +465,15 @@ Window {
        左右/上下边缩放并按锚点定位。 */
     function beginManualResize(edges, localX, localY) {
         root.activeResizeEdges = edges;
-        root.resizeStartX = root.x + root.stageLeft;
-        root.resizeStartY = root.y;
+        root.resizeStartX = root.layerShellActive ? root.layerMarginLeft + root.stageLeft
+                                                  : root.x + root.stageLeft;
+        root.resizeStartY = root.layerShellActive ? root.layerMarginTop : root.y;
         root.resizeStartWidth = root.stageWidth;
         root.resizeStartHeight = root.stageHeight;
-        root.resizeStartPointerX = root.x + localX;
-        root.resizeStartPointerY = root.y + localY;
+        root.resizeStartPointerX = root.layerShellActive ? root.layerMarginLeft + localX
+                                                         : root.x + localX;
+        root.resizeStartPointerY = root.layerShellActive ? root.layerMarginTop + localY
+                                                         : root.y + localY;
         root.resizeDirty = false;
         root.resizingByUser = true;
     }
@@ -355,8 +482,12 @@ Window {
         if (!root.resizingByUser)
             return;
         const edges = root.activeResizeEdges;
-        const dx = root.x + localX - root.resizeStartPointerX;
-        const dy = root.y + localY - root.resizeStartPointerY;
+        const pointerX = root.layerShellActive ? root.layerMarginLeft + localX
+                                               : root.x + localX;
+        const pointerY = root.layerShellActive ? root.layerMarginTop + localY
+                                               : root.y + localY;
+        const dx = pointerX - root.resizeStartPointerX;
+        const dy = pointerY - root.resizeStartPointerY;
         const minW = Math.round(root.minStageWidth);
         const minH = Math.round(root.minStageHeight);
         let nx = root.resizeStartX;
@@ -400,10 +531,23 @@ Window {
         root.customStageHeight = nh;
         root.sizeCustomized = true;
         root.resizeDirty = true;
-        root.x = outerX;
-        root.y = outerY;
         root.width = outerW;
         root.height = outerH;
+        if (root.layerShellActive) {
+            const sw = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth : 1920;
+            const sh = Screen.desktopAvailableHeight > 0 ? Screen.desktopAvailableHeight : 1080;
+            const left = Math.max(0, Math.min(Math.max(0, sw - outerW), Math.round(outerX)));
+            const top = Math.max(0, Math.min(Math.max(0, sh - outerH), Math.round(outerY)));
+            root.layerMarginLeft = left;
+            root.layerMarginTop = top;
+            if (typeof LyricsShell !== "undefined" && LyricsShell) {
+                LyricsShell.setMargins(left, top, 0, 0);
+                LyricsShell.requestCommit();
+            }
+        } else {
+            root.x = outerX;
+            root.y = outerY;
+        }
         root.captureAnchor();
         sizeSaveTimer.restart();
         savePosTimer.restart();
@@ -474,6 +618,12 @@ Window {
             root.hoveredButton = "";
             root.pressedControl = "";
             root.hoveredControl = "";
+            /* 普通 Wayland 窗口交给合成器做原生边缘缩放；layer-shell 窗口
+               合成器不提供交互缩放，走下面的手动缩放。 */
+            if (root.waylandPlatform && !root.layerShellActive) {
+                root.startSystemResize(edges);
+                return;
+            }
             root.beginManualResize(edges, px, py);
             dragSettleTimer.restart();
             return;
@@ -507,13 +657,31 @@ Window {
                 root.pressedButton = hit;
         root.hoveredButton = hit;
         if (hit.length === 0) {
-            /* 交还给窗口管理器拖动，多屏、DPI 与吸附都由系统处理 */
+            /* layer-shell 没有交互移动请求，用相对输出边距跟随指针；
+               其他窗口交给合成器 startSystemMove。 */
             root.draggingByUser = true;
-            root.startSystemMove();
+            if (root.layerShellActive) {
+                root.layerGrabLocalX = px;
+                root.layerGrabLocalY = py;
+                root.layerDragLocalX = px;
+                root.layerDragLocalY = py;
+                root.layerDragHasMoved = false;
+                layerDragTimer.start();
+            } else {
+                root.startSystemMove();
+            }
         }
     }
 
     function restorePosition() {
+        if (root.layerShellActive) {
+            root.initLayerPosition();
+            return;
+        }
+        if (root.waylandPlatform) {
+            root.geometryReady = true;
+            return;
+        }
         const w = Math.round(root.width);
         const h = Math.round(root.height);
         if (DesktopLyrics.hasSavedAnchor()) {
@@ -624,6 +792,8 @@ Window {
         }
         root.settingsOpen = next;
         root.syncOuterSize();
+        if (root.layerShellActive && typeof LyricsShell !== "undefined" && LyricsShell)
+            LyricsShell.setKeyboardInteractive(next);
         root.hoveredControl = "";
         root.pressedControl = "";
         root.sliderDragging = false;
@@ -750,6 +920,8 @@ Window {
     }
 
     onXChanged: {
+        if (root.waylandPlatform)
+            return;
         if (!geometryReady || !visible)
             return;
         if (resizingByUser || draggingByUser) {
@@ -759,6 +931,8 @@ Window {
         }
     }
     onYChanged: {
+        if (root.waylandPlatform)
+            return;
         if (!geometryReady || !visible)
             return;
         if (resizingByUser || draggingByUser) {
@@ -850,7 +1024,12 @@ Window {
         reloadLyrics();
         loadStageSize();
         syncOuterSize();
-        Qt.callLater(root.restorePosition);
+        root.layerShellActive = root.tryAttachLayerShell();
+        root.windowMapped = true;
+        if (root.layerShellActive)
+            root.initLayerPosition();
+        else
+            Qt.callLater(root.restorePosition);
     }
 
     Connections {
@@ -875,6 +1054,13 @@ Window {
 
     /* 原生拖动若没有回传释放事件，靠静止超时兜底结束拖动状态。 */
     Timer {
+        id: layerDragTimer
+        interval: 16
+        repeat: true
+        onTriggered: root.applyLayerDragTick()
+    }
+
+    Timer {
         id: dragSettleTimer
         interval: 3000
         repeat: false
@@ -886,6 +1072,8 @@ Window {
                 }
                 root.finishUserResize();
             }
+            if (root.layerShellActive)
+                layerDragTimer.stop();
             root.draggingByUser = false;
         }
     }
@@ -1272,7 +1460,7 @@ Window {
                         spacing: 8
 
                         Text { width: 32; height: 28; verticalAlignment: Text.AlignVCenter; text: "字体"; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.lyricsChromeInkSoft }
-                        Text { width: 120; height: 28; verticalAlignment: Text.AlignVCenter; text: DesktopLyrics.fontFamily; elide: Text.ElideRight; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.lyricsChromeInk }
+                        Text { width: 120; height: 28; verticalAlignment: Text.AlignVCenter; text: root.lyricFontFamily; elide: Text.ElideRight; font.family: Constants.fontFamily; font.pixelSize: Constants.fsSmall; color: Constants.lyricsChromeInk }
                         Rectangle {
                             id: fontButton
                             width: 86; height: 28; radius: 8
@@ -1725,6 +1913,9 @@ Window {
                     }
                     return;
                 }
+                if (root.layerShellActive && root.draggingByUser && pointer.pressed) {
+                    root.updateLayerDrag(mouse.x, mouse.y);
+                }
                 if (!containsMouse)
                     return;
                 if (root.sliderDragging && pointer.pressed) {
@@ -1772,6 +1963,10 @@ Window {
                     root.finishUserResize();
                 }
                 if (root.draggingByUser) {
+                    if (root.layerShellActive) {
+                        root.applyLayerDragTick();
+                        layerDragTimer.stop();
+                    }
                     root.draggingByUser = false;
                     dragSettleTimer.stop();
                     root.captureAnchor();
@@ -1801,6 +1996,10 @@ Window {
                     root.finishUserResize();
                 }
                 if (root.draggingByUser) {
+                    if (root.layerShellActive) {
+                        root.applyLayerDragTick();
+                        layerDragTimer.stop();
+                    }
                     root.draggingByUser = false;
                     dragSettleTimer.stop();
                     root.captureAnchor();

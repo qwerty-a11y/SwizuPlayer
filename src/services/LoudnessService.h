@@ -152,6 +152,7 @@ private:
     void startNextPendingAnalysis();
     void applyMeasurements(const QVector<MeasureOutcome> &outcomes);
     void persistSettings();
+    bool computeUpperAndPersist(int contextId);
     void rebuildRows();
     void sortRows();
     void refreshRow(qint64 trackId);
@@ -178,6 +179,7 @@ private:
     int m_sort = SortDefault;
 
     bool m_analyzing = false;
+    int m_recomputeUpperContext = -1;
     int m_done = 0;
     int m_total = 0;
     int m_algorithm = int(LoudnessAlgorithm::Sparsity);

@@ -229,6 +229,8 @@ Item {
                 anchors.fill: parent
                 active: root.isPage(1)
                 asynchronous: true
+                onStatusChanged: console.log("[perf] libraryLoader status", status, Date.now())
+                onLoaded: console.log("[perf] libraryLoader loaded", Date.now())
                 sourceComponent: Component {
                     LibraryPage {
                         overlayHost: root

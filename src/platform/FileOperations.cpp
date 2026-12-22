@@ -6,6 +6,8 @@
 
 #ifdef Q_OS_WIN
 #include "WindowsFileOperations.h"
+#elif defined(Q_OS_LINUX)
+#include "FreedesktopFileOperations.h"
 #endif
 
 namespace {
@@ -47,6 +49,8 @@ std::unique_ptr<FileOperations> FileOperations::create()
 {
 #ifdef Q_OS_WIN
     return std::make_unique<WindowsFileOperations>();
+#elif defined(Q_OS_LINUX)
+    return std::make_unique<FreedesktopFileOperations>();
 #else
     return std::make_unique<GenericFileOperations>();
 #endif

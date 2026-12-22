@@ -19,7 +19,10 @@ Item {
     visible: opened
     z: OverlayManager.layerOf(root)
     onOpenedChanged: OverlayManager.sync(root, opened)
-    Component.onCompleted: OverlayManager.sync(root, opened)
+    Component.onCompleted: {
+        OverlayManager.sync(root, opened);
+        console.log("[perf] ConfirmDialog completed", Date.now());
+    }
     Component.onDestruction: OverlayManager.sync(root, false)
 
     function close() {

@@ -37,6 +37,10 @@ class AudioPlayer : public QObject
     Q_PROPERTY(int requestedSampleRate READ requestedSampleRate WRITE setRequestedSampleRate NOTIFY outputConfigChanged)
     Q_PROPERTY(int requestedChannels READ requestedChannels WRITE setRequestedChannels NOTIFY outputConfigChanged)
     Q_PROPERTY(bool normalizationEnabled READ normalizationEnabled WRITE setNormalizationEnabled NOTIFY outputConfigChanged)
+    /* 仅 Linux 界面暴露；其他平台的工厂忽略该值。 */
+    Q_PROPERTY(QString audioBackend READ audioBackend WRITE setAudioBackend NOTIFY outputConfigChanged)
+    Q_PROPERTY(QStringList audioBackendIds READ audioBackendIds CONSTANT)
+    Q_PROPERTY(QStringList audioBackendLabels READ audioBackendLabels CONSTANT)
 
 public:
     explicit AudioPlayer(QObject *parent = nullptr);
@@ -88,6 +92,10 @@ public:
     void setRequestedChannels(int channels);
     bool normalizationEnabled() const { return m_normalization; }
     void setNormalizationEnabled(bool on);
+    QString audioBackend() const { return m_playback.linuxAudioBackend; }
+    void setAudioBackend(const QString &id);
+    QStringList audioBackendIds() const;
+    QStringList audioBackendLabels() const;
 
 public slots:
     void play();

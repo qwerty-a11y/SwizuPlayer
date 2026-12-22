@@ -1,4 +1,5 @@
 #include "WindowEffects.h"
+#include "PlatformCapabilities.h"
 
 #include <QDebug>
 #include <QWindow>
@@ -19,6 +20,8 @@
 #ifndef DWMSBT_NONE
 #define DWMSBT_NONE 1
 #endif
+#elif defined(Q_OS_LINUX) && defined(SWIZU_HAVE_KWINDOWSYSTEM)
+#include <KWindowEffects>
 #endif
 
 WindowEffects::WindowEffects(QObject *parent) : QObject(parent) {}
@@ -81,5 +84,31 @@ void WindowEffects::applyAcrylic(QObject *windowObject, bool enabled,
         qWarning() << "[glass] SetWindowCompositionAttribute BlurBehind failed";
     else if (qEnvironmentVariableIsSet("SWIZU_GLASS_LOG"))
         qInfo() << "[glass] Win10 BlurBehind enabled hwnd=" << hwnd;
+#elif defined(Q_OS_LINUX)
+    Q_UNUSED(tint)
+    auto *window = qobject_cast<QWindow *>(windowObject);
+    if (!window) {
+        qWarning().noquote() << "[glass] applyAcrylic: 传入对象不是 QWindow";
+        return;
+    }
+    const bool wantBlur = enabled && blurRadius >= 0.5;
+    auto *caps = PlatformCapabilities::instance();
+#ifdef SWIZU_HAVE_KWINDOWSYSTEM
+    if (wantBlur) {
+        if (!caps->blurAvailable()) {
+            qWarning().noquote() << "[glass] 窗口背后模糊不可用:" << caps->blurUnavailableReason();
+            return;
+        }
+        KWindowEffects::enableBlurBehind(window, true);
+        if (qEnvironmentVariableIsSet("SWIZU_GLASS_LOG"))
+            qInfo().noquote() << "[glass] 已请求窗口背后模糊，后端:" << caps->blurBackend();
+    } else if (caps->blurAvailable()) {
+        KWindowEffects::enableBlurBehind(window, false);
+    }
+#else
+    if (wantBlur) {
+        qWarning().noquote() << "[glass] 窗口背后模糊不可用:" << caps->blurUnavailableReason();
+    }
+#endif
 #endif
 }

@@ -45,18 +45,27 @@ int bytesOf(AVSampleFormat f)
 /*! 挑一个刚好覆盖源精度的编码格式：源是 16 位就用 16 位，源有超过 16 位的
     部分才用 32 位容器。用比源更宽的容器只会白白放大文件，不会增加信息。
 
-    FFmpeg 9 起编码器能力统一由 avcodec_get_supported_config() 查询，
-    不再挂在 AVCodec 结构体上。这里只接受交错（packed）格式。 */
+    FFmpeg 7 起编码器能力统一由 avcodec_get_supported_config() 查询，
+    不再挂在 AVCodec 结构体上；更旧的发行版走 AVCodec 字段。
+    这里只接受交错（packed）格式。 */
 bool pickEncodingFormat(const AVCodec *codec, int sourceBitDepth,
                         AVSampleFormat *fmt, int *bytesPerSample)
 {
-    const void *configs = nullptr;
+    const AVSampleFormat *list = nullptr;
     int count = 0;
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 0, 0)
+    const void *configs = nullptr;
     if (avcodec_get_supported_config(nullptr, codec, AV_CODEC_CONFIG_SAMPLE_FORMAT,
                                      0, &configs, &count) < 0 || !configs)
         return false;
-
-    const AVSampleFormat *list = static_cast<const AVSampleFormat *>(configs);
+    list = static_cast<const AVSampleFormat *>(configs);
+#else
+    if (!codec->sample_fmts)
+        return false;
+    list = codec->sample_fmts;
+    while (list[count] != AV_SAMPLE_FMT_NONE)
+        ++count;
+#endif
     bool hasS32 = false;
     bool hasS16 = false;
     for (int i = 0; i < count; ++i) {
@@ -87,6 +96,7 @@ bool pickEncodingFormat(const AVCodec *codec, int sourceBitDepth,
 /*! 采样率是否落在编码器接受的范围里 */
 bool rateSupported(const AVCodec *codec, int rate)
 {
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 0, 0)
     const void *configs = nullptr;
     int count = 0;
     if (avcodec_get_supported_config(nullptr, codec, AV_CODEC_CONFIG_SAMPLE_RATE,
@@ -98,6 +108,15 @@ bool rateSupported(const AVCodec *codec, int rate)
             return true;
     }
     return false;
+#else
+    if (!codec->supported_samplerates)
+        return true;
+    for (const int *p = codec->supported_samplerates; *p; ++p) {
+        if (*p == rate)
+            return true;
+    }
+    return false;
+#endif
 }
 
 /*! 接住宿主交出的解码句柄，析构时自动还回去。

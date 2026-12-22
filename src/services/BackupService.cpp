@@ -4,6 +4,7 @@
 #include "DuplicateService.h"
 #include "library/DuplicateStore.h"
 #include "audio/FingerprintAnalyzer.h"
+#include "platform/AppPaths.h"
 #include "platform/AppTrash.h"
 #include "MetadataDiff.h"
 
@@ -210,8 +211,9 @@ ExportResult doExport(LibraryDatabase *db, const QString &targetDir, bool featur
     int addonFiles = 0;
     QHash<QString, int> addonCounts;
     const QString appDir = QCoreApplication::applicationDirPath();
-    const QString pluginRoot = QDir(appDir).filePath(QStringLiteral("formatplugins"));
+    const QStringList pluginRoots = AppPaths::pluginSearchDirs();
     const QString pluginDataRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("plugin-data"));
+    QSet<QString> seenAddons;
     auto collectAddonDir = [&](const QString &root, const QString &kind, const QString &archiveBase,
                                bool excludeBuiltIn) {
         QDir base(root);
@@ -226,6 +228,11 @@ ExportResult doExport(LibraryDatabase *db, const QString &targetDir, bool featur
                 const QString file = it.next();
                 const QString rel = QDir(root).relativeFilePath(file);
                 const QString archivePath = archiveBase + QLatin1Char('/') + rel;
+                if (seenAddons.contains(archivePath)) {
+                    qWarning().noquote() << "[backup] 跳过重复的插件备份项:" << archivePath;
+                    continue;
+                }
+                seenAddons.insert(archivePath);
                 stagedAddons.append(qMakePair(archivePath, file));
                 QJsonObject ao;
                 ao.insert(QStringLiteral("kind"), kind);
@@ -250,7 +257,8 @@ ExportResult doExport(LibraryDatabase *db, const QString &targetDir, bool featur
             settingsForManifest = QString::fromLatin1(kSettingsName);
         }
     }
-    collectAddonDir(pluginRoot, QStringLiteral("formatplugin"), QStringLiteral("addons/formatplugins"), true);
+    for (const QString &pluginRoot : pluginRoots)
+        collectAddonDir(pluginRoot, QStringLiteral("formatplugin"), QStringLiteral("addons/formatplugins"), true);
     collectAddonDir(pluginDataRoot, QStringLiteral("plugindata"), QStringLiteral("addons/plugin-data"), false);
     manifest.insert(QStringLiteral("settings"), settingsForManifest);
     manifest.insert(QStringLiteral("addons"), addonArray);
@@ -937,7 +945,7 @@ ApplyResult applyImported(LibraryDatabase *db, const ImportedData &data, const Q
     /* 恢复第三方格式插件和插件数据；内置 ffmpeg/midi 不进入备份，也拒绝从备份写回。 */
     if (!data.addons.isEmpty()) {
         QZipReader reader(archiveFile);
-        const QString pluginBase = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("formatplugins"));
+        const QString pluginBase = AppPaths::pluginWriteDir();
         const QString dataBase = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("plugin-data"));
         for (const AddonEntry &e : data.addons) {
             if (e.kind == QStringLiteral("formatplugin")) {
@@ -948,10 +956,23 @@ ApplyResult applyImported(LibraryDatabase *db, const ImportedData &data, const Q
             const QString dest = (e.kind == QStringLiteral("formatplugin") ? pluginBase : dataBase)
                                  + QLatin1Char('/') + e.relative;
             const QByteArray bytes = reader.fileData(e.archivePath);
-            if (bytes.isEmpty() || !QDir().mkpath(QFileInfo(dest).absolutePath())) { ++addonsFailed; continue; }
+            if (bytes.isEmpty()) {
+                qWarning().noquote() << "[backup] 备份中的插件文件为空:" << e.archivePath;
+                ++addonsFailed;
+                continue;
+            }
+            if (!QDir().mkpath(QFileInfo(dest).absolutePath())) {
+                qWarning().noquote() << "[backup] 无法创建插件目录:" << QFileInfo(dest).absolutePath();
+                ++addonsFailed;
+                continue;
+            }
             QSaveFile out(dest);
-            if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) ++addonsRestored;
-            else ++addonsFailed;
+            if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) {
+                ++addonsRestored;
+            } else {
+                qWarning().noquote() << "[backup] 写入插件文件失败:" << dest << out.errorString();
+                ++addonsFailed;
+            }
         }
         reader.close();
     }

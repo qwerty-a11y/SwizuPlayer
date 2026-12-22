@@ -84,6 +84,7 @@ CMakeLists.txt.user*
 /.qtcreator/
 /cmake-build-debug/
 /cmake-build-release/
+/cmake-build-linux/
 /third_party/
 
 # Release installer output

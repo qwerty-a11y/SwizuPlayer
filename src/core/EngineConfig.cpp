@@ -48,6 +48,17 @@ void EngineConfig::load()
     playback.volumeSmoothingStep = float(s.value(QStringLiteral("volumeSmoothingStep"),
                                                  double(playback.volumeSmoothingStep)).toDouble());
     playback.seekSilenceMs = s.value(QStringLiteral("seekSilenceMs"), playback.seekSilenceMs).toInt();
+    {
+        QString backend = s.value(QStringLiteral("linuxAudioBackend"),
+                                  playback.linuxAudioBackend).toString().trimmed().toLower();
+        if (backend == QStringLiteral("qt") || backend == QStringLiteral("qtmultimedia")
+            || backend == QStringLiteral("null") || backend == QStringLiteral("pipewire")
+            || backend == QStringLiteral("pipewire-pulse") || backend.isEmpty())
+            backend = QStringLiteral("pulse");
+        if (backend != QStringLiteral("pulse") && backend != QStringLiteral("alsa"))
+            backend = QStringLiteral("pulse");
+        playback.linuxAudioBackend = backend;
+    }
     s.endGroup();
 
     s.beginGroup(QStringLiteral("engine/midi"));
@@ -95,6 +106,7 @@ void EngineConfig::save() const
     s.setValue(QStringLiteral("unifiedChannels"), int(playback.unifiedChannels));
     s.setValue(QStringLiteral("volumeSmoothingStep"), double(playback.volumeSmoothingStep));
     s.setValue(QStringLiteral("seekSilenceMs"), playback.seekSilenceMs);
+    s.setValue(QStringLiteral("linuxAudioBackend"), playback.linuxAudioBackend);
     s.endGroup();
 
     s.beginGroup(QStringLiteral("engine/midi"));

@@ -167,7 +167,15 @@ Item {
                         HoverHandler { id: coverHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: coverDialog.open()
+                            onClicked: {
+                                if (Qt.platform.os === "linux") {
+                                    const u = NativeDialogs.openImage("选择歌单封面");
+                                    if (u && String(u).length > 0)
+                                        root.coverPath = u;
+                                    return;
+                                }
+                                coverDialog.open();
+                            }
                         }
                     }
                 }
@@ -203,7 +211,15 @@ Item {
                             HoverHandler { id: pickHover; cursorShape: Qt.PointingHandCursor }
                             MouseArea {
                                 anchors.fill: parent
-                                onClicked: coverDialog.open()
+                                onClicked: {
+                                    if (Qt.platform.os === "linux") {
+                                        const u = NativeDialogs.openImage("选择歌单封面");
+                                        if (u && String(u).length > 0)
+                                            root.coverPath = u;
+                                        return;
+                                    }
+                                    coverDialog.open();
+                                }
                             }
                         }
 

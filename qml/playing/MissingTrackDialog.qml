@@ -107,7 +107,15 @@ Item {
                     HoverHandler { id: restoreHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: fileDialog.open()
+                        onClicked: {
+                            if (Qt.platform.os === "linux") {
+                                const u = NativeDialogs.openFile("选择新的音乐文件", "所有文件 (*)");
+                                if (u && String(u).length > 0 && Playback.chooseNewPathForMissing(u))
+                                    root.close();
+                                return;
+                            }
+                            fileDialog.open();
+                        }
                     }
                 }
 

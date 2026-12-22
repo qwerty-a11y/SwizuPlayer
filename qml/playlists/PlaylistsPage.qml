@@ -104,7 +104,15 @@ Item {
                         HoverHandler { id: indepHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: independentFolderDialog.open()
+                            onClicked: {
+                                if (Qt.platform.os === "linux") {
+                                    const u = NativeDialogs.openDirectory("选择独立歌单所在的文件夹");
+                                    if (u && String(u).length > 0)
+                                        root.independentCreateRequestedWith(u);
+                                    return;
+                                }
+                                independentFolderDialog.open();
+                            }
                         }
                     }
 
@@ -138,7 +146,15 @@ Item {
                         HoverHandler { id: importHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: folderDialog.open()
+                            onClicked: {
+                                if (Qt.platform.os === "linux") {
+                                    const u = NativeDialogs.openDirectory("选择要导入的文件夹");
+                                    if (u && String(u).length > 0)
+                                        root.importFolderRequestedWith(u);
+                                    return;
+                                }
+                                folderDialog.open();
+                            }
                         }
                     }
 

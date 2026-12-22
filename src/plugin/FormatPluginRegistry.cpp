@@ -234,16 +234,17 @@ bool FormatPluginRegistry::loadPlugin(const QString &dirPath, const PluginManife
     return true;
 }
 
-void FormatPluginRegistry::scan(const QString &directory)
+void FormatPluginRegistry::scanDirectories(const QStringList &directories)
 {
     /* 整表重建：现在没有内置格式这回事，所有条目都来自磁盘上的插件目录。
        重扫之前先把旧的动态库卸掉，目录里删掉的插件不该继续留在路由表里。 */
     dropDynamicEntries();
     m_problems.clear();
 
-    QDir root(directory);
-    if (!root.exists()) {
-        m_problems << QStringLiteral("插件目录不存在: %1").arg(directory);
+    if (directories.isEmpty()) {
+        m_problems << QStringLiteral("没有找到可用的格式插件目录");
+        qWarning().noquote() << "[plugin]" << m_problems.last();
+        emit pluginsChanged();
         return;
     }
 
@@ -254,37 +255,45 @@ void FormatPluginRegistry::scan(const QString &directory)
     };
 
     QVector<Candidate> candidates;
-    for (const QFileInfo &entry : root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-        Candidate c;
-        c.dirPath = entry.absoluteFilePath();
-
-        QString err;
-        if (PluginManifest::load(c.dirPath, &c.manifest, &err)) {
-            c.usable = c.manifest.enabled;
-            if (!c.manifest.enabled)
-                qInfo() << "[plugin] 已在清单中禁用:" << c.manifest.id;
-        } else if (!err.isEmpty()) {
-            m_problems << QStringLiteral("插件目录 %1: %2").arg(entry.fileName(), err);
+    for (const QString &directory : directories) {
+        QDir root(directory);
+        if (!root.exists()) {
+            m_problems << QStringLiteral("插件目录不存在: %1").arg(directory);
             continue;
-        } else {
-            c.manifest.id = entry.fileName();
-            c.manifest.name = entry.fileName();
-
-            const QDir dir(c.dirPath);
-            for (const QString &name : dir.entryList(QDir::Files)) {
-                if (name.startsWith(QLatin1String(kNamingPrefix)) && QLibrary::isLibrary(name)) {
-                    c.manifest.mainLibrary = name;
-                    break;
-                }
-            }
-            if (c.manifest.mainLibrary.isEmpty()) {
-                m_problems << QStringLiteral("插件目录 %1: 没有清单，也没有找到 %2* 主库")
-                                  .arg(entry.fileName(), QString::fromLatin1(kNamingPrefix));
-                continue;
-            }
-            c.usable = true;
         }
-        candidates.append(c);
+        qInfo().noquote() << "[plugin] 扫描插件目录:" << directory;
+        for (const QFileInfo &entry : root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            Candidate c;
+            c.dirPath = entry.absoluteFilePath();
+
+            QString err;
+            if (PluginManifest::load(c.dirPath, &c.manifest, &err)) {
+                c.usable = c.manifest.enabled;
+                if (!c.manifest.enabled)
+                    qInfo() << "[plugin] 已在清单中禁用:" << c.manifest.id;
+            } else if (!err.isEmpty()) {
+                m_problems << QStringLiteral("插件目录 %1: %2").arg(entry.fileName(), err);
+                continue;
+            } else {
+                c.manifest.id = entry.fileName();
+                c.manifest.name = entry.fileName();
+
+                const QDir dir(c.dirPath);
+                for (const QString &name : dir.entryList(QDir::Files)) {
+                    if (name.startsWith(QLatin1String(kNamingPrefix)) && QLibrary::isLibrary(name)) {
+                        c.manifest.mainLibrary = name;
+                        break;
+                    }
+                }
+                if (c.manifest.mainLibrary.isEmpty()) {
+                    m_problems << QStringLiteral("插件目录 %1: 没有清单，也没有找到 %2* 主库")
+                                      .arg(entry.fileName(), QString::fromLatin1(kNamingPrefix));
+                    continue;
+                }
+                c.usable = true;
+            }
+            candidates.append(c);
+        }
     }
 
     /* 依赖排序：缺失与环路都在这里暴露 */
@@ -351,6 +360,11 @@ void FormatPluginRegistry::scan(const QString &directory)
         qWarning().noquote() << "[plugin]" << p;
 
     emit pluginsChanged();
+}
+
+void FormatPluginRegistry::scan(const QString &directory)
+{
+    scanDirectories(QStringList{ directory });
 }
 
 const SwizuFormatPlugin *FormatPluginRegistry::findFor(const QString &filePath) const

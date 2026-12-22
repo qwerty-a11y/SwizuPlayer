@@ -1,0 +1,118 @@
+--- a/src/quick/scenegraph/qsgrhidistancefieldglyphcache.cpp
++++ b/src/quick/scenegraph/qsgrhidistancefieldglyphcache.cpp
+@@ -240,36 +240,97 @@
+ 
+ void QSGRhiDistanceFieldGlyphCache::resizeTexture(TextureInfo *texInfo, int width, int height)
+ {
+-    int oldWidth = texInfo->size.width();
+-    int oldHeight = texInfo->size.height();
+-    if (width == oldWidth && height == oldHeight)
++    const int oldWidth = texInfo->size.width();
++    const int oldHeight = texInfo->size.height();
++    if (width <= oldWidth && height <= oldHeight)
++        return;
++
++    /* Grow in power-of-two steps instead of resizing to the exact allocated
++       area on every new glyph. This keeps texture reallocations rare.
++       Also avoid the full-texture zero upload on every growth: create the
++       larger texture, copy the old contents on the GPU, and zero only the
++       two newly exposed strips. */
++    const int maxSize = maxTextureSize();
++    auto grow = [maxSize](int oldValue, int requested) {
++        if (requested <= oldValue)
++            return oldValue;
++        int p = 128;
++        while (p < requested && p < maxSize)
++            p <<= 1;
++        return p > maxSize ? maxSize : p;
++    };
++    const int newWidth = grow(oldWidth, width);
++    const int newHeight = grow(oldHeight, height);
++    if (newWidth == oldWidth && newHeight == oldHeight)
+         return;
+ 
+     QRhiTexture *oldTexture = texInfo->texture;
+-    createTexture(texInfo, width, height);
+ 
+-    if (!texInfo->texture) {
+-        if (oldTexture) {
+-            updateRhiTexture(oldTexture, nullptr, QSize());
+-            m_rc->deferredReleaseGlyphCacheTexture(oldTexture);
++    if (useTextureResizeWorkaround()) {
++        /* OpenGL ES 2 needs the CPU-side image for a full upload. Keep the
++           original workaround path here. */
++        createTexture(texInfo, newWidth, newHeight);
++        if (!texInfo->texture) {
++            if (oldTexture) {
++                updateRhiTexture(oldTexture, nullptr, QSize());
++                m_rc->deferredReleaseGlyphCacheTexture(oldTexture);
++            }
++            return;
+         }
++        if (!oldTexture)
++            return;
++        updateRhiTexture(oldTexture, texInfo->texture, texInfo->size);
++        QRhiResourceUpdateBatch *resourceUpdates = m_rc->glyphCacheResourceUpdates();
++        QRhiTextureSubresourceUploadDescription subresDesc(texInfo->image.constBits(),
++                                                           oldWidth * oldHeight);
++        subresDesc.setSourceSize(QSize(oldWidth, oldHeight));
++        resourceUpdates->uploadTexture(texInfo->texture, QRhiTextureUploadEntry(0, 0, subresDesc));
++        texInfo->image = texInfo->image.copy(0, 0, newWidth, newHeight);
++        m_rc->deferredReleaseGlyphCacheTexture(oldTexture);
+         return;
+     }
+ 
+-    if (!oldTexture)
++    QRhiTexture *newTexture = m_rhi->newTexture(QRhiTexture::RED_OR_ALPHA8,
++                                                QSize(newWidth, newHeight), 1,
++                                                QRhiTexture::UsedAsTransferSource);
++    if (!newTexture->create()) {
++        qWarning("Failed to create distance field glyph cache");
++        delete newTexture;
+         return;
++    }
+ 
+-    updateRhiTexture(oldTexture, texInfo->texture, texInfo->size);
++    texInfo->texture = newTexture;
++    texInfo->size = QSize(newWidth, newHeight);
+ 
+     QRhiResourceUpdateBatch *resourceUpdates = m_rc->glyphCacheResourceUpdates();
+-    if (useTextureResizeWorkaround()) {
+-        QRhiTextureSubresourceUploadDescription subresDesc(texInfo->image.constBits(),
+-                                                           oldWidth * oldHeight);
+-        subresDesc.setSourceSize(QSize(oldWidth, oldHeight));
+-        resourceUpdates->uploadTexture(texInfo->texture, QRhiTextureUploadEntry(0, 0, subresDesc));
+-        texInfo->image = texInfo->image.copy(0, 0, width, height);
+-    } else {
+-        resourceUpdates->copyTexture(texInfo->texture, oldTexture);
++    if (!oldTexture) {
++        QByteArray zeroBuf(newWidth * newHeight, 0);
++        QRhiTextureSubresourceUploadDescription subresDesc(zeroBuf.constData(), zeroBuf.size());
++        subresDesc.setSourceSize(QSize(newWidth, newHeight));
++        resourceUpdates->uploadTexture(newTexture, QRhiTextureUploadEntry(0, 0, subresDesc));
++        return;
++    }
++
++    updateRhiTexture(oldTexture, newTexture, texInfo->size);
++    resourceUpdates->copyTexture(newTexture, oldTexture);
++
++    /* Zero only the newly exposed right strip and bottom strip. Uploading the
++       whole new texture here was the source of the 50-150ms stalls. */
++    if (newWidth > oldWidth && oldHeight > 0) {
++        const int w = newWidth - oldWidth;
++        QByteArray zeros(w * oldHeight, 0);
++        QRhiTextureSubresourceUploadDescription subresDesc(zeros.constData(), zeros.size());
++        subresDesc.setSourceSize(QSize(w, oldHeight));
++        subresDesc.setDestinationTopLeft(QPoint(oldWidth, 0));
++        resourceUpdates->uploadTexture(newTexture, QRhiTextureUploadEntry(0, 0, subresDesc));
++    }
++    if (newHeight > oldHeight) {
++        const int h = newHeight - oldHeight;
++        QByteArray zeros(newWidth * h, 0);
++        QRhiTextureSubresourceUploadDescription subresDesc(zeros.constData(), zeros.size());
++        subresDesc.setSourceSize(QSize(newWidth, h));
++        subresDesc.setDestinationTopLeft(QPoint(0, oldHeight));
++        resourceUpdates->uploadTexture(newTexture, QRhiTextureUploadEntry(0, 0, subresDesc));
+     }
+ 
+     m_rc->deferredReleaseGlyphCacheTexture(oldTexture);

@@ -55,7 +55,7 @@ DesktopLyricsService::DesktopLyricsService(QObject *parent)
         if (next.isValid() && next.alpha() > 0)
             m_nextColor = QColor(next.red(), next.green(), next.blue());
     }
-    const QString family = s.value(QStringLiteral("fontFamily"), QStringLiteral("Microsoft YaHei UI")).toString().trimmed();
+    const QString family = s.value(QStringLiteral("fontFamily")).toString().trimmed();
     if (!family.isEmpty())
         m_fontFamily = family;
     m_verticalLayout = s.value(QStringLiteral("verticalLayout"), false).toBool();
@@ -281,6 +281,36 @@ void DesktopLyricsService::saveAnchor(qreal centerX, qreal bottom)
     s.beginGroup(kPositionGroup);
     s.setValue(QStringLiteral("anchorX"), qRound(centerX));
     s.setValue(QStringLiteral("anchorY"), qRound(bottom));
+    s.endGroup();
+    s.sync();
+}
+
+bool DesktopLyricsService::hasSavedLayerMargins() const
+{
+    QSettings s;
+    s.beginGroup(kPositionGroup);
+    const bool saved = s.contains(QStringLiteral("layerMarginLeft"))
+                       && s.contains(QStringLiteral("layerMarginTop"));
+    s.endGroup();
+    return saved;
+}
+
+QPointF DesktopLyricsService::restoredLayerMargins() const
+{
+    QSettings s;
+    s.beginGroup(kPositionGroup);
+    const QPointF margins(s.value(QStringLiteral("layerMarginLeft")).toDouble(),
+                          s.value(QStringLiteral("layerMarginTop")).toDouble());
+    s.endGroup();
+    return margins;
+}
+
+void DesktopLyricsService::saveLayerMargins(qreal left, qreal top)
+{
+    QSettings s;
+    s.beginGroup(kPositionGroup);
+    s.setValue(QStringLiteral("layerMarginLeft"), qRound(left));
+    s.setValue(QStringLiteral("layerMarginTop"), qRound(top));
     s.endGroup();
     s.sync();
 }

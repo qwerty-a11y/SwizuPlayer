@@ -3,6 +3,7 @@
 #include "AudioTypes.h"
 
 #include <QString>
+#include <QVector>
 #include <functional>
 
 /*! 音频输出的抽象接口。
@@ -41,12 +42,21 @@ public:
     virtual bool isRunning() const = 0;
 };
 
+struct AudioBackendOption {
+    QString id;
+    QString label;
+};
+
 /*! 音频输出工厂：按运行平台挑选实现。
     接入新平台只需新增一个 AudioOutput 子类并在工厂里登记，播放器本身无需改动。 */
 class AudioOutputFactory
 {
 public:
     static std::unique_ptr<AudioOutput> createDefault();
+    /*! 按后端 id 创建；Linux 下支持运行时可选的多个后端，其他平台忽略 id。 */
+    static std::unique_ptr<AudioOutput> create(const QString &backendId);
+    /*! 当前平台可选的后端列表（Linux 用于设置界面）。 */
+    static QVector<AudioBackendOption> availableBackends();
 
     /*! 当前平台后端的展示名，例如 "WASAPI (shared)" */
     static QString platformBackendName();

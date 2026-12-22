@@ -268,6 +268,12 @@ Item {
                                     } else {
                                         /* 常规歌单可导出成独立歌单目录；只写文件，不自动添加歌单 */
                                         items.push({ label: "导出为独立歌单…", action: function() {
+                                            if (Qt.platform.os === "linux") {
+                                                const u = NativeDialogs.openDirectory("选择导出为独立歌单的目录");
+                                                if (u && String(u).length > 0)
+                                                    Playlists.exportAsIndependent(root.playlistId, u);
+                                                return;
+                                            }
                                             exportFolderDialog.open();
                                         } });
                                     }

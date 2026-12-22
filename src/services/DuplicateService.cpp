@@ -87,8 +87,6 @@ void DuplicateService::initialize()
     loadSettings();
     reloadGroups();
     refreshAppTrash();
-    if (m_enabled)
-        beginScan(false);
 }
 
 void DuplicateService::loadSettings()

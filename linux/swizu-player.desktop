@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Swizu Player
+Comment=Local music player
+Exec=swizu-player %U
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupNotify=true
