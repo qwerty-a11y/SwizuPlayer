@@ -208,6 +208,7 @@ void DuplicateService::runScanWorker()
 
     const QVector<LibraryTrackInfo> tracks = store->libraryTracks();
     const auto existing = store->fingerprints();
+    const auto failures = store->fingerprintFailures();
     const auto identities = store->pathIdentities();
     struct PathJob { QString path; QString contentHash; };
     QVector<PathJob> todo;
@@ -227,6 +228,14 @@ void DuplicateService::runScanWorker()
                 || it->fileSize != fi.size()
                 || it->mtimeMs != fi.lastModified().toMSecsSinceEpoch();
             if (stale) {
+                const auto fit = failures.constFind(p);
+                if (fit != failures.cend()
+                    && fit->algoVersion == FingerprintAnalyzer::kSchemaVersion
+                    && fit->fileSize == fi.size()
+                    && fit->mtimeMs == fi.lastModified().toMSecsSinceEpoch())
+                    continue; // 上次已明确失败/不可用，同一文件同一算法版本不重复解码
+            }
+            if (stale) {
                 const QString own = identities.value(p, t.contentHash);
                 todo.append(PathJob{p, own});
             }
@@ -239,8 +248,12 @@ void DuplicateService::runScanWorker()
         if (m_cancelScan.load())
             break;
         const FingerprintResult r = FingerprintAnalyzer::analyze(job.path, kTrackTimeoutMs, m_cancelScan);
-        if (r.ok && !m_cancelScan.load())
-            store->saveFingerprint(job.path, job.contentHash, r);
+        if (!m_cancelScan.load()) {
+            if (r.ok)
+                store->saveFingerprint(job.path, job.contentHash, r);
+            else if (!r.cancelled)
+                store->saveFingerprintFailure(job.path, job.contentHash, r);
+        }
         ++analyzed;
         post([this, analyzed, total = qint64(todo.size())] { reportAnalysis(analyzed, total); });
     }
@@ -564,9 +577,16 @@ void DuplicateService::reloadGroups()
         bool hasFingerprint = false;
         bool qualityUsable = false;
         bool available = false;
+        bool fromBackup = false;
         int dirRank = -1;
     };
     QHash<QString, Node> allNodes;
+    const QString importedDir = QDir::cleanPath(QDir(QFileInfo(m_dbPath).absolutePath())
+                                                    .filePath(QStringLiteral("imported-media")))
+#ifdef Q_OS_WIN
+                                    .toLower()
+#endif
+        ;
     for (const LibraryTrackInfo &t : m_tracks) {
         for (const QString &p : t.paths) {
             Node n;
@@ -578,6 +598,11 @@ void DuplicateService::reloadGroups()
             n.trackId = t.id;
             n.dirRank = directoryRankForPath(p);
             n.available = QFileInfo::exists(p);
+            QString absP = QDir::cleanPath(QFileInfo(p).absoluteFilePath());
+#ifdef Q_OS_WIN
+            absP = absP.toLower();
+#endif
+            n.fromBackup = absP.startsWith(importedDir + QLatin1Char('/'));
             const auto fit = fps.constFind(p);
             if (fit != fps.cend() && fit->algoVersion == FingerprintAnalyzer::kSchemaVersion) {
                 n.hasFingerprint = true;
@@ -785,13 +810,24 @@ void DuplicateService::reloadGroups()
                             top.append(i);
                 }
                 int bestRank = kUnlistedRank;
+                /* 备份导入的优先级：高音质 > 音乐库原有内容 > 压缩包内音频；
+                   同一来源内再按仅服务于重复保留的目录优先级。 */
+                int bestSource = 1;
                 for (int idx : top) {
+                    const int s = g.members[idx].path.startsWith(importedDir, Qt::CaseInsensitive) ? 1 : 0;
+                    if (s < bestSource) bestSource = s;
+                }
+                for (int idx : top) {
+                    const int s = g.members[idx].path.startsWith(importedDir, Qt::CaseInsensitive) ? 1 : 0;
+                    if (s != bestSource) continue;
                     const int r = g.members[idx].dirRank >= 0 ? g.members[idx].dirRank : kUnlistedRank;
                     if (r < bestRank)
                         bestRank = r;
                 }
                 QVector<int> winners;
                 for (int idx : top) {
+                    const int s = g.members[idx].path.startsWith(importedDir, Qt::CaseInsensitive) ? 1 : 0;
+                    if (s != bestSource) continue;
                     const int r = g.members[idx].dirRank >= 0 ? g.members[idx].dirRank : kUnlistedRank;
                     if (r == bestRank)
                         winners.append(idx);
@@ -1266,8 +1302,11 @@ DuplicateService::ImportMatch DuplicateService::matchImportedAudio(const QString
         return out;
     std::atomic_bool cancel{false};
     const FingerprintResult incoming = FingerprintAnalyzer::analyze(path, kTrackTimeoutMs, cancel);
-    if (!incoming.ok)
+    if (!incoming.ok) {
+        if (!incoming.cancelled)
+            m_store->saveFingerprintFailure(path, contentHash, incoming);
         return out;
+    }
     m_store->saveFingerprint(path, contentHash, incoming);
     QVector<quint32> incomingRaw;
     if (!FingerprintComparator::decode(incoming.compressed, &incomingRaw))
@@ -1421,6 +1460,8 @@ void DuplicateService::runImportWorker(int generation)
                         }
                     }
                 }
+            } else if (!result.ok && !result.cancelled && !m_cancelImport.load()) {
+                store->saveFingerprintFailure(task.path, task.contentHash, result);
             }
         }
         ++done;

@@ -50,6 +50,11 @@ bool DuplicateStore::ensureSchema(QString *error)
             " offset_frames INTEGER NOT NULL, duration_a_ms INTEGER NOT NULL, duration_b_ms INTEGER NOT NULL,"
             " updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (a_path, b_path))"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_acoustic_pair_version ON acoustic_pair(algo_version)")
+        ,QStringLiteral("CREATE TABLE IF NOT EXISTS path_fingerprint_failure ("
+            " path TEXT PRIMARY KEY, content_hash TEXT NOT NULL, algo_version INTEGER NOT NULL,"
+            " file_size INTEGER NOT NULL DEFAULT 0, mtime_ms INTEGER NOT NULL DEFAULT 0,"
+            " cancelled INTEGER NOT NULL DEFAULT 0, timed_out INTEGER NOT NULL DEFAULT 0,"
+            " reason TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0)")
     };
     QSqlQuery q(m_db);
     for (const QString &sql : ddl) {
@@ -147,7 +152,46 @@ bool DuplicateStore::saveFingerprint(const QString &path, const QString &content
     q.addBindValue(QString::fromUtf8(QJsonDocument(quality).toJson(QJsonDocument::Compact)));
     q.addBindValue(nowSecs());
     if (!q.exec()) { qWarning() << "[duplicates] saveFingerprint failed:" << q.lastError().text(); return false; }
+    QSqlQuery del(m_db); del.prepare(QStringLiteral("DELETE FROM path_fingerprint_failure WHERE path = ?"));
+    del.addBindValue(path); del.exec();
     return true;
+}
+
+bool DuplicateStore::saveFingerprintFailure(const QString &path, const QString &contentHash,
+                                            const FingerprintResult &result)
+{
+    if (path.isEmpty() || result.ok || result.cancelled)
+        return false;
+    QSqlQuery del(m_db);
+    del.prepare(QStringLiteral("DELETE FROM path_fingerprint WHERE path = ?"));
+    del.addBindValue(path); del.exec();
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("INSERT INTO path_fingerprint_failure (path, content_hash, algo_version,"
+        " file_size, mtime_ms, cancelled, timed_out, reason, updated_at) VALUES (?,?,?,?,?,?,?,?,?)"
+        " ON CONFLICT(path) DO UPDATE SET content_hash=excluded.content_hash, algo_version=excluded.algo_version,"
+        " file_size=excluded.file_size, mtime_ms=excluded.mtime_ms, cancelled=excluded.cancelled,"
+        " timed_out=excluded.timed_out, reason=excluded.reason, updated_at=excluded.updated_at"));
+    q.addBindValue(path); q.addBindValue(contentHash); q.addBindValue(FingerprintAnalyzer::kSchemaVersion);
+    q.addBindValue(result.fileSize); q.addBindValue(result.mtimeMs); q.addBindValue(0);
+    q.addBindValue(result.timedOut ? 1 : 0); q.addBindValue(result.error); q.addBindValue(nowSecs());
+    if (!q.exec()) { qWarning() << "[duplicates] saveFingerprintFailure failed:" << q.lastError().text(); return false; }
+    return true;
+}
+
+QHash<QString, StoredFingerprintFailure> DuplicateStore::fingerprintFailures() const
+{
+    QHash<QString, StoredFingerprintFailure> out;
+    QSqlQuery q(m_db);
+    if (!q.exec(QStringLiteral("SELECT path, content_hash, algo_version, file_size, mtime_ms,"
+                               " cancelled, timed_out, reason FROM path_fingerprint_failure"))) return out;
+    while (q.next()) {
+        StoredFingerprintFailure f;
+        f.path=q.value(0).toString(); f.contentHash=q.value(1).toString(); f.algoVersion=q.value(2).toInt();
+        f.fileSize=q.value(3).toLongLong(); f.mtimeMs=q.value(4).toLongLong();
+        f.cancelled=q.value(5).toInt()!=0; f.timedOut=q.value(6).toInt()!=0; f.reason=q.value(7).toString();
+        out.insert(f.path, f);
+    }
+    return out;
 }
 bool DuplicateStore::replacePairs(int schemaVersion, const QVector<StoredPair> &pairs)
 {
@@ -189,6 +233,8 @@ void DuplicateStore::removeOrphanFingerprints()
     if (!q.exec(QStringLiteral("DELETE FROM path_fingerprint WHERE NOT EXISTS"
         " (SELECT 1 FROM track_paths tp WHERE tp.path = path_fingerprint.path)")))
         qWarning() << "[duplicates] remove orphan fingerprints:" << q.lastError().text();
+    q.exec(QStringLiteral("DELETE FROM path_fingerprint_failure WHERE NOT EXISTS"
+                          " (SELECT 1 FROM track_paths tp WHERE tp.path = path_fingerprint_failure.path)"));
 }
 void DuplicateStore::removePairsForMissingTracks()
 {
@@ -201,6 +247,7 @@ void DuplicateStore::removePairsForMissingTracks()
 void DuplicateStore::clearDerived()
 {
     QSqlQuery q(m_db); q.exec(QStringLiteral("DELETE FROM acoustic_pair")); q.exec(QStringLiteral("DELETE FROM path_fingerprint"));
+    q.exec(QStringLiteral("DELETE FROM path_fingerprint_failure"));
 }
 
 bool DuplicateStore::mergeTrackIntoTrack(qint64 sourceId, qint64 targetId)

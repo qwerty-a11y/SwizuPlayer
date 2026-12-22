@@ -1,6 +1,10 @@
 #include "BackupService.h"
 #include "LibraryService.h"
 #include "PlaylistService.h"
+#include "DuplicateService.h"
+#include "library/DuplicateStore.h"
+#include "audio/FingerprintAnalyzer.h"
+#include "platform/AppTrash.h"
 #include "MetadataDiff.h"
 
 #include "library/LibraryDatabase.h"
@@ -11,6 +15,8 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
+#include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QFuture>
@@ -21,6 +27,9 @@
 #include <QJsonParseError>
 #include <QMimeDatabase>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QSet>
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -38,6 +47,9 @@ namespace {
 constexpr const char *kManifestName = "manifest.json";
 constexpr const char *kDatabaseName = "library.db";
 constexpr int kBackupVersion = 1;
+constexpr char kSettingsName[] = "settings.ini";
+
+struct AddonEntry { QString kind; QString relative; QString archivePath; };
 
 struct ImportedRow {
     TrackRecord rec;
@@ -66,6 +78,10 @@ struct ImportedData {
     QVector<ImportedPlaylist> playlists;
     QHash<QString, QPair<QByteArray, QString>> covers;
     int skippedIndependentPlaylists = 0;
+    bool backupFeatureEnabled = false;
+    QHash<QString, FingerprintResult> backupFingerprints;
+    bool hasSettings = false;
+    QVector<AddonEntry> addons;
 };
 
 struct ExportResult {
@@ -81,6 +97,7 @@ struct PreparedImport {
     QHash<QString, QString> audio;
     QVariantList conflicts;
     QStringList conflictKeys;
+    bool waitingFeatureDecision = false;
 };
 
 struct ApplyResult {
@@ -118,7 +135,7 @@ QString existingTrackFile(LibraryDatabase *db, const TrackRecord &t)
     return {};
 }
 
-ExportResult doExport(LibraryDatabase *db, const QString &targetDir)
+ExportResult doExport(LibraryDatabase *db, const QString &targetDir, bool featureDedup)
 {
     ExportResult result;
     QTemporaryDir temp;
@@ -132,6 +149,26 @@ ExportResult doExport(LibraryDatabase *db, const QString &targetDir)
     if (!db->backupTo(snapshot, &error)) {
         result.message = QStringLiteral("生成数据库快照失败：%1").arg(error);
         return result;
+    }
+    if (!featureDedup) {
+        /* 特征信息是否进入备份只由软件当前是否开启特征去重决定，不另设开关。
+           关闭时从快照里清掉派生指纹，避免备份携带未启用的特征数据。 */
+        const QString cleanConn = QStringLiteral("swizu_backup_clean_%1").arg(++g_importConnectionSeq);
+        {
+            QSqlDatabase c = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), cleanConn);
+            c.setDatabaseName(snapshot);
+            if (c.open()) {
+                QSqlQuery q(c);
+                q.exec(QStringLiteral("DELETE FROM path_fingerprint"));
+                q.exec(QStringLiteral("DELETE FROM path_fingerprint_failure"));
+                q.exec(QStringLiteral("DELETE FROM acoustic_pair"));
+                q.exec(QStringLiteral("DELETE FROM track_fingerprint"));
+                q.exec(QStringLiteral("DELETE FROM duplicate_pair"));
+                q.exec(QStringLiteral("VACUUM"));
+                c.close();
+            }
+        }
+        QSqlDatabase::removeDatabase(cleanConn);
     }
 
     const QVector<TrackRecord> tracks = db->allTracks();
@@ -168,11 +205,61 @@ ExportResult doExport(LibraryDatabase *db, const QString &targetDir)
     }
 
     QJsonObject manifest;
+    QJsonArray addonArray;
+    QVector<QPair<QString, QString>> stagedAddons;
+    int addonFiles = 0;
+    QHash<QString, int> addonCounts;
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString pluginRoot = QDir(appDir).filePath(QStringLiteral("formatplugins"));
+    const QString pluginDataRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("plugin-data"));
+    auto collectAddonDir = [&](const QString &root, const QString &kind, const QString &archiveBase,
+                               bool excludeBuiltIn) {
+        QDir base(root);
+        if (!base.exists()) return;
+        const QStringList dirs = base.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        for (const QString &sub : dirs) {
+            if (excludeBuiltIn && (sub.compare(QStringLiteral("ffmpeg"), Qt::CaseInsensitive) == 0
+                                   || sub.compare(QStringLiteral("midi"), Qt::CaseInsensitive) == 0))
+                continue;
+            QDirIterator it(base.filePath(sub), QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString file = it.next();
+                const QString rel = QDir(root).relativeFilePath(file);
+                const QString archivePath = archiveBase + QLatin1Char('/') + rel;
+                stagedAddons.append(qMakePair(archivePath, file));
+                QJsonObject ao;
+                ao.insert(QStringLiteral("kind"), kind);
+                ao.insert(QStringLiteral("relative"), rel);
+                ao.insert(QStringLiteral("path"), archivePath);
+                addonArray.append(ao);
+                ++addonFiles;
+                ++addonCounts[kind];
+            }
+        }
+    };
+    QString settingsForManifest;
+    {
+        const QString iniPath = temp.filePath(QString::fromLatin1(kSettingsName));
+        QSettings dst(iniPath, QSettings::IniFormat);
+        QSettings src;
+        for (const QString &key : src.allKeys())
+            dst.setValue(key, src.value(key));
+        dst.sync();
+        if (QFileInfo::exists(iniPath)) {
+            stagedAddons.prepend(qMakePair(QString::fromLatin1(kSettingsName), iniPath));
+            settingsForManifest = QString::fromLatin1(kSettingsName);
+        }
+    }
+    collectAddonDir(pluginRoot, QStringLiteral("formatplugin"), QStringLiteral("addons/formatplugins"), true);
+    collectAddonDir(pluginDataRoot, QStringLiteral("plugindata"), QStringLiteral("addons/plugin-data"), false);
+    manifest.insert(QStringLiteral("settings"), settingsForManifest);
+    manifest.insert(QStringLiteral("addons"), addonArray);
     manifest.insert(QStringLiteral("format"), QStringLiteral("swizu-backup"));
     manifest.insert(QStringLiteral("version"), kBackupVersion);
     manifest.insert(QStringLiteral("createdAt"), double(QDateTime::currentSecsSinceEpoch()));
     manifest.insert(QStringLiteral("database"), QString::fromLatin1(kDatabaseName));
     manifest.insert(QStringLiteral("audio"), audioArray);
+    manifest.insert(QStringLiteral("featureDedup"), featureDedup);
     const QByteArray manifestData = QJsonDocument(manifest).toJson(QJsonDocument::Indented);
 
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
@@ -195,6 +282,13 @@ ExportResult doExport(LibraryDatabase *db, const QString &targetDir)
                 writer.close();
                 QFile::remove(archiveFile);
                 result.message = QStringLiteral("写入归档失败：%1").arg(QFileInfo(entry.sourcePath).fileName());
+                return result;
+            }
+        }
+        for (const auto &addon : stagedAddons) {
+            if (!addFileToZip(writer, addon.first, addon.second)) {
+                writer.close(); QFile::remove(archiveFile);
+                result.message = QStringLiteral("写入插件或设置归档失败");
                 return result;
             }
         }
@@ -221,7 +315,8 @@ ExportResult doExport(LibraryDatabase *db, const QString &targetDir)
     return result;
 }
 
-bool parseManifest(const QByteArray &bytes, QHash<QString, QString> &audio, QString *error)
+bool parseManifest(const QByteArray &bytes, QHash<QString, QString> &audio, bool *featureEnabled,
+                   QVector<AddonEntry> *addons, bool *hasSettings, QString *error)
 {
     QJsonParseError pe{};
     const QJsonDocument doc = QJsonDocument::fromJson(bytes, &pe);
@@ -241,6 +336,24 @@ bool parseManifest(const QByteArray &bytes, QHash<QString, QString> &audio, QStr
             *error = QStringLiteral("备份版本不受支持");
         return false;
     }
+    if (featureEnabled)
+        *featureEnabled = obj.value(QStringLiteral("featureDedup")).toBool();
+    if (hasSettings)
+        *hasSettings = obj.value(QStringLiteral("settings")).toString() == QString::fromLatin1(kSettingsName);
+    if (addons) {
+        for (const QJsonValue &v : obj.value(QStringLiteral("addons")).toArray()) {
+            const QJsonObject o = v.toObject();
+            AddonEntry e;
+            e.kind = o.value(QStringLiteral("kind")).toString();
+            e.relative = o.value(QStringLiteral("relative")).toString();
+            e.archivePath = o.value(QStringLiteral("path")).toString();
+            if ((e.kind == QStringLiteral("formatplugin") || e.kind == QStringLiteral("plugindata"))
+                && !e.relative.isEmpty() && !e.archivePath.isEmpty()
+                && !QDir::isAbsolutePath(e.relative)
+                && !e.relative.split(QLatin1Char('/')).contains(QStringLiteral("..")))
+                addons->append(e);
+        }
+    }
     for (const QJsonValue &v : obj.value(QStringLiteral("audio")).toArray()) {
         const QJsonObject a = v.toObject();
         const QString hash = a.value(QStringLiteral("hash")).toString();
@@ -258,50 +371,32 @@ bool parseManifest(const QByteArray &bytes, QHash<QString, QString> &audio, QStr
 }
 
 bool extractArchive(const QString &archiveFile, const QString &destDir,
-                    QHash<QString, QString> &audio, QString *error)
+                    QHash<QString, QString> &audio, bool *featureEnabled,
+                    QVector<AddonEntry> *addons, bool *hasSettings, QString *error)
 {
     const QFileInfo archiveInfo(archiveFile);
-    if (!archiveInfo.isFile()) {
-        if (error)
-            *error = QStringLiteral("备份文件不存在");
-        return false;
-    }
+    if (!archiveInfo.isFile()) { if (error) *error = QStringLiteral("备份文件不存在"); return false; }
     QZipReader reader(archiveFile);
-    if (!reader.isReadable()) {
-        if (error)
-            *error = QStringLiteral("无法读取备份归档");
-        return false;
-    }
+    if (!reader.isReadable()) { if (error) *error = QStringLiteral("无法读取备份归档"); return false; }
     for (const QZipReader::FileInfo &info : reader.fileInfoList()) {
         const QString p = info.filePath;
         if (QDir::isAbsolutePath(p) || p.split(QLatin1Char('/')).contains(QStringLiteral(".."))) {
-            if (error)
-                *error = QStringLiteral("备份归档包含非法条目");
+            if (error) *error = QStringLiteral("备份归档包含非法条目");
             return false;
         }
     }
-    if (!reader.extractAll(destDir)) {
-        if (error)
-            *error = QStringLiteral("解包备份失败");
+    /* 只取清单和数据库；音频条目不在这里解压，只有确定需要入库的才按需读取。 */
+    const QByteArray bytes = reader.fileData(QString::fromLatin1(kManifestName));
+    if (bytes.isEmpty()) { if (error) *error = QStringLiteral("备份缺少 manifest.json"); return false; }
+    if (!parseManifest(bytes, audio, featureEnabled, addons, hasSettings, error)) return false;
+    const QByteArray dbBytes = reader.fileData(QString::fromLatin1(kDatabaseName));
+    if (dbBytes.isEmpty()) { if (error) *error = QStringLiteral("备份缺少数据库文件"); return false; }
+    QSaveFile dbFile(QDir(destDir).filePath(QString::fromLatin1(kDatabaseName)));
+    if (!dbFile.open(QIODevice::WriteOnly) || dbFile.write(dbBytes) != dbBytes.size() || !dbFile.commit()) {
+        if (error) *error = QStringLiteral("无法解出备份数据库");
         return false;
     }
     reader.close();
-
-    QFile manifest(QDir(destDir).filePath(QString::fromLatin1(kManifestName)));
-    if (!manifest.open(QIODevice::ReadOnly)) {
-        if (error)
-            *error = QStringLiteral("备份缺少 manifest.json");
-        return false;
-    }
-    const QByteArray bytes = manifest.readAll();
-    manifest.close();
-    if (!parseManifest(bytes, audio, error))
-        return false;
-    if (!QFileInfo::exists(QDir(destDir).filePath(QString::fromLatin1(kDatabaseName)))) {
-        if (error)
-            *error = QStringLiteral("备份缺少数据库文件");
-        return false;
-    }
     return true;
 }
 
@@ -467,21 +562,61 @@ PreparedImport prepareImport(LibraryDatabase *db, const QString &archiveFile)
         result.error = QStringLiteral("无法创建导入临时目录");
         return result;
     }
-    if (!extractArchive(archiveFile, result.tempDir->path(), result.audio, &result.error))
+    bool backupFeature = false;
+    QVector<AddonEntry> manifestAddons;
+    bool manifestHasSettings = false;
+    if (!extractArchive(archiveFile, result.tempDir->path(), result.audio, &backupFeature,
+                        &manifestAddons, &manifestHasSettings, &result.error))
         return result;
 
     result.data = std::make_shared<ImportedData>();
     if (!readImportedDatabase(result.tempDir->filePath(QString::fromLatin1(kDatabaseName)),
                               *result.data, &result.error))
         return result;
+    result.data->backupFeatureEnabled = backupFeature;
+    result.data->addons = manifestAddons;
+    result.data->hasSettings = manifestHasSettings;
+    /* 备份开启特征查重时，快照里按路径保存的指纹可以作为导入时的复用数据。 */
+    if (backupFeature) {
+        const QString connName = QStringLiteral("swizu_import_fp_%1").arg(++g_importConnectionSeq);
+        {
+            QSqlDatabase imp = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connName);
+            imp.setDatabaseName(result.tempDir->filePath(QString::fromLatin1(kDatabaseName)));
+            if (imp.open()) {
+                QSqlQuery fq(imp);
+                if (fq.exec(QStringLiteral("SELECT content_hash, algo_version, duration_ms, frame_count, fingerprint,"
+                                           " file_size, mtime_ms, quality_valid, quality FROM path_fingerprint"))) {
+                    while (fq.next()) {
+                        if (fq.value(1).toInt() != FingerprintAnalyzer::kSchemaVersion)
+                            continue;
+                        FingerprintResult fr;
+                        fr.ok = true;
+                        fr.durationMs = fq.value(2).toLongLong();
+                        fr.frameCount = fq.value(3).toInt();
+                        fr.compressed = fq.value(4).toByteArray();
+                        fr.fileSize = fq.value(5).toLongLong();
+                        fr.mtimeMs = fq.value(6).toLongLong();
+                        const QJsonObject qo = QJsonDocument::fromJson(fq.value(8).toString().toUtf8()).object();
+                        fr.quality.codec = qo.value(QStringLiteral("codec")).toString();
+                        fr.quality.lossless = qo.value(QStringLiteral("lossless")).toBool();
+                        fr.quality.sampleRate = qo.value(QStringLiteral("sampleRate")).toInt();
+                        fr.quality.channels = qo.value(QStringLiteral("channels")).toInt();
+                        fr.quality.bitDepth = qo.value(QStringLiteral("bitDepth")).toInt();
+                        fr.quality.bitRate = qint64(qo.value(QStringLiteral("bitRate")).toDouble());
+                        fr.quality.valid = fq.value(7).toInt() != 0;
+                        if (!fr.compressed.isEmpty() && fr.frameCount >= FingerprintComparator::kMinFrames)
+                            result.data->backupFingerprints.insert(fq.value(0).toString(), fr);
+                    }
+                }
+                imp.close();
+            }
+        }
+        QSqlDatabase::removeDatabase(connName);
+    }
 
     for (ImportedRow &row : result.data->rows) {
         row.audioRel = result.audio.value(row.rec.contentHash);
-        if (!row.audioRel.isEmpty()) {
-            const QString p = QDir(result.tempDir->path()).filePath(row.audioRel);
-            if (!QFileInfo(p).isFile())
-                row.audioRel.clear();
-        }
+        /* 音频条目按需解压，准备阶段不检查/不展开音频本体。 */
     }
 
     for (const ImportedRow &row : result.data->rows) {
@@ -506,7 +641,7 @@ PreparedImport prepareImport(LibraryDatabase *db, const QString &archiveFile)
     return result;
 }
 
-QString installImportedAudio(const QString &tempRoot, const QString &audioRel,
+QString installImportedAudio(const QString &archiveFile, const QString &audioRel,
                              const QString &hash, const QString &managedDir)
 {
     if (audioRel.isEmpty() || hash.isEmpty())
@@ -514,31 +649,34 @@ QString installImportedAudio(const QString &tempRoot, const QString &audioRel,
     const QString cleanRel = QDir::cleanPath(audioRel);
     if (cleanRel.startsWith(QStringLiteral("..")) || QDir::isAbsolutePath(cleanRel))
         return {};
-    const QString src = QDir(tempRoot).filePath(cleanRel);
-    const QFileInfo srcInfo(src);
-    if (!srcInfo.isFile())
-        return {};
     if (!QDir().mkpath(managedDir))
         return {};
-    const QString ext = extensionForPath(src);
+    const QString ext = extensionForPath(cleanRel);
     const QString dest = QDir(managedDir).filePath(hash + (ext.isEmpty() ? QString() : QStringLiteral(".") + ext));
-    if (QFileInfo::exists(dest) && QFileInfo(dest).size() == srcInfo.size())
+    QZipReader reader(archiveFile);
+    if (!reader.isReadable())
+        return {};
+    /* 只有确实需要入库的音频才读取对应条目；哈希匹配的已有曲目完全不解压。 */
+    const QByteArray bytes = reader.fileData(cleanRel);
+    reader.close();
+    if (bytes.isEmpty())
+        return {};
+    if (QFileInfo::exists(dest) && QFileInfo(dest).size() == bytes.size())
         return dest;
     const QString part = dest + QStringLiteral(".part");
-    QFile::remove(part);
-    if (!QFile::copy(src, part))
-        return {};
-    QFile::remove(dest);
-    if (!QFile::rename(part, dest)) {
+    QSaveFile out(part);
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
         QFile::remove(part);
         return {};
     }
+    QFile::remove(dest);
+    if (!QFile::rename(part, dest)) { QFile::remove(part); return {}; }
     return dest;
 }
 
-ApplyResult applyImported(LibraryDatabase *db, const ImportedData &data, const QString &tempRoot,
+ApplyResult applyImported(LibraryDatabase *db, const ImportedData &data, const QString &archiveFile,
                           const QHash<QString, QString> &audioMap,
-                          const QHash<QString, bool> &useImported)
+                          const QHash<QString, bool> &useImported, bool useFeatureDedup)
 {
     ApplyResult result;
     const QVector<TrackRecord> existingTracks = db->allTracks();
@@ -548,6 +686,36 @@ ApplyResult applyImported(LibraryDatabase *db, const ImportedData &data, const Q
             currentByHash.insert(t.contentHash, t);
     }
     const QString managedDir = QDir(QFileInfo(db->filePath()).absolutePath()).filePath(QStringLiteral("imported-media"));
+
+    /* 启用特征去重时复用备份内的指纹；缺失的才为压缩包音频补算。 */
+    std::unique_ptr<DuplicateStore> fpStore;
+    QHash<QString, QString> fpOwner; // path -> target track content_hash
+    QHash<qint64, QString> trackKeyById;
+    QHash<QString, qint64> idByKey;
+    if (useFeatureDedup) {
+        fpStore = std::make_unique<DuplicateStore>(
+            db->filePath(), QStringLiteral("swizu_backup_fp_%1").arg(++g_importConnectionSeq));
+        QString fe;
+        if (!fpStore->open(&fe)) fpStore.reset();
+    }
+    if (fpStore) {
+        for (const TrackRecord &t : existingTracks) {
+            trackKeyById.insert(t.id, t.contentHash);
+            idByKey.insert(t.contentHash, t.id);
+        }
+        for (const TrackRecord &t : existingTracks) {
+            const QStringList tps = db->trackPaths(t.contentHash);
+            for (const QString &p : tps) {
+                fpOwner.insert(p, t.contentHash);
+                if (!fpStore->fingerprints().contains(p) && QFileInfo::exists(p)) {
+                    std::atomic_bool cancel{false};
+                    const FingerprintResult fr = FingerprintAnalyzer::analyze(p, 180000, cancel);
+                    if (fr.ok) fpStore->saveFingerprint(p, db->pathContentHash(p).isEmpty() ? t.contentHash : db->pathContentHash(p), fr);
+                    else if (!fr.cancelled) fpStore->saveFingerprintFailure(p, t.contentHash, fr);
+                }
+            }
+        }
+    }
 
     QHash<qint64, qint64> importedIdToCurrent;
     QSet<qint64> likedIds;
@@ -559,10 +727,70 @@ ApplyResult applyImported(LibraryDatabase *db, const ImportedData &data, const Q
             continue;
         const auto it = currentByHash.constFind(hash);
         if (it == currentByHash.constEnd()) {
-            const QString audio = installImportedAudio(tempRoot, audioMap.value(hash), hash, managedDir);
+            const QString audio = installImportedAudio(archiveFile, audioMap.value(hash), hash, managedDir);
             if (audio.isEmpty()) {
                 ++missingAudio;
                 continue;
+            }
+            FingerprintResult incomingFp;
+            bool hasIncomingFp = false;
+            if (fpStore) {
+                const auto bit = data.backupFingerprints.constFind(hash);
+                if (bit != data.backupFingerprints.cend()) {
+                    incomingFp = bit.value();
+                    incomingFp.ok = true;
+                    incomingFp.fileSize = QFileInfo(audio).size();
+                    incomingFp.mtimeMs = QFileInfo(audio).lastModified().toMSecsSinceEpoch();
+                    hasIncomingFp = true;
+                } else {
+                    std::atomic_bool cancel{false};
+                    incomingFp = FingerprintAnalyzer::analyze(audio, 180000, cancel);
+                    hasIncomingFp = incomingFp.ok;
+                    if (!incomingFp.ok && !incomingFp.cancelled)
+                        fpStore->saveFingerprintFailure(audio, hash, incomingFp);
+                }
+                if (hasIncomingFp) {
+                    QVector<quint32> rawIn;
+                    if (FingerprintComparator::decode(incomingFp.compressed, &rawIn)) {
+                        const auto liveFps = fpStore->fingerprints();
+                        qint64 bestTarget = -1;
+                        double best = -1.0;
+                        for (auto fit = liveFps.constBegin(); fit != liveFps.constEnd(); ++fit) {
+                            if (fit->algoVersion != FingerprintAnalyzer::kSchemaVersion)
+                                continue;
+                            const QString targetKey = fpOwner.value(fit.key());
+                            if (targetKey.isEmpty())
+                                continue;
+                            QVector<quint32> rawOther;
+                            if (!FingerprintComparator::decode(fpStore->fingerprintBlob(fit.key()), &rawOther))
+                                continue;
+                            const FingerprintMatchMetrics mm = FingerprintComparator::compare(
+                                rawIn, rawOther, incomingFp.durationMs, fit->durationMs);
+                            if (!mm.passed)
+                                continue;
+                            const qint64 tid = idByKey.value(targetKey, -1);
+                            if (tid > 0 && mm.wholeSimilarity > best) {
+                                best = mm.wholeSimilarity;
+                                bestTarget = tid;
+                            }
+                        }
+                        if (bestTarget > 0) {
+                            const TrackRecord target = db->track(bestTarget);
+                            if (target.id > 0) {
+                                db->addTrackPathAs(target.contentHash, audio, hash,
+                                                   incomingFp.durationMs > 0 ? incomingFp.durationMs : row.rec.durationMs);
+                                fpStore->saveFingerprint(audio, hash, incomingFp);
+                                fpOwner.insert(audio, target.contentHash);
+                                if (row.rec.liked) db->setLiked(target.id, true);
+                                if (!db->hasLyrics(target.id) && !row.lyrics.isEmpty())
+                                    db->saveLyrics(target.id, row.lyricsFormat.isEmpty() ? QStringLiteral("lrc") : row.lyricsFormat, row.lyrics);
+                                importedIdToCurrent.insert(row.rec.id, target.id);
+                                ++reused;
+                                continue;
+                            }
+                        }
+                    }
+                }
             }
             TrackRecord rec = row.rec;
             rec.id = -1;
@@ -575,7 +803,13 @@ ApplyResult applyImported(LibraryDatabase *db, const ImportedData &data, const Q
                 ++failed;
                 continue;
             }
-            db->addTrackPath(hash, audio);
+            db->addTrackPathAs(hash, audio, hash, row.rec.durationMs);
+            idByKey.insert(hash, newId);
+            if (fpStore) {
+                fpOwner.insert(audio, hash);
+                if (hasIncomingFp)
+                    fpStore->saveFingerprint(audio, hash, incomingFp);
+            }
             if (row.rec.liked) {
                 db->setLiked(newId, true);
                 likedIds.insert(newId);
@@ -622,22 +856,7 @@ ApplyResult applyImported(LibraryDatabase *db, const ImportedData &data, const Q
             likedIds.insert(current.id);
         }
 
-        bool hasValidPath = false;
-        for (const QString &p : db->trackPaths(hash)) {
-            if (QFileInfo(p).isFile()) {
-                hasValidPath = true;
-                break;
-            }
-        }
-        if (!hasValidPath) {
-            const QString audio = installImportedAudio(tempRoot, audioMap.value(hash), hash, managedDir);
-            if (!audio.isEmpty()) {
-                db->addTrackPath(hash, audio);
-                db->reorderTrackPaths(hash, audio, {});
-            } else {
-                ++missingAudio;
-            }
-        }
+        /* 哈希已命中：直接使用音乐库现有内容，绝不解压备份包里的音频。 */
 
         if (row.hasLoudness && !db->trackLoudness(current.id).valid)
             db->saveTrackLoudness(current.id, row.loudness);
@@ -696,6 +915,47 @@ ApplyResult applyImported(LibraryDatabase *db, const ImportedData &data, const Q
             ++playlistsMerged;
     }
 
+    int settingsRestored = 0, addonsRestored = 0, addonsFailed = 0;
+    /* 恢复软件设置到当前用户的 QSettings；下次启动（或相应界面重新读取）时生效。 */
+    if (data.hasSettings) {
+        const QByteArray iniBytes = QZipReader(archiveFile).fileData(QString::fromLatin1(kSettingsName));
+        if (!iniBytes.isEmpty()) {
+            const QString iniPath = QDir(QFileInfo(db->filePath()).absolutePath()).filePath(QStringLiteral(".swizu-settings-import.ini"));
+            QSaveFile sf(iniPath);
+            if (sf.open(QIODevice::WriteOnly) && sf.write(iniBytes) == iniBytes.size() && sf.commit()) {
+                QSettings imp(iniPath, QSettings::IniFormat);
+                QSettings dst;
+                for (const QString &key : imp.allKeys()) {
+                    dst.setValue(key, imp.value(key));
+                    ++settingsRestored;
+                }
+                dst.sync();
+            }
+            QFile::remove(iniPath);
+        }
+    }
+    /* 恢复第三方格式插件和插件数据；内置 ffmpeg/midi 不进入备份，也拒绝从备份写回。 */
+    if (!data.addons.isEmpty()) {
+        QZipReader reader(archiveFile);
+        const QString pluginBase = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("formatplugins"));
+        const QString dataBase = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("plugin-data"));
+        for (const AddonEntry &e : data.addons) {
+            if (e.kind == QStringLiteral("formatplugin")) {
+                const QString first = e.relative.section(QLatin1Char('/'), 0, 0);
+                if (first.compare(QStringLiteral("ffmpeg"), Qt::CaseInsensitive) == 0
+                    || first.compare(QStringLiteral("midi"), Qt::CaseInsensitive) == 0) { ++addonsFailed; continue; }
+            }
+            const QString dest = (e.kind == QStringLiteral("formatplugin") ? pluginBase : dataBase)
+                                 + QLatin1Char('/') + e.relative;
+            const QByteArray bytes = reader.fileData(e.archivePath);
+            if (bytes.isEmpty() || !QDir().mkpath(QFileInfo(dest).absolutePath())) { ++addonsFailed; continue; }
+            QSaveFile out(dest);
+            if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) ++addonsRestored;
+            else ++addonsFailed;
+        }
+        reader.close();
+    }
+
     result.ok = true;
     result.message = QStringLiteral("导入完成：新增 %1 首，合并已有 %2 首").arg(added).arg(reused);
     if (applied > 0)
@@ -711,6 +971,12 @@ ApplyResult applyImported(LibraryDatabase *db, const ImportedData &data, const Q
     if (data.skippedIndependentPlaylists > 0)
         result.message += QStringLiteral("，跳过 %1 张独立歌单（其目录不属于音乐库备份）")
                               .arg(data.skippedIndependentPlaylists);
+    if (settingsRestored > 0)
+        result.message += QStringLiteral("，恢复 %1 项软件设置（重启后完整生效）").arg(settingsRestored);
+    if (addonsRestored > 0 || addonsFailed > 0)
+        result.message += QStringLiteral("，恢复第三方插件文件 %1 个").arg(addonsRestored);
+    if (addonsFailed > 0)
+        result.message += QStringLiteral("，%1 个插件文件写入失败（可能没有写入安装目录的权限）").arg(addonsFailed);
     return result;
 }
 
@@ -722,89 +988,86 @@ public:
     LibraryDatabase *db = nullptr;
     LibraryService *library = nullptr;
     PlaylistService *playlists = nullptr;
+    DuplicateService *duplicates = nullptr;
     bool busy = false;
     QString status;
     QFuture<void> task;
-
+    QString archiveFile;
     std::shared_ptr<QTemporaryDir> tempDir;
     std::shared_ptr<ImportedData> pendingData;
     QHash<QString, QString> pendingAudio;
     QStringList pendingKeys;
+    QVariantList pendingConflicts;
+    bool pendingFeatureDecision = false;
+    bool pendingUseFeature = false;
 
     void setBusy(BackupService *q, bool value)
     {
-        if (busy == value)
-            return;
+        if (busy == value) return;
         busy = value;
         emit q->busyChanged();
     }
     void setStatus(BackupService *q, const QString &text)
     {
-        if (status == text)
-            return;
+        if (status == text) return;
         status = text;
         emit q->statusChanged();
     }
     void clearPending()
     {
-        pendingData.reset();
-        pendingAudio.clear();
-        pendingKeys.clear();
-        tempDir.reset();
+        pendingData.reset(); pendingAudio.clear(); pendingKeys.clear(); pendingConflicts.clear();
+        tempDir.reset(); pendingFeatureDecision = false; pendingUseFeature = false;
     }
-
     void finishApply(BackupService *q, const ApplyResult &res)
     {
-        clearPending();
-        setBusy(q, false);
-        setStatus(q, QString());
+        clearPending(); archiveFile.clear(); setBusy(q, false); setStatus(q, QString());
         if (res.ok) {
-            if (library)
-                library->reload();
-            if (playlists)
-                playlists->reload();
+            if (library) library->reload();
+            if (playlists) playlists->reload();
             emit q->dataReloaded();
         }
         emit q->notice(res.message);
     }
-
     void startApply(BackupService *q, std::shared_ptr<ImportedData> data,
                     std::shared_ptr<QTemporaryDir> temp, const QHash<QString, QString> &audio,
                     const QHash<QString, bool> &decisions)
     {
-        setBusy(q, true);
-        setStatus(q, QStringLiteral("正在合并导入数据…"));
-        LibraryDatabase *dbPtr = db;
-        task = QtConcurrent::run([q, this, dbPtr, data, temp, audio, decisions]() {
-            const ApplyResult res = applyImported(dbPtr, *data, temp->path(), audio, decisions);
-            QMetaObject::invokeMethod(q, [q, this, res]() { finishApply(q, res); },
-                                      Qt::QueuedConnection);
+        setBusy(q, true); setStatus(q, QStringLiteral("正在合并导入数据…"));
+        LibraryDatabase *dbPtr = db; const QString archive = archiveFile; const bool useFeature = pendingUseFeature;
+        task = QtConcurrent::run([q, this, dbPtr, data, temp, audio, decisions, archive, useFeature]() {
+            const ApplyResult res = applyImported(dbPtr, *data, archive, audio, decisions, useFeature);
+            QMetaObject::invokeMethod(q, [q, this, res]() { finishApply(q, res); }, Qt::QueuedConnection);
         });
     }
-
+    void continueAfterFeature(BackupService *q)
+    {
+        pendingUseFeature = duplicates && duplicates->enabled();
+        if (!pendingConflicts.isEmpty()) {
+            setBusy(q, false);
+            setStatus(q, QStringLiteral("发现 %1 个元数据冲突，等待选择").arg(pendingConflicts.size()));
+            emit q->importConflictsRequested(pendingConflicts);
+            return;
+        }
+        startApply(q, pendingData, tempDir, pendingAudio, {});
+    }
     void handlePrepared(BackupService *q, PreparedImport res)
     {
         if (!res.ok) {
-            clearPending();
-            setBusy(q, false);
-            setStatus(q, QString());
+            clearPending(); setBusy(q, false); setStatus(q, QString());
             emit q->notice(QStringLiteral("导入失败：%1").arg(res.error));
             return;
         }
-        if (!res.conflicts.isEmpty()) {
-            tempDir = res.tempDir;
-            pendingData = res.data;
-            pendingAudio = res.audio;
-            pendingKeys = res.conflictKeys;
-            setBusy(q, false);
-            setStatus(q, QStringLiteral("发现 %1 个元数据冲突，等待选择").arg(res.conflicts.size()));
-            emit q->importConflictsRequested(res.conflicts);
+        tempDir = res.tempDir; pendingData = res.data; pendingAudio = res.audio;
+        pendingKeys = res.conflictKeys; pendingConflicts = res.conflicts;
+        const bool deviceOn = duplicates && duplicates->enabled();
+        if (res.data->backupFeatureEnabled && !deviceOn) {
+            pendingFeatureDecision = true; setBusy(q, false);
+            setStatus(q, QStringLiteral("备份已开启特征去重，等待确认是否在当前软件开启"));
+            emit q->featureDecisionChanged(); emit q->importFeatureDecisionRequested();
             return;
         }
-        tempDir = res.tempDir;
-        pendingData = res.data;
-        pendingAudio = res.audio;
-        startApply(q, pendingData, tempDir, pendingAudio, {});
+        pendingFeatureDecision = false; emit q->featureDecisionChanged();
+        continueAfterFeature(q);
     }
 };
 
@@ -823,6 +1086,9 @@ BackupService::~BackupService()
     if (d && d->task.isRunning())
         d->task.waitForFinished();
 }
+
+void BackupService::setDuplicates(DuplicateService *duplicates) { d->duplicates = duplicates; }
+bool BackupService::waitingFeatureDecision() const { return d->pendingFeatureDecision; }
 
 bool BackupService::busy() const { return d->busy; }
 QString BackupService::status() const { return d->status; }
@@ -846,8 +1112,9 @@ bool BackupService::exportAllData(const QUrl &targetFolder)
     d->setBusy(this, true);
     d->setStatus(this, QStringLiteral("正在导出所有数据…"));
     LibraryDatabase *db = d->db;
-    d->task = QtConcurrent::run([this, db, targetDir]() {
-        const ExportResult res = doExport(db, targetDir);
+    const bool featureDedup = d->duplicates && d->duplicates->enabled();
+    d->task = QtConcurrent::run([this, db, targetDir, featureDedup]() {
+        const ExportResult res = doExport(db, targetDir, featureDedup);
         QMetaObject::invokeMethod(this, [this, res]() {
             d->setBusy(this, false);
             d->setStatus(this, QString());
@@ -874,6 +1141,7 @@ bool BackupService::importAllData(const QUrl &archiveFile)
     d->setBusy(this, true);
     d->setStatus(this, QStringLiteral("正在读取备份数据…"));
     const QString archive = archiveFile.toLocalFile();
+    d->archiveFile = archive;
     LibraryDatabase *db = d->db;
     d->task = QtConcurrent::run([this, db, archive]() {
         PreparedImport res = prepareImport(db, archive);
@@ -906,6 +1174,18 @@ void BackupService::cancelImportConflicts()
     if (!d->pendingData || d->busy)
         return;
     d->clearPending();
+    d->archiveFile.clear();
     d->setStatus(this, QString());
     emit notice(QStringLiteral("已取消导入"));
+}
+
+void BackupService::resolveImportFeatureDecision(bool enable)
+{
+    if (!d->pendingFeatureDecision || !d->pendingData || d->busy)
+        return;
+    d->pendingFeatureDecision = false;
+    if (enable && d->duplicates)
+        d->duplicates->setEnabled(true);
+    emit featureDecisionChanged();
+    d->continueAfterFeature(this);
 }

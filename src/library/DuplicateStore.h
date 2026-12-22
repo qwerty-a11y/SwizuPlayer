@@ -48,6 +48,17 @@ struct StoredPair {
     qint64 durationBMs = 0;
 };
 
+struct StoredFingerprintFailure {
+    QString path;
+    QString contentHash;
+    int algoVersion = 0;
+    qint64 fileSize = 0;
+    qint64 mtimeMs = 0;
+    bool cancelled = false;
+    bool timedOut = false;
+    QString reason;
+};
+
 /*! 查重派生数据的独立 SQLite 连接。
 
     LibraryDatabase 使用自己的主连接；这里用第二条连接访问同一数据库文件，
@@ -68,6 +79,9 @@ public:
     QByteArray fingerprintBlob(const QString &path) const;
     bool saveFingerprint(const QString &path, const QString &contentHash,
                          const FingerprintResult &result);
+    bool saveFingerprintFailure(const QString &path, const QString &contentHash,
+                                const FingerprintResult &result);
+    QHash<QString, StoredFingerprintFailure> fingerprintFailures() const;
     QHash<QString, QString> pathIdentities() const;
 
     bool replacePairs(int schemaVersion, const QVector<StoredPair> &pairs);

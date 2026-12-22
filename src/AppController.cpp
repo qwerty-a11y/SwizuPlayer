@@ -28,6 +28,7 @@ AppController::AppController(QObject *parent)
 
     m_library.setPlayback(&m_playback);
     m_library.setDuplicates(&m_duplicates);
+    m_backup.setDuplicates(&m_duplicates);
     m_playlists.setLibrary(&m_library);
     m_playlists.setPlayback(&m_playback);
     m_loudness.setPlaylists(&m_playlists);

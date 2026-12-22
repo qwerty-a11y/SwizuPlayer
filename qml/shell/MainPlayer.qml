@@ -623,6 +623,23 @@ Item {
         }
     }
 
+    /* 备份带特征去重而本机未开启时询问；关闭/取消按不开启处理，不会自动永久删除任何文件。 */
+    ConfirmDialog {
+        id: backupFeatureConfirm
+        title: "是否为当前软件开启特征去重？"
+        message: "这份备份包含音乐特征指纹，说明备份端开启了特征去重；当前软件尚未开启。\n\n开启后可以复用备份内的指纹，把剩余音乐与音乐库及彼此做严格比对，并按高音质、音乐库原有内容、压缩包内音频的优先顺序管理重复项。开启后也会按设置建立本机特征库。"
+        confirmText: "开启并复用"
+        cancelText: "不开启"
+        danger: false
+        onConfirmed: Backup.resolveImportFeatureDecision(true)
+        onCancelled: Backup.resolveImportFeatureDecision(false)
+    }
+
+    Connections {
+        target: Backup
+        function onImportFeatureDecisionRequested() { backupFeatureConfirm.opened = true; }
+    }
+
     Connections {
         target: App
         /* 各服务的提示都汇总到组合根这一个出口 */
