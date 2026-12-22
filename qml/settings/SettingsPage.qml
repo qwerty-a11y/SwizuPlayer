@@ -806,6 +806,8 @@ Item {
                             width: parent.width
                             title: "启用音乐特征查重"
                             subtitle: {
+                                if (Duplicate.importMerging)
+                                    return "正在比对导入音乐特征 " + Math.min(Duplicate.importDone, Duplicate.importTotal) + " / " + Duplicate.importTotal;
                                 if (Duplicate.scanning) {
                                     if (Duplicate.stage === "comparing")
                                         return "正在全库比对 " + Duplicate.compared + " / " + Duplicate.compareTotal;

@@ -41,12 +41,22 @@ DuplicateService::DuplicateService(LibraryDatabase *db, LibraryService *library,
     , m_fileOps(FileOperations::create())
     , m_trashRoot(AppTrash::defaultRoot())
 {
+    /* 查重扫描、导入比对合并、清理共用单线程池：任意时刻最多一个解码/比对工作者。 */
+    m_pool = new QThreadPool(this);
+    m_pool->setMaxThreadCount(1);
 }
 
 DuplicateService::~DuplicateService()
 {
     m_cancelScan.store(true);
     m_cancelCleanup.store(true);
+    m_cancelImport.store(true);
+    {
+        QMutexLocker lock(&m_importMutex);
+        m_importQueue.clear();
+    }
+    if (m_pool)
+        m_pool->waitForDone();
     if (m_scanWatcher && m_scanWatcher->isRunning())
         m_scanWatcher->waitForFinished();
     if (m_cleanupWatcher && m_cleanupWatcher->isRunning())
@@ -116,9 +126,15 @@ void DuplicateService::setEnabled(bool on)
     saveSettings(QStringLiteral("enabled"), on);
     emit enabledChanged();
     if (on) {
+        m_cancelImport.store(false);
         startScan();
     } else {
         m_cancelScan.store(true);
+        m_cancelImport.store(true);
+        {
+            QMutexLocker lock(&m_importMutex);
+            m_importQueue.clear();
+        }
         setStage(m_scanRunning ? QStringLiteral("cancelling") : QStringLiteral("idle"));
         reloadGroups();
     }
@@ -148,7 +164,7 @@ void DuplicateService::startScan()
         watcher->deleteLater();
         finishScan();
     });
-    watcher->setFuture(QtConcurrent::run([this] { runScanWorker(); }));
+    watcher->setFuture(QtConcurrent::run(m_pool, [this] { runScanWorker(); }));
 }
 
 void DuplicateService::cancelScan()
@@ -1033,7 +1049,7 @@ void DuplicateService::launchCleanup(std::shared_ptr<CleanupPlan> plan)
         watcher->deleteLater();
         finishCleanup(result);
     });
-    watcher->setFuture(QtConcurrent::run([this, plan] { return runCleanupWorker(plan); }));
+    watcher->setFuture(QtConcurrent::run(m_pool, [this, plan] { return runCleanupWorker(plan); }));
 }
 
 QVariantMap DuplicateService::runCleanupWorker(std::shared_ptr<CleanupPlan> plan)
@@ -1286,4 +1302,142 @@ DuplicateService::ImportMatch DuplicateService::matchImportedAudio(const QString
         }
     }
     return out;
+}
+
+void DuplicateService::enqueueImportTask(qint64 trackId, const QString &path,
+                                         const QString &contentHash, const QString &title,
+                                         bool tryMerge)
+{
+    if (!m_enabled || !m_store || !m_store->isOpen() || path.isEmpty() || contentHash.isEmpty())
+        return;
+    bool start = false;
+    int generation = 0;
+    {
+        QMutexLocker lock(&m_importMutex);
+        if (!m_importMerging) {
+            m_importMerging = true;
+            m_importDone = 0;
+            m_importTotal.store(0);
+            m_importCurrent.clear();
+            ++m_importGeneration;
+        }
+        m_importQueue.enqueue(ImportTask{trackId, path, contentHash, title, tryMerge});
+        m_importTotal.fetch_add(1);
+        if (!m_importWorkerActive.exchange(true)) {
+            start = true;
+            generation = m_importGeneration;
+        }
+    }
+    emit importProgressChanged();
+    if (start) {
+        const int gen = generation;
+        (void)QtConcurrent::run(m_pool, [this, gen] { runImportWorker(gen); });
+    }
+}
+
+void DuplicateService::runImportWorker(int generation)
+{
+    const QString conn = QStringLiteral("swizu_dup_import_%1")
+                             .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    auto store = std::make_unique<DuplicateStore>(m_dbPath, conn);
+    QString openError;
+    if (!store->open(&openError)) {
+        QMetaObject::invokeMethod(this, [this] { emit notice(QStringLiteral("导入查重初始化失败")); },
+                                  Qt::QueuedConnection);
+    }
+    int done = 0;
+    int merged = 0;
+    while (true) {
+        ImportTask task;
+        {
+            QMutexLocker lock(&m_importMutex);
+            if (m_cancelImport.load()) {
+                m_importQueue.clear();
+                m_importWorkerActive.store(false);
+                break;
+            }
+            if (m_importQueue.isEmpty()) {
+                m_importWorkerActive.store(false);
+                break;
+            }
+            task = m_importQueue.dequeue();
+        }
+        const int currentDone = done + 1;
+        QMetaObject::invokeMethod(this, [this, generation, currentDone, task] {
+            if (generation != m_importGeneration)
+                return;
+            m_importDone = currentDone;
+            m_importCurrent = task.title;
+            emit importProgressChanged();
+        }, Qt::QueuedConnection);
+
+        if (store->isOpen() && !m_cancelImport.load()) {
+            const FingerprintResult result = FingerprintAnalyzer::analyze(task.path, kTrackTimeoutMs, m_cancelImport);
+            if (result.ok && !m_cancelImport.load()) {
+                store->saveFingerprint(task.path, task.contentHash, result);
+                if (task.tryMerge) {
+                    QVector<quint32> incomingRaw;
+                    if (FingerprintComparator::decode(result.compressed, &incomingRaw)) {
+                        const QVector<LibraryTrackInfo> tracks = store->libraryTracks();
+                        QHash<QString, qint64> ownerOfPath;
+                        QSet<QString> sourcePaths;
+                        for (const LibraryTrackInfo &t : tracks) {
+                            for (const QString &p : t.paths) {
+                                ownerOfPath.insert(p, t.id);
+                                if (p == task.path)
+                                    for (const QString &sp : t.paths)
+                                        sourcePaths.insert(sp);
+                            }
+                        }
+                        const qint64 sourceId = ownerOfPath.value(task.path, -1);
+                        if (sourceId > 0) {
+                            const auto fps = store->fingerprints();
+                            qint64 bestTarget = -1;
+                            double best = -1.0;
+                            for (auto it = fps.constBegin(); it != fps.constEnd(); ++it) {
+                                if (it->algoVersion != FingerprintAnalyzer::kSchemaVersion)
+                                    continue;
+                                if (sourcePaths.contains(it.key()) || !ownerOfPath.contains(it.key()))
+                                    continue;
+                                QVector<quint32> raw;
+                                if (!FingerprintComparator::decode(store->fingerprintBlob(it.key()), &raw))
+                                    continue;
+                                const FingerprintMatchMetrics m = FingerprintComparator::compare(
+                                    incomingRaw, raw, result.durationMs, it->durationMs);
+                                if (!m.passed)
+                                    continue;
+                                if (m.wholeSimilarity > best) {
+                                    best = m.wholeSimilarity;
+                                    bestTarget = ownerOfPath.value(it.key(), -1);
+                                }
+                            }
+                            if (bestTarget > 0 && bestTarget != sourceId
+                                && store->mergeTrackIntoTrack(sourceId, bestTarget)) {
+                                ++merged;
+                                QMetaObject::invokeMethod(this, [this, sourceId, bestTarget] {
+                                    emit importTracksMerged(sourceId, bestTarget);
+                                }, Qt::QueuedConnection);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ++done;
+    }
+    QMetaObject::invokeMethod(this, [this, generation, done, merged] {
+        if (generation == m_importGeneration && !m_importWorkerActive.load())
+            finishImportWorker(done, merged);
+    }, Qt::QueuedConnection);
+}
+
+void DuplicateService::finishImportWorker(int totalDone, int mergedCount)
+{
+    m_importMerging = false;
+    m_importDone = totalDone;
+    m_importCurrent.clear();
+    reloadGroups();
+    emit importProgressChanged();
+    if (mergedCount > 0)
+        emit notice(QStringLiteral("导入查重完成：已合并 %1 首重复音乐").arg(mergedCount));
 }

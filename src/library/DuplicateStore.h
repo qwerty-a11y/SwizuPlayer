@@ -77,6 +77,10 @@ public:
     void removePairsForMissingTracks();
     void clearDerived();
 
+    /*! 把被导入的重复曲目整条并入已有曲目：路径、歌单引用与收藏一起转移，
+        删除源曲目行。指纹按路径保存，不受影响。 */
+    bool mergeTrackIntoTrack(qint64 sourceId, qint64 targetId);
+
 private:
     bool ensureSchema(QString *error);
 

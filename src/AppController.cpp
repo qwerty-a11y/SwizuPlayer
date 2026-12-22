@@ -123,6 +123,11 @@ void AppController::forwardNotices()
     connect(&m_metadataSearch, &OnlineMetadataService::notice, this, &AppController::notice);
     connect(&m_duplicates, &DuplicateService::notice, this, &AppController::notice);
     connect(&m_library, &LibraryService::changed, &m_duplicates, &DuplicateService::notifyLibraryChanged);
+    connect(&m_duplicates, &DuplicateService::importTracksMerged, this,
+            [this](qint64, qint64) {
+                m_library.reload();
+                m_playlists.reload();
+            });
 }
 
 void AppController::initialize()

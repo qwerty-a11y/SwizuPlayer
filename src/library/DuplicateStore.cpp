@@ -24,6 +24,7 @@ bool DuplicateStore::open(QString *error)
     QSqlQuery p(m_db);
     p.exec(QStringLiteral("PRAGMA busy_timeout = 8000"));
     p.exec(QStringLiteral("PRAGMA journal_mode = WAL"));
+    p.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
     if (!ensureSchema(error)) { close(); return false; }
     return true;
 }
@@ -200,4 +201,51 @@ void DuplicateStore::removePairsForMissingTracks()
 void DuplicateStore::clearDerived()
 {
     QSqlQuery q(m_db); q.exec(QStringLiteral("DELETE FROM acoustic_pair")); q.exec(QStringLiteral("DELETE FROM path_fingerprint"));
+}
+
+bool DuplicateStore::mergeTrackIntoTrack(qint64 sourceId, qint64 targetId)
+{
+    if (sourceId <= 0 || targetId <= 0 || sourceId == targetId)
+        return false;
+    QSqlQuery lookup(m_db);
+    lookup.prepare(QStringLiteral("SELECT id, content_hash FROM tracks WHERE id IN (?, ?)"));
+    lookup.addBindValue(sourceId);
+    lookup.addBindValue(targetId);
+    QString sourceKey, targetKey;
+    if (!lookup.exec())
+        return false;
+    while (lookup.next()) {
+        if (lookup.value(0).toLongLong() == sourceId)
+            sourceKey = lookup.value(1).toString();
+        else
+            targetKey = lookup.value(1).toString();
+    }
+    if (sourceKey.isEmpty() || targetKey.isEmpty())
+        return false;
+    if (!m_db.transaction())
+        return false;
+    auto fail = [this] { m_db.rollback(); return false; };
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("UPDATE tracks SET liked = CASE WHEN liked <> 0 OR"
+                             " (SELECT liked FROM tracks WHERE id = ?) <> 0 THEN 1 ELSE 0 END WHERE id = ?"));
+    q.addBindValue(sourceId); q.addBindValue(targetId);
+    if (!q.exec()) return fail();
+    q.prepare(QStringLiteral("UPDATE OR IGNORE playlist_items SET track_id = ? WHERE track_id = ?"));
+    q.addBindValue(targetId); q.addBindValue(sourceId);
+    if (!q.exec()) return fail();
+    q.prepare(QStringLiteral("DELETE FROM playlist_items WHERE track_id = ?"));
+    q.addBindValue(sourceId);
+    if (!q.exec()) return fail();
+    q.prepare(QStringLiteral("UPDATE playlists SET cover_track_id = ? WHERE cover_track_id = ?"));
+    q.addBindValue(targetId); q.addBindValue(sourceId);
+    if (!q.exec()) return fail();
+    /* 同一条目的多条路径只表示同一音乐的不同存储位置。路径唯一，不会撞键。 */
+    q.prepare(QStringLiteral("UPDATE track_paths SET content_hash = ? WHERE content_hash = ?"));
+    q.addBindValue(targetKey); q.addBindValue(sourceKey);
+    if (!q.exec()) return fail();
+    q.prepare(QStringLiteral("DELETE FROM tracks WHERE id = ?"));
+    q.addBindValue(sourceId);
+    if (!q.exec()) return fail();
+    if (!m_db.commit()) return fail();
+    return true;
 }

@@ -9,6 +9,9 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QPair>
+#include <QMutex>
+#include <QQueue>
+#include <QThreadPool>
 
 #include <atomic>
 #include <memory>
@@ -40,6 +43,10 @@ class DuplicateService : public QObject
     Q_PROPERTY(QString lastCleanupSummary READ lastCleanupSummary NOTIFY cleanupChanged)
     Q_PROPERTY(QVariantList appTrashEntries READ appTrashEntries NOTIFY appTrashChanged)
     Q_PROPERTY(QVariantList mismatches READ mismatches NOTIFY mismatchesChanged)
+    Q_PROPERTY(bool importMerging READ importMerging NOTIFY importProgressChanged)
+    Q_PROPERTY(int importDone READ importDone NOTIFY importProgressChanged)
+    Q_PROPERTY(int importTotal READ importTotal NOTIFY importProgressChanged)
+    Q_PROPERTY(QString importCurrent READ importCurrent NOTIFY importProgressChanged)
 public:
     struct ImportMatch {
         qint64 trackId = -1;
@@ -55,7 +62,7 @@ public:
 
     bool enabled() const { return m_enabled; }
     void setEnabled(bool on);
-    bool busy() const { return m_scanRunning || m_cleanupRunning; }
+    bool busy() const { return m_scanRunning || m_cleanupRunning || m_importMerging; }
     bool scanning() const { return m_scanRunning; }
     QString stage() const { return m_stage; }
     qint64 analyzed() const { return m_analyzed; }
@@ -69,6 +76,10 @@ public:
     QString lastCleanupSummary() const { return m_lastCleanupSummary; }
     QVariantList appTrashEntries() const { return m_appTrashEntries; }
     QVariantList mismatches() const { return m_mismatches; }
+    bool importMerging() const { return m_importMerging; }
+    int importDone() const { return m_importDone; }
+    int importTotal() const { return m_importTotal.load(); }
+    QString importCurrent() const { return m_importCurrent; }
 
     Q_INVOKABLE void startScan();
     Q_INVOKABLE void cancelScan();
@@ -95,6 +106,9 @@ public:
 
     /*! 功能开启时在导入阶段调用：分析文件、按路径保存指纹并和库内逐个严格比对。 */
     ImportMatch matchImportedAudio(const QString &path, const QString &contentHash);
+    /*! 导入完成后排队到后台逐首提取指纹、和库内比对并合并；不阻塞 GUI。 */
+    void enqueueImportTask(qint64 trackId, const QString &path, const QString &contentHash,
+                           const QString &title, bool tryMerge);
     /*! 音乐库路径/曲目变化后刷新重复列表。 */
     Q_INVOKABLE void notifyLibraryChanged();
 
@@ -108,6 +122,8 @@ signals:
     void pendingVolumeChanged();
     void appTrashChanged();
     void mismatchesChanged();
+    void importProgressChanged();
+    void importTracksMerged(qint64 sourceTrackId, qint64 targetTrackId);
     void scanCompleted(int groups);
     void cleanupCompleted(const QString &summary);
     void notice(const QString &text);
@@ -170,6 +186,9 @@ private:
     QVariantMap runCleanupWorker(std::shared_ptr<CleanupPlan> plan);
     void finishCleanup(const QVariantMap &result);
     void setStage(const QString &stage);
+    struct ImportTask { qint64 trackId = -1; QString path; QString contentHash; QString title; bool tryMerge = false; };
+    void runImportWorker(int generation);
+    void finishImportWorker(int totalDone, int mergedCount);
 
     LibraryDatabase *m_db = nullptr;
     LibraryService *m_library = nullptr;
@@ -203,6 +222,8 @@ private:
     std::atomic_bool m_cancelScan{false};
     std::atomic_bool m_cancelCleanup{false};
     std::atomic<int> m_scanOutcome{0};
+    std::atomic_bool m_cancelImport{false};
+    std::atomic_bool m_importWorkerActive{false};
     QFutureWatcher<void> *m_scanWatcher = nullptr;
     QFutureWatcher<QVariantMap> *m_cleanupWatcher = nullptr;
 
@@ -213,4 +234,12 @@ private:
     QString m_lastCleanupSummary;
     QVariantList m_appTrashEntries;
     QVariantList m_mismatches;
+    QThreadPool *m_pool = nullptr;
+    QMutex m_importMutex;
+    QQueue<ImportTask> m_importQueue;
+    std::atomic<int> m_importTotal{0};
+    bool m_importMerging = false;
+    int m_importDone = 0;
+    QString m_importCurrent;
+    int m_importGeneration = 0;
 };

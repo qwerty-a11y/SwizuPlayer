@@ -226,11 +226,7 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
         return -1;
     const QString absPath = QFileInfo(path).absoluteFilePath();
 
-    /* 开启声学查重时，每首导入音乐都先取指纹并按路径保存，再逐个和库内已有指纹严格比对。 */
-    DuplicateService::ImportMatch acousticMatch;
     const bool acousticOn = m_duplicates && m_duplicates->enabled();
-    if (acousticOn)
-        acousticMatch = m_duplicates->matchImportedAudio(absPath, hash);
 
     /* 按内容哈希去重：同一首曲子换名换路径不会重复入库。
        哈希与时长都对上才算同一首，单看哈希会把等长片段的重新编码误判成重复 */
@@ -249,6 +245,8 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
         const TrackRecord owner = m_db->track(existing);
         m_db->addTrackPathAs(owner.contentHash.isEmpty() ? hash : owner.contentHash,
                              absPath, hash, meta.durationMs);
+        if (acousticOn)
+            m_duplicates->enqueueImportTask(existing, absPath, hash, owner.title, false);
 
         /* 库里还没有歌词时，这一份旁边的 .lrc 也许正是缺的那份。
            常见情形：先导了音乐，之后才把歌词文件放进去。已有的不覆盖。 */
@@ -261,22 +259,8 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
         return existing;
     }
 
-    /* 字节不同但被严格判为同一音乐：并入已有条目的路径列表，不新建重复曲目。
-       同一曲目条目的多条路径只是同一音乐的不同存储位置。 */
-    if (acousticOn && acousticMatch.trackId > 0) {
-        const TrackRecord target = m_db->track(acousticMatch.trackId);
-        if (target.id > 0) {
-            if (wasDuplicate)
-                *wasDuplicate = true;
-            m_db->addTrackPathAs(target.contentHash, absPath, hash, meta.durationMs);
-            if (!m_db->hasLyrics(target.id)) {
-                const QString lyric = externalLyricFor(path);
-                if (!lyric.isEmpty())
-                    m_db->saveLyrics(target.id, QStringLiteral("lrc"), lyric);
-            }
-            return target.id;
-        }
-    }
+    /* 指纹提取、逐个比对和命中合并全部交给查重服务的后台单线程队列。
+       导入立即返回，界面只显示进度，不因解码整首音乐而卡住。 */
 
     /* 封面写入缓存表：原图 + 缩略图，重复导入不会重复存 */
     if (!meta.coverData.isEmpty() && !m_db->hasCover(hash))
@@ -298,8 +282,11 @@ qint64 LibraryService::importOneFile(const QString &path, bool *wasDuplicate, bo
     rec.fileSize = QFileInfo(path).size();
 
     const qint64 id = m_db->insertTrack(rec);
-    if (id > 0)
+    if (id > 0) {
         m_db->addTrackPathAs(hash, rec.path, hash, rec.durationMs);
+        if (acousticOn)
+            m_duplicates->enqueueImportTask(id, absPath, hash, rec.title, true);
+    }
 
     /* 歌词入库：同目录的同名 .lrc 优先于文件内嵌的那份。
        独立文件通常是用户自己校对过或下载的，比标签里的更可信。

@@ -229,10 +229,23 @@ Item {
 
             Txt {
                 Layout.alignment: Qt.AlignVCenter
+                text: "正在比对导入音乐特征 " + Math.min(Duplicate.importDone, Duplicate.importTotal)
+                      + " / " + Duplicate.importTotal
+                      + (Duplicate.importCurrent.length > 0 ? " · " + Duplicate.importCurrent : "")
+                font.pixelSize: Constants.fsSmall
+                font.weight: Font.DemiBold
+                color: Constants.accent
+                visible: Duplicate.importMerging
+                elide: Text.ElideRight
+                Layout.maximumWidth: 420
+            }
+
+            Txt {
+                Layout.alignment: Qt.AlignVCenter
                 text: Library.lastImportSummary
                 font.pixelSize: Constants.fsSmall
                 color: Constants.inkFaint
-                visible: !Library.groupOpened && !table.selectionMode
+                visible: !Duplicate.importMerging && !Library.groupOpened && !table.selectionMode
                        && Library.lastImportSummary.length > 0
             }
 
