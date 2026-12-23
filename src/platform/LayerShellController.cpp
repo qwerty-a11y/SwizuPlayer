@@ -64,7 +64,7 @@ bool LayerShellController::attach(QObject *windowObject)
     return true;
 #else
     Q_UNUSED(windowObject)
-    qWarning().noquote() << "[layer-shell] 挂接失败：当前构建未启用 LayerShellQt";
+    qWarning().noquote() << "[layer-shell] 挂接失败：当前桌面环境不支持桌面歌词置顶（需要 KDE Plasma）";
     return false;
 #endif
 }

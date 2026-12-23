@@ -61,7 +61,7 @@ QStringList queryWaylandGlobals()
     wl_display_roundtrip(display);
     wl_registry_destroy(registry);
 #else
-    qWarning().noquote() << "[platform] Qt 构建未启用 Wayland 原生接口，无法探测合成器协议";
+        qWarning().noquote() << "[platform] 当前 Qt 运行时未提供 Wayland 原生接口，无法探测合成器协议";
 #endif
     return globals;
 }
@@ -128,14 +128,14 @@ void PlatformCapabilities::detect()
         if (waylandGlobals.contains(QStringLiteral("zwlr_layer_shell_v1")))
             m_layerShellAvailable = true;
         else
-            m_layerShellUnavailableReason = QStringLiteral("当前 Wayland 合成器未提供 zwlr_layer_shell_v1 协议（GNOME 等不支持）");
+            m_layerShellUnavailableReason = QStringLiteral("当前桌面环境不支持桌面歌词置顶（需要 KDE Plasma）");
     } else if (m_isX11) {
-        m_layerShellUnavailableReason = QStringLiteral("X11 会话不支持 layer-shell");
+        m_layerShellUnavailableReason = QStringLiteral("桌面歌词置顶仅在 KDE Plasma Wayland 会话下可用");
     } else {
-        m_layerShellUnavailableReason = QStringLiteral("当前窗口系统不是 Wayland");
+        m_layerShellUnavailableReason = QStringLiteral("桌面歌词置顶仅在 KDE Plasma Wayland 会话下可用");
     }
 #else
-    m_layerShellUnavailableReason = QStringLiteral("构建时未启用 LayerShellQt");
+    m_layerShellUnavailableReason = QStringLiteral("当前桌面环境不支持桌面歌词置顶（需要 KDE Plasma）");
 #endif
 
 #ifdef SWIZU_HAVE_KWINDOWSYSTEM
@@ -147,16 +147,16 @@ void PlatformCapabilities::detect()
             m_blurBackend = hasExt ? QStringLiteral("KWin Wayland (ext_background_effect_v1)")
                                    : QStringLiteral("KWin Wayland (org_kde_kwin_blur)");
         } else {
-            m_blurUnavailableReason = QStringLiteral("当前 Wayland 合成器未提供背景模糊协议（GNOME 等不支持）");
+            m_blurUnavailableReason = QStringLiteral("当前桌面环境不支持毛玻璃模糊（需要 KDE Plasma）");
         }
     } else if (m_isX11) {
         const QByteArray desktop = qgetenv("XDG_CURRENT_DESKTOP");
         const bool kwin = qEnvironmentVariableIsSet("KDE_FULL_SESSION")
                           || desktop.toUpper().contains("KDE");
         if (!x11Compositor) {
-            m_blurUnavailableReason = QStringLiteral("X11 合成器未运行，透明窗口无法获得背景模糊");
+            m_blurUnavailableReason = QStringLiteral("当前桌面环境未启用合成器，毛玻璃模糊不可用");
         } else if (!kwin) {
-            m_blurUnavailableReason = QStringLiteral("当前 X11 桌面环境不保证支持窗口背后模糊（仅 KWin 可用）");
+            m_blurUnavailableReason = QStringLiteral("当前桌面环境不是 KDE Plasma，毛玻璃模糊不可用");
         } else {
             m_blurAvailable = true;
             m_blurBackend = QStringLiteral("KWin X11");
@@ -165,7 +165,7 @@ void PlatformCapabilities::detect()
         m_blurUnavailableReason = QStringLiteral("当前窗口系统不支持窗口背后模糊");
     }
 #else
-    m_blurUnavailableReason = QStringLiteral("构建时未启用 KF6WindowSystem");
+    m_blurUnavailableReason = QStringLiteral("当前桌面环境不支持毛玻璃模糊（需要 KDE Plasma）");
 #endif
 #else
     m_layerShellUnavailableReason = QStringLiteral("当前平台不支持 layer-shell");

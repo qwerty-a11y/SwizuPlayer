@@ -1,7 +1,7 @@
 # Maintainer: Swizu Player
 pkgname=swizu-player
-pkgver=0.1.1
-pkgrel=25
+pkgver=0.2
+pkgrel=1
 options=(!debug)
 pkgdesc="Local music player with library management, loudness leveling and desktop lyrics"
 arch=('x86_64')
@@ -36,26 +36,28 @@ optdepends=(
     'pipewire-alsa: PipeWire 的 ALSA 兼容层'
     'xdg-desktop-portal: 原生文件选择对话框'
 )
-source=("$pkgname-$pkgver.tar.gz" "qt6-runtime.tar.gz")
+source=("swizu-player-$pkgver.tar.gz" "qt6-runtime.tar.gz")
 sha256sums=('SKIP' 'SKIP')
 
 build() {
-    cmake -S "$srcdir/$pkgname-$pkgver" -B build -G Ninja \
+    cmake -S "$srcdir/swizu-player-$pkgver" -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr \
-        -DSWIZU_BUILD_TESTS=OFF
+        -DCMAKE_INSTALL_LIBDIR=lib \
+        -DSWIZU_BUILD_TESTS=OFF \
+        -DSWIZU_ENABLE_MIDI=ON
     cmake --build build
 }
 
 package() {
     DESTDIR="$pkgdir" cmake --install build
-    install -Dm644 "$srcdir/$pkgname-$pkgver/LICENSE" \
+    install -Dm644 "$srcdir/swizu-player-$pkgver/LICENSE" \
         "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     # 内置完整 Qt 6.12.1 运行时（含修补后的 libQt6Quick）。
     install -d "$pkgdir/usr/lib/swizu-player"
     tar -xzf "$srcdir/qt6-runtime.tar.gz" -C "$pkgdir/usr/lib/swizu-player"
-    install -Dm644 "$srcdir/$pkgname-$pkgver/linux/qt-patch/qtdeclarative-6.12.1-glyph-cache.patch" \
+    install -Dm644 "$srcdir/swizu-player-$pkgver/linux/qt-patch/qtdeclarative-6.12.1-glyph-cache.patch" \
         "$pkgdir/usr/share/swizu-player/qt-patch/qtdeclarative-6.12.1-glyph-cache.patch"
-    install -Dm644 "$srcdir/$pkgname-$pkgver/linux/qt-patch/README.md" \
+    install -Dm644 "$srcdir/swizu-player-$pkgver/linux/qt-patch/README.md" \
         "$pkgdir/usr/share/swizu-player/qt-patch/README.md"
 }

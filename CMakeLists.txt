@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SwizuPlayer VERSION 0.1.1 LANGUAGES CXX)
+project(SwizuPlayer VERSION 0.2 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 
@@ -8,6 +8,7 @@ include(GNUInstallDirs)
 # gold 更快但认不了 Qt 传来的 --subsystem,windows（只接受 = 形式），用不了。
 # 折中办法是少生成调试信息，用 EXPERIMENTAL_G1 开关控制，默认关闭。
 option(SWIZU_LEAN_DEBUG_INFO "Debug 构建只生成行号级调试信息，链接明显更快" OFF)
+option(SWIZU_ENABLE_MIDI "启用 MIDI 格式插件与音色库支持" ON)
 if(SWIZU_LEAN_DEBUG_INFO)
     add_compile_options($<$<CONFIG:Debug>:-g1>)
 endif()
@@ -63,6 +64,7 @@ add_subdirectory(vendor/chromaprint EXCLUDE_FROM_ALL)
 
 # ---------------------------------------------------------------- FluidSynth
 # MIDI 合成的唯一后端。LGPL-2.1，与本工程的 GPL v3 兼容。
+if(SWIZU_ENABLE_MIDI)
 if(WIN32)
     set(FLUIDSYNTH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fluidsynth"
         CACHE PATH "FluidSynth root")
@@ -76,6 +78,10 @@ else()
     pkg_check_modules(FLUIDSYNTH REQUIRED IMPORTED_TARGET fluidsynth)
     set(SWIZU_FLUIDSYNTH_INCLUDES "")
     set(SWIZU_FLUIDSYNTH_LIBS PkgConfig::FLUIDSYNTH)
+endif()
+else()
+    set(SWIZU_FLUIDSYNTH_INCLUDES "")
+    set(SWIZU_FLUIDSYNTH_LIBS "")
 endif()
 
 # 播放核心：解码、后处理、输出、插件路由。主程序与测试探针共用同一份，
@@ -200,9 +206,12 @@ if(WIN32)
         Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent Qt6::Network Qt6::CorePrivate
         avformat avcodec avutil swresample
         chromaprint
-        # MinGW 可以直接按 DLL 的导出表链接，不需要中间的 import 库
-        "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
     )
+    if(SWIZU_ENABLE_MIDI)
+        # MinGW 可以直接按 DLL 的导出表链接，不需要中间的 import 库
+        target_link_libraries(appSwizuPlayer PRIVATE
+            "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll")
+    endif()
 else()
     target_link_libraries(appSwizuPlayer PRIVATE
         Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent Qt6::Network Qt6::CorePrivate
@@ -290,6 +299,7 @@ swizu_add_format_plugin(swizuFormatFfmpeg ffmpeg
     LINK_DIRS ${SWIZU_FFMPEG_LINK_DIRS})
 
 # ---- midi：靠 SoundFont 合成，并借宿主的解码能力读自己的缓存产物 ----
+if(SWIZU_ENABLE_MIDI)
 swizu_add_format_plugin(swizuFormatMidi midi
     SOURCES
         plugins/midi/MidiFormatPlugin.cpp
@@ -323,6 +333,7 @@ endif()
 # 单头文件第三方库按 C 语义书写，实现单元不参与本工程的告警口径
 set_source_files_properties(plugins/midi/MidiLoaderImpl.cpp
     PROPERTIES COMPILE_OPTIONS "-w")
+endif()
 
 if(WIN32)
     # shell32：在文件管理器里定位文件（SHOpenFolderAndSelectItems）
@@ -423,7 +434,7 @@ set(SOUNDFONT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/soundfonts"
 
 option(SWIZU_BUNDLE_SOUNDFONT "把音色库部署到构建产物旁边" ON)
 
-if(SWIZU_BUNDLE_SOUNDFONT)
+if(SWIZU_ENABLE_MIDI AND SWIZU_BUNDLE_SOUNDFONT)
     add_custom_command(TARGET appSwizuPlayer POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory
                 "$<TARGET_FILE_DIR:appSwizuPlayer>/soundfonts"
@@ -448,12 +459,19 @@ if(WIN32)
                 "${FFMPEG_ROOT}/bin/avformat-63.dll"
                 "${FFMPEG_ROOT}/bin/avutil-61.dll"
                 "${FFMPEG_ROOT}/bin/swresample-7.dll"
-                "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
-                "${FLUIDSYNTH_ROOT}/bin/sndfile.dll"
                 "$<TARGET_FILE:chromaprint>"
                 "$<TARGET_FILE_DIR:appSwizuPlayer>"
-        COMMENT "部署 FFmpeg 与合成器运行库"
+        COMMENT "部署 FFmpeg 运行库"
         VERBATIM)
+    if(SWIZU_ENABLE_MIDI)
+        add_custom_command(TARGET appSwizuPlayer POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
+                    "${FLUIDSYNTH_ROOT}/bin/sndfile.dll"
+                    "$<TARGET_FILE_DIR:appSwizuPlayer>"
+            COMMENT "部署 MIDI 合成器运行库"
+            VERBATIM)
+    endif()
 
     if(WINDEPLOYQT_EXECUTABLE)
         add_custom_command(TARGET appSwizuPlayer POST_BUILD
@@ -508,27 +526,33 @@ if(SWIZU_BUILD_TESTS AND WIN32)
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/plugins"
         "${FFMPEG_ROOT}/include"
-        "${FLUIDSYNTH_ROOT}/include")
+        "${SWIZU_FLUIDSYNTH_INCLUDES}")
 
     target_link_directories(pcmContinuityProbe PRIVATE "${FFMPEG_ROOT}/lib")
     target_link_libraries(pcmContinuityProbe PRIVATE
         Qt6::Core
         avformat avcodec avutil swresample
-        "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
         ole32 uuid avrt ksuser)
+    if(SWIZU_ENABLE_MIDI)
+        target_link_libraries(pcmContinuityProbe PRIVATE
+            "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll")
+    endif()
 
     target_include_directories(audioPathProbe PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/plugins"
         "${FFMPEG_ROOT}/include"
-        "${FLUIDSYNTH_ROOT}/include")
+        "${SWIZU_FLUIDSYNTH_INCLUDES}")
 
     target_link_directories(audioPathProbe PRIVATE "${FFMPEG_ROOT}/lib")
     target_link_libraries(audioPathProbe PRIVATE
         Qt6::Core
         avformat avcodec avutil swresample
-        "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll"
         ole32 uuid avrt ksuser)
+    if(SWIZU_ENABLE_MIDI)
+        target_link_libraries(audioPathProbe PRIVATE
+            "${FLUIDSYNTH_ROOT}/bin/libfluidsynth-3.dll")
+    endif()
 endif()
 
 if(UNIX AND NOT APPLE)
@@ -547,6 +571,7 @@ if(UNIX AND NOT APPLE)
         LIBRARY DESTINATION ${SWIZU_LINUX_PLUGIN_DIR}/ffmpeg)
     install(FILES plugins/ffmpeg/plugin.json
         DESTINATION ${SWIZU_LINUX_PLUGIN_DIR}/ffmpeg)
+    if(SWIZU_ENABLE_MIDI)
     install(TARGETS swizuFormatMidi
         LIBRARY DESTINATION ${SWIZU_LINUX_PLUGIN_DIR}/midi)
     install(FILES plugins/midi/plugin.json
@@ -555,6 +580,7 @@ if(UNIX AND NOT APPLE)
         install(FILES "${SOUNDFONT_ROOT}/MuseScore_General.sf3"
             DESTINATION ${SWIZU_LINUX_DATA_DIR}/soundfonts
             RENAME default.sf3)
+    endif()
     endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/linux/swizu-player.desktop")
         install(FILES linux/swizu-player.desktop

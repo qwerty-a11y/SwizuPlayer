@@ -1,0 +1,63 @@
+# Maintainer: Swizu Player
+pkgname=swizu-player-nomidi
+pkgver=0.2
+pkgrel=1
+options=(!debug)
+pkgdesc="Local music player with library management, loudness leveling and desktop lyrics (no MIDI)"
+arch=('x86_64')
+url="https://github.com/qwerty-a11y/SwizuPlayer"
+license=('GPL-3.0-or-later')
+provides=('swizu-player')
+conflicts=('swizu-player')
+depends=(
+    'ffmpeg'
+    'kwindowsystem'
+    'alsa-lib'
+    'layer-shell-qt'
+    'libpulse'
+    'qt6-base'
+    'qt6-declarative'
+    'vulkan-icd-loader'
+)
+makedepends=(
+    'cmake'
+    'ffmpeg'
+    'kwindowsystem'
+    'layer-shell-qt'
+    'ninja'
+    'pkgconf'
+    'qt6-base'
+    'qt6-declarative'
+    'wayland'
+)
+optdepends=(
+    'noto-fonts-cjk: 中文界面与歌词字体'
+    'pipewire-pulse: PipeWire 音频输出兼容层'
+    'pipewire-alsa: PipeWire 的 ALSA 兼容层'
+    'xdg-desktop-portal: 原生文件选择对话框'
+)
+source=("swizu-player-$pkgver.tar.gz" "qt6-runtime.tar.gz")
+sha256sums=('SKIP' 'SKIP')
+
+build() {
+    cmake -S "$srcdir/swizu-player-$pkgver" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_INSTALL_LIBDIR=lib \
+        -DSWIZU_BUILD_TESTS=OFF \
+        -DSWIZU_ENABLE_MIDI=OFF
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    install -Dm644 "$srcdir/swizu-player-$pkgver/LICENSE" \
+        "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # 内置完整 Qt 6.12.1 运行时（含修补后的 libQt6Quick）。
+    install -d "$pkgdir/usr/lib/swizu-player"
+    tar -xzf "$srcdir/qt6-runtime.tar.gz" -C "$pkgdir/usr/lib/swizu-player"
+    install -Dm644 "$srcdir/swizu-player-$pkgver/linux/qt-patch/qtdeclarative-6.12.1-glyph-cache.patch" \
+        "$pkgdir/usr/share/swizu-player/qt-patch/qtdeclarative-6.12.1-glyph-cache.patch"
+    install -Dm644 "$srcdir/swizu-player-$pkgver/linux/qt-patch/README.md" \
+        "$pkgdir/usr/share/swizu-player/qt-patch/README.md"
+}
