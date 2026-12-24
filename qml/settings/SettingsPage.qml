@@ -677,7 +677,7 @@ Item {
                     Row {
                         id: themeRow
                         width: parent.width
-                        spacing: 12
+                        spacing: 14
 
                         Repeater {
                             model: ["深色", "浅色", "跟随系统", "自定义"]
@@ -698,7 +698,7 @@ Item {
                                                              : "#111827"
 
                                 width: (themeRow.width - themeRow.spacing * 3) / 4
-                                height: 106
+                                height: 116
                                 radius: Constants.radiusM + 2
                                 color: active ? Constants.withAlpha(Constants.accent, 0.12)
                                               : (themeMouse.containsMouse
@@ -708,10 +708,10 @@ Item {
                                 border.color: active ? Constants.accent : Constants.line
 
                                 Rectangle {
-                                    x: 8
-                                    y: 8
-                                    width: parent.width - 16
-                                    height: 64
+                                    x: 12
+                                    y: 12
+                                    width: parent.width - 24
+                                    height: 66
                                     radius: 8
                                     clip: true
                                     color: themeTile.pvBg
@@ -770,9 +770,9 @@ Item {
 
                                 Txt {
                                     anchors.left: parent.left
-                                    anchors.leftMargin: 3
+                                    anchors.leftMargin: 6
                                     anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 8
+                                    anchors.bottomMargin: 11
                                     text: modelData
                                     font.pixelSize: Constants.fsSmall
                                     font.weight: themeTile.active ? Font.DemiBold : Font.Normal
@@ -781,9 +781,9 @@ Item {
                                 IconGlyph {
                                     visible: themeTile.active
                                     anchors.right: parent.right
-                                    anchors.rightMargin: 9
+                                    anchors.rightMargin: 11
                                     anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 8
+                                    anchors.bottomMargin: 11
                                     name: "check"
                                     size: 14
                                     color: Constants.accent
