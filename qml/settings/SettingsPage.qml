@@ -182,9 +182,16 @@ Item {
             width: 250
             height: 36
             radius: Constants.radiusM
-            color: Constants.controlHigh
+            /* 自定义底图/透明玻璃下用干净的中性玻璃色，避免实色灰块压在壁纸上。 */
+            color: (Constants.hasCustomBackdrop || Constants.frostedWindowClear)
+                   ? (Constants.dark ? Qt.rgba(0.043, 0.075, 0.133, 0.46) : Qt.rgba(1, 1, 1, 0.70))
+                   : Constants.controlHigh
             border.width: 1
-            border.color: searchInput.activeFocus ? Constants.accent : Constants.line
+            border.color: searchInput.activeFocus
+                          ? Constants.accent
+                          : ((Constants.hasCustomBackdrop || Constants.frostedWindowClear)
+                             ? (Constants.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0.059, 0.09, 0.165, 0.10))
+                             : Constants.line)
 
             IconGlyph {
                 id: searchIcon
@@ -691,8 +698,10 @@ Item {
                                 width: (themeRow.width - themeRow.spacing * 3) / 4
                                 height: 106
                                 radius: Constants.radiusM + 2
-                                color: active ? Constants.withAlpha(Constants.accent, 0.10)
-                                              : (themeMouse.containsMouse ? Constants.controlHover : Constants.controlHigh)
+                                color: active ? Constants.withAlpha(Constants.accent, 0.12)
+                                              : (themeMouse.containsMouse
+                                                 ? Constants.withAlpha(Constants.ink, Constants.dark ? 0.06 : 0.05)
+                                                 : "transparent")
                                 border.width: active ? 2 : 1
                                 border.color: active ? Constants.accent : Constants.line
 

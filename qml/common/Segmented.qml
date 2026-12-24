@@ -23,9 +23,12 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Constants.radiusM
-        color: Constants.bgDeep
+        /* 中性半透明轨道，不再用由底色压暗得到的实色；自定义背景图上不会带出脏灰。 */
+        color: Constants.dark ? Qt.rgba(0, 0, 0, 0.22)
+                              : Qt.rgba(0.047, 0.078, 0.141, 0.055)
         border.width: 1
-        border.color: Constants.lineSoft
+        border.color: Constants.dark ? Qt.rgba(1, 1, 1, 0.07)
+                                     : Qt.rgba(0.047, 0.078, 0.141, 0.05)
     }
 
     Rectangle {
@@ -36,7 +39,7 @@ Item {
         y: root.pad
         x: root.pad + segW * Math.max(0, Math.min(root.options.length - 1, root.currentIndex))
         radius: Constants.radiusS + 2
-        color: Constants.control
+        color: Constants.dark ? Constants.control : Constants.lift(Constants.bgBase, 0.9)
         Behavior on x { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
     }
 
