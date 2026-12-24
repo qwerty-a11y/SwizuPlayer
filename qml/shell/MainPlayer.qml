@@ -171,32 +171,47 @@ Item {
     }
 
     /* 首次开启毛玻璃时，MultiEffect 的 blurEnabled 如果只在隐藏状态或刚显示的同
-       一帧里变成 true，模糊管线不会真正作用到画面上；必须等它已经可见后再经历
-       一次 false→true（等价于手动把模糊半径调到 0 再调回来）。blurEngaged 在毛玻璃
-       打开后延迟一小段时间才放行 blurEnabled，复现已验证有效的重建顺序；关闭时立即
-       收回，不保留额外的渲染路径。 */
+       一帧里变成 true，模糊管线不会真正作用到画面上；必须等毛玻璃层已经可见并
+       完成一帧绘制后再经历一次 false→true（等价于手动把模糊半径调到 0 再调回来）。
+       这里用窗口的 frameSwapped 精确等到第一帧画完，再放行 blurEnabled，不依赖
+       计时器或固定延时；关闭时立即收回。 */
     property bool blurEngaged: false
+    property var blurEngageCallback: null
 
-    Timer {
-        id: blurEngageTimer
-        interval: 80
-        repeat: false
-        onTriggered: {
-            if (Constants.frostedSurfaceActive)
-                sceneRoot.blurEngaged = true;
+    function engageBlur() {
+        if (blurEngaged || blurEngageCallback)
+            return;
+        const win = Window.window;
+        if (!win) {
+            Qt.callLater(sceneRoot.engageBlur);
+            return;
         }
+        const callback = function() { sceneRoot.finishBlurEngage(); };
+        blurEngageCallback = callback;
+        win.frameSwapped.connect(callback);
+    }
+
+    function finishBlurEngage() {
+        disarmBlur();
+        if (Constants.frostedSurfaceActive)
+            blurEngaged = true;
+    }
+
+    function disarmBlur() {
+        const win = Window.window;
+        if (win && blurEngageCallback)
+            win.frameSwapped.disconnect(blurEngageCallback);
+        blurEngageCallback = null;
+        blurEngaged = false;
     }
 
     Connections {
         target: Constants
         function onFrostedSurfaceActiveChanged() {
-            if (Constants.frostedSurfaceActive) {
-                sceneRoot.blurEngaged = false;
-                blurEngageTimer.restart();
-            } else {
-                blurEngageTimer.stop();
-                sceneRoot.blurEngaged = false;
-            }
+            if (Constants.frostedSurfaceActive)
+                sceneRoot.engageBlur();
+            else
+                sceneRoot.disarmBlur();
         }
     }
 
