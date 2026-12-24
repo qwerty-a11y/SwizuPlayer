@@ -136,6 +136,33 @@ Item {
         anchors.fill: parent
     }
 
+    /* 蒙版层按需启用纹理以省内存；从关闭切到开启时，要等 layer 纹理创建后再把
+       glassMask 交给 MultiEffect 的 maskSource，否则 ShaderEffect 绑到空纹理，
+       运行时首次开启毛玻璃不生效、重启才恢复。 */
+    property bool maskSourceReady: false
+
+    Timer {
+        id: maskSourceTimer
+        interval: 16
+        repeat: false
+        onTriggered: {
+            if (Constants.frostedSurfaceActive)
+                root.maskSourceReady = true;
+        }
+    }
+
+    Connections {
+        target: Constants
+        function onFrostedSurfaceActiveChanged() {
+            if (Constants.frostedSurfaceActive) {
+                maskSourceTimer.restart();
+            } else {
+                maskSourceTimer.stop();
+                root.maskSourceReady = false;
+            }
+        }
+    }
+
     /* 底层场景容器：模态窗口和播放队列的实时磨砂从这里捕获底图、页面、播放条等真实画面。
        会用到实时磨砂的浮层都挂在它外面，捕获时不会把浮层自己算进去。 */
     Item {
@@ -175,7 +202,7 @@ Item {
         id: frostedBackdrop
         anchors.fill: parent
         source: backdropSource
-        visible: Constants.hasCustomBackdrop && Constants.frostedSurfaceActive
+        visible: Constants.hasCustomBackdrop && Constants.frostedSurfaceActive && root.maskSourceReady
                  && Constants.customBackgroundOpacity > 0.001
         opacity: Constants.customBackgroundOpacity
         autoPaddingEnabled: false
@@ -184,7 +211,7 @@ Item {
         blurMax: Constants.customBackgroundBlurQualityMax
         blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
         maskEnabled: true
-        maskSource: glassMask
+        maskSource: root.maskSourceReady ? glassMask : null
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
     }
@@ -197,9 +224,9 @@ Item {
         visible: Constants.hasCustomBackdrop && Constants.customBackgroundOpacity > 0.001
         opacity: Constants.customBackgroundOpacity
         autoPaddingEnabled: false
-        maskEnabled: Constants.frostedSurfaceActive
-        maskInverted: Constants.frostedSurfaceActive
-        maskSource: glassMask
+        maskEnabled: Constants.frostedSurfaceActive && root.maskSourceReady
+        maskInverted: Constants.frostedSurfaceActive && root.maskSourceReady
+        maskSource: root.maskSourceReady ? glassMask : null
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
     }
