@@ -770,7 +770,7 @@ Item {
 
                                 Txt {
                                     anchors.left: parent.left
-                                    anchors.leftMargin: 6
+                                    anchors.leftMargin: 12
                                     anchors.bottom: parent.bottom
                                     anchors.bottomMargin: 11
                                     text: modelData
