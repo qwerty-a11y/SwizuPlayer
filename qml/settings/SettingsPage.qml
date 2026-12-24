@@ -196,6 +196,18 @@ Item {
                 color: Constants.inkMuted
             }
 
+            Txt {
+                anchors.left: parent.left
+                anchors.leftMargin: 35
+                anchors.right: parent.right
+                anchors.rightMargin: 34
+                anchors.verticalCenter: parent.verticalCenter
+                visible: searchInput.text.length === 0
+                text: "搜索设置项…"
+                font.pixelSize: Constants.fsSmall
+                color: Constants.inkFaint
+            }
+
             TextInput {
                 id: searchInput
                 anchors.left: searchIcon.right
@@ -211,8 +223,6 @@ Item {
                 clip: true
                 selectionColor: Constants.withAlpha(Constants.accent, 0.4)
                 selectedTextColor: Constants.ink
-                placeholderText: "搜索设置项…"
-                placeholderTextColor: Constants.inkFaint
                 onTextChanged: root.searchText = text.trim().toLowerCase()
                 Keys.onEscapePressed: function(event) {
                     text = "";
