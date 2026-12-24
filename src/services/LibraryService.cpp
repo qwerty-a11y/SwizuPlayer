@@ -167,8 +167,10 @@ void LibraryService::reload()
     }
 
     m_model.setTracks(visible);
-    qInfo().noquote() << "[perf] LibraryService::reload" << perfTimer.elapsed()
-                      << "ms (query" << queryMs << "ms, tracks" << visible.size() << ")";
+    if (qEnvironmentVariableIsSet("SWIZU_PERF_LOG")) {
+        qInfo().noquote() << "[perf] LibraryService::reload" << perfTimer.elapsed()
+                          << "ms (query" << queryMs << "ms, tracks" << visible.size() << ")";
+    }
     emit changed();
     emit groupChanged();
 }

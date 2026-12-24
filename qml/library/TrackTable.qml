@@ -42,16 +42,6 @@ Item {
 
     signal selectionChanged()
 
-    Component.onCompleted: console.log("[perf] TrackTable completed", Date.now())
-
-    Timer {
-        interval: 500
-        repeat: false
-        running: true
-        onTriggered: console.log("[perf] TrackTable delegates", listView.contentItem.children.length,
-                                 "height", listView.height, "count", listView.count)
-    }
-
     /* 退出多选模式即丢弃选择，两个状态不会各自残留 */
     onSelectionModeChanged: {
         if (!selectionMode)
@@ -190,7 +180,6 @@ Item {
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
             model: root.trackModel
-            onCountChanged: console.log("[perf] TrackTable listView count", count, Date.now())
 
             /* 列表末尾补一段等于播放条高度的空位，让最后一行能滚到播放条上方。
                这段空间只属于内容末尾，不常驻占用列表高度。 */

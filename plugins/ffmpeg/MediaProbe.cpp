@@ -155,6 +155,15 @@ bool MediaProbe::probe(const QString &filePath, AudioMetadata &out, QString *err
         return false;
     }
 
+    /* 这里只读取音频元数据；禁止探测阶段打开视频解码器。 */
+    for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+        AVStream *stream = fmt->streams[i];
+        if (!stream->codecpar
+            || (stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO
+                && !(stream->disposition & AV_DISPOSITION_ATTACHED_PIC)))
+            stream->discard = AVDISCARD_ALL;
+    }
+
     if (avformat_find_stream_info(fmt, nullptr) < 0) {
         if (error)
             *error = QStringLiteral("无法读取流信息");
@@ -239,6 +248,14 @@ qint64 MediaProbe::rawAudioBytes(const QString &filePath)
     AVFormatContext *fmt = nullptr;
     if (avformat_open_input(&fmt, native.constData(), nullptr, nullptr) < 0)
         return -1;
+
+    for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+        AVStream *stream = fmt->streams[i];
+        if (!stream->codecpar
+            || (stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO
+                && !(stream->disposition & AV_DISPOSITION_ATTACHED_PIC)))
+            stream->discard = AVDISCARD_ALL;
+    }
 
     if (avformat_find_stream_info(fmt, nullptr) < 0) {
         avformat_close_input(&fmt);

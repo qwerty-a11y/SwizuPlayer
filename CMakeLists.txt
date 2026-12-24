@@ -36,8 +36,8 @@ qt_standard_project_setup(REQUIRES 6.10)
 
 # ---------------------------------------------------------------- FFmpeg
 if(WIN32)
-    set(FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-n9.0-latest-win64-gpl-shared-9.0"
-        CACHE PATH "FFmpeg shared build root")
+    set(FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-n9.0-audio-win64-shared-9.0"
+        CACHE PATH "FFmpeg shared build root (audio codecs, container demuxers and metadata)")
 
     if(NOT EXISTS "${FFMPEG_ROOT}/include/libavcodec/avcodec.h")
         message(FATAL_ERROR "未找到 FFmpeg 开发文件，请检查 FFMPEG_ROOT: ${FFMPEG_ROOT}")
@@ -366,6 +366,7 @@ qt_add_qml_module(appSwizuPlayer
         qml/common/Segmented.qml
         qml/common/InputShield.qml
         qml/common/ModalScrim.qml
+        qml/common/LazyDialogLoader.qml
         qml/common/ConfirmDialog.qml
         qml/common/MetadataConflictDialog.qml
         qml/common/OnlineMetadataDialog.qml

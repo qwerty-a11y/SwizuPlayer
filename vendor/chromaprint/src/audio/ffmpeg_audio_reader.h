@@ -163,6 +163,15 @@ inline bool FFmpegAudioReader::Open(const std::string &file_name) {
 		return false;
 	}
 
+	// Chromaprint only reads audio; avoid opening video decoders while probing.
+	for (unsigned i = 0; i < m_format_ctx->nb_streams; ++i) {
+		AVStream *stream = m_format_ctx->streams[i];
+		if (!stream->codecpar
+			|| (stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO
+				&& !(stream->disposition & AV_DISPOSITION_ATTACHED_PIC)))
+			stream->discard = AVDISCARD_ALL;
+	}
+
 	ret = avformat_find_stream_info(m_format_ctx, nullptr);
 	if (ret < 0) {
 		SetError("Coud not find stream information in the file", ret);

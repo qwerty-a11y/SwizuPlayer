@@ -75,6 +75,15 @@ bool FfmpegDecoder::open(const QString &filePath, QString *error)
         return false;
     }
 
+    /* 播放器只消费音频流，避免探测阶段为视频轨打开解码器。 */
+    for (unsigned i = 0; i < d->fmt->nb_streams; ++i) {
+        AVStream *stream = d->fmt->streams[i];
+        if (!stream->codecpar
+            || (stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO
+                && !(stream->disposition & AV_DISPOSITION_ATTACHED_PIC)))
+            stream->discard = AVDISCARD_ALL;
+    }
+
     ret = avformat_find_stream_info(d->fmt, nullptr);
     if (ret < 0) {
         if (error)

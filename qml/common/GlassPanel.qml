@@ -24,6 +24,9 @@ Rectangle {
     property rect liveCaptureRect: Qt.rect(0, 0, 0, 0)
     readonly property real liveBleed: Constants.customBackgroundBlurMax
     readonly property bool liveBlurActive: root.blursBehind && root.liveWanted
+                                               && Constants.customBackgroundBlur > 0.001
+    property var watchedWindow: null
+    property var frameCallback: null
 
     function locateLayer(node) {
         if (!node)
@@ -135,7 +138,7 @@ Rectangle {
 
     /* 捕获范围比面板四周各多一截，给模糊采样留余量，只把面板范围内的结果裁出来。 */
     function syncBackdrop() {
-        if (!root.blursBehind) {
+        if (!root.blursBehind || Constants.customBackgroundBlur <= 0.001) {
             if (root.liveWanted)
                 root.liveWanted = false;
             return;
@@ -175,6 +178,28 @@ Rectangle {
             liveSnapshot.scheduleUpdate();
     }
 
+    /* 祖先滚动或动画会改变 mapToItem() 的结果，但静止窗口没有必要每 16ms
+       轮询一次。afterAnimating 只在 Qt Quick 真正准备绘制动画帧时触发，
+       因此滚动时仍能跟手，静止时不再产生定时器事件和蒙版重绘。 */
+    function syncAnimatedGeometry() {
+        if (!root.visible || !Constants.frostedSurfaceActive)
+            return;
+        root.syncMask();
+        if (root.blursBehind)
+            root.syncBackdrop();
+    }
+
+    function attachFrameWatcher() {
+        if (root.watchedWindow)
+            return;
+        const win = Window.window;
+        if (!win)
+            return;
+        root.watchedWindow = win;
+        root.frameCallback = root.syncAnimatedGeometry;
+        root.watchedWindow.afterAnimating.connect(root.frameCallback);
+    }
+
     /* 异步 Loader 中的面板可能在窗口/蒙版尚未就绪时完成创建；延后一帧再试一次。 */
     Component.onCompleted: {
         root.attachMask();
@@ -182,29 +207,29 @@ Rectangle {
         root.attachScene();
         Qt.callLater(root.attachScene);
         root.syncBackdrop();
+        root.attachFrameWatcher();
+        Qt.callLater(root.attachFrameWatcher);
     }
-    Component.onDestruction: if (root.maskShape) root.maskShape.destroy()
+    Component.onDestruction: {
+        if (root.maskShape)
+            root.maskShape.destroy();
+        if (root.watchedWindow && root.frameCallback)
+            root.watchedWindow.afterAnimating.disconnect(root.frameCallback);
+    }
     onGlassActiveChanged: { root.attachMask(); if (root.maskShape) root.syncMask(); root.attachScene(); root.syncBackdrop(); }
     onBlursBehindChanged: { root.attachScene(); root.syncBackdrop(); }
     onSceneSourceChanged: root.syncBackdrop()
-    onVisibleChanged: { root.attachMask(); root.syncMask(); root.attachScene(); root.syncBackdrop(); }
-    onParentChanged: { root.attachMask(); root.attachScene(); root.syncBackdrop(); }
+    onVisibleChanged: { root.attachMask(); root.syncMask(); root.attachScene(); root.syncBackdrop(); root.attachFrameWatcher(); }
+    onParentChanged: { root.attachMask(); root.attachScene(); root.syncBackdrop(); root.attachFrameWatcher(); }
     onWidthChanged: { root.syncMask(); root.syncBackdrop(); }
     onHeightChanged: { root.syncMask(); root.syncBackdrop(); }
     onRadiusChanged: root.syncMask()
     onXChanged: { root.syncMask(); root.syncBackdrop(); }
     onYChanged: { root.syncMask(); root.syncBackdrop(); }
 
-    /* mapToItem 不是响应式绑定，用轻量定时同步几何；只更新几个矩形坐标，不重算底图。 */
-    Timer {
-        interval: 16
-        repeat: true
-        running: root.maskShape !== null && Constants.frostedSurfaceActive && root.visible
-        onTriggered: {
-            root.syncMask();
-            if (root.blursBehind)
-                root.syncBackdrop();
-        }
+    Connections {
+        target: Constants
+        function onCustomBackgroundBlurChanged() { root.syncBackdrop(); }
     }
 
     /* 兜底重试：已切到设置页等异步页面但形状尚未登记时，不让蒙版永久缺失。 */

@@ -101,6 +101,16 @@ FingerprintResult FingerprintAnalyzer::analyze(const QString &path, int timeoutM
                                                : (result.cancelled ? QStringLiteral("已取消")
                                                                    : QStringLiteral("打不开媒体：%1").arg(avError(ret))));
     }
+
+    /* 指纹只依赖音频，避免探测带视频文件时实例化视频解码器。 */
+    for (unsigned i = 0; i < fmtGuard.p->nb_streams; ++i) {
+        AVStream *stream = fmtGuard.p->streams[i];
+        if (!stream->codecpar
+            || (stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO
+                && !(stream->disposition & AV_DISPOSITION_ATTACHED_PIC)))
+            stream->discard = AVDISCARD_ALL;
+    }
+
     ret = avformat_find_stream_info(fmtGuard.p, nullptr);
     if (ret < 0)
         return failure(result, QStringLiteral("读取媒体信息失败：%1").arg(avError(ret)));

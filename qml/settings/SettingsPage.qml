@@ -676,8 +676,10 @@ Item {
                                     anchors.fill: parent
                                     source: Constants.hasCustomBackdrop ? Constants.customBackgroundImage : ""
                                     fillMode: Image.PreserveAspectCrop
+                                    sourceSize.width: 192
+                                    sourceSize.height: 104
                                     asynchronous: true
-                                    cache: false
+                                    cache: true
                                 }
                                 Txt {
                                     anchors.centerIn: parent

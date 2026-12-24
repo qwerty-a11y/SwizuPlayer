@@ -43,6 +43,75 @@ Item {
             nowPlaying.item.opened = true;
     }
 
+    function openPlaylistPicker(ids) {
+        playlistPicker.invoke(function(item) { item.open(ids); });
+    }
+
+    function openTrackProperties(trackId) {
+        trackProperties.invoke(function(item) {
+            if (Playlists.currentIsIndependent)
+                item.openInfo(Playlists.trackProperties(trackId));
+            else
+                item.open(trackId);
+        });
+    }
+
+    function openMetadataDialog(trackId, independent, playlistId, meta) {
+        metadataDialog.invoke(function(item) {
+            item.openTrack(trackId, independent, playlistId, meta);
+        });
+    }
+
+    function openBatchMetadataDialog(independent, playlistId, name) {
+        batchMetadataDialog.invoke(function(item) {
+            item.openPlaylist(independent, playlistId, name);
+        });
+    }
+
+    function openPlaylistEditorCreate(trackIds) {
+        playlistEditor.invoke(function(item) { item.openCreate(trackIds); });
+    }
+
+    function openPlaylistEditorImport(folder) {
+        playlistEditor.invoke(function(item) { item.openImportFolder(folder); });
+    }
+
+    function openPlaylistEditorIndependent(folder) {
+        playlistEditor.invoke(function(item) { item.openCreateIndependent(folder); });
+    }
+
+    function openPlaylistEditorEdit(id, name) {
+        playlistEditor.invoke(function(item) { item.openEdit(id, name); });
+    }
+
+    function openLoudnessDialog() {
+        loudnessDialog.invoke(function(item) { item.open(); });
+    }
+
+    function openHealthDialog() {
+        healthDialog.invoke(function(item) { item.open(); });
+    }
+
+    function openDuplicateDialog() {
+        duplicateDialog.invoke(function(item) { item.open(); });
+    }
+
+    function openMissingTrackDialog(title, canRepair) {
+        missingTrackDialog.invoke(function(item) { item.open(title, canRepair); });
+    }
+
+    function openMissingFolderDialog(id, name, folder) {
+        missingFolderDialog.invoke(function(item) { item.open(id, name, folder); });
+    }
+
+    function openConflictDialog(conflicts) {
+        conflictDialog.invoke(function(item) { item.open(conflicts); });
+    }
+
+    function openBackupFeatureConfirm() {
+        backupFeatureConfirm.invoke(function(item) { item.opened = true; });
+    }
+
     Component.onCompleted: {
         /* 主题必须在其它界面初始化之前恢复 */
         Constants.customBackgroundColor = String(Ui.value("customThemeBackgroundColor", Constants.customBackgroundColor.toString()));
@@ -89,11 +158,16 @@ Item {
         anchors.fill: parent
         source: Constants.hasCustomBackdrop ? Constants.customBackgroundImage : ""
         fillMode: Image.PreserveAspectCrop
+        /* 背景只需要覆盖当前窗口。按 64 像素量化目标尺寸，避免拖动窗口时
+           每个像素变化都触发一次大图重新解码，同时不让原始超大图直接落地。 */
+        sourceSize.width: Math.max(1, Math.ceil(width / 64) * 64)
+        sourceSize.height: Math.max(1, Math.ceil(height / 64) * 64)
         asynchronous: true
         cache: true
         smooth: true
         visible: false
-        layer.enabled: true
+        /* 没有自定义背景时，隐藏的 sourceItem 不需要一张全窗离屏纹理。 */
+        layer.enabled: Constants.hasCustomBackdrop
     }
 
     /* 卡片/边栏内部：模糊底图，半径可调；开关关闭或无蒙版区域不显示。 */
@@ -154,9 +228,9 @@ Item {
                 Playlists.open(id);
                 root.openPlaylistId = id;
             }
-            onCreateRequested: playlistEditor.openCreate()
-            onImportFolderRequested: libraryFolderImportDialog.open()
-            onImportIndependentRequested: independentFolderImportDialog.open()
+            onCreateRequested: root.openPlaylistEditorCreate()
+            onImportFolderRequested: libraryFolderImportDialog.invoke(function(item) { item.open(); })
+            onImportIndependentRequested: independentFolderImportDialog.invoke(function(item) { item.open(); })
             onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
         }
 
@@ -178,12 +252,12 @@ Item {
                             Playlists.open(id);
                             root.openPlaylistId = id;
                         }
-                        onCreateRequested: playlistEditor.openCreate()
+                        onCreateRequested: root.openPlaylistEditorCreate()
                         onImportFolderRequestedWith: function(folder) {
-                            playlistEditor.openImportFolder(folder);
+                            root.openPlaylistEditorImport(folder);
                         }
                         onIndependentCreateRequestedWith: function(folder) {
-                            playlistEditor.openCreateIndependent(folder);
+                            root.openPlaylistEditorIndependent(folder);
                         }
                     }
                 }
@@ -199,28 +273,25 @@ Item {
                         playlistId: root.openPlaylistId
                         onBack: root.openPlaylistId = -1
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
-                        onPickerRequested: function(ids) { playlistPicker.open(ids); }
+                        onPickerRequested: function(ids) { root.openPlaylistPicker(ids); }
                         onLoudnessRequested: {
                             Loudness.activate(Playlists.currentIsIndependent ? Playlists.currentId : 0);
-                            loudnessDialog.open();
+                            root.openLoudnessDialog();
                         }
                         onPropertiesRequested: function(trackId) {
-                            if (Playlists.currentIsIndependent)
-                                trackProperties.openInfo(Playlists.trackProperties(trackId));
-                            else
-                                trackProperties.open(trackId);
+                            root.openTrackProperties(trackId);
                         }
                         onMetadataSearchRequested: function(trackId, meta) {
-                            metadataDialog.openTrack(trackId, Playlists.currentIsIndependent,
-                                                     Playlists.currentId, meta);
+                            root.openMetadataDialog(trackId, Playlists.currentIsIndependent,
+                                                    Playlists.currentId, meta);
                         }
                         onBatchMetadataRequested: {
-                            batchMetadataDialog.openPlaylist(Playlists.currentIsIndependent,
-                                                             Playlists.currentId,
-                                                             Playlists.currentName);
+                            root.openBatchMetadataDialog(Playlists.currentIsIndependent,
+                                                         Playlists.currentId,
+                                                         Playlists.currentName);
                         }
-                        onEditRequested: playlistEditor.openEdit(root.openPlaylistId,
-                                                                 Playlists.currentName)
+                        onEditRequested: root.openPlaylistEditorEdit(root.openPlaylistId,
+                                                                     Playlists.currentName)
                     }
                 }
             }
@@ -229,16 +300,14 @@ Item {
                 anchors.fill: parent
                 active: root.isPage(1)
                 asynchronous: true
-                onStatusChanged: console.log("[perf] libraryLoader status", status, Date.now())
-                onLoaded: console.log("[perf] libraryLoader loaded", Date.now())
                 sourceComponent: Component {
                     LibraryPage {
                         overlayHost: root
                         onMenuRequested: function(items, x, y) { globalMenu.openAtScene(x, y, items); }
-                        onPickerRequested: function(ids) { playlistPicker.open(ids); }
-                        onPropertiesRequested: function(trackId) { trackProperties.open(trackId); }
+                        onPickerRequested: function(ids) { root.openPlaylistPicker(ids); }
+                        onPropertiesRequested: function(trackId) { root.openTrackProperties(trackId); }
                         onMetadataSearchRequested: function(trackId, meta) {
-                            metadataDialog.openTrack(trackId, false, -1, meta);
+                            root.openMetadataDialog(trackId, false, -1, meta);
                         }
                     }
                 }
@@ -250,9 +319,9 @@ Item {
                 asynchronous: true
                 sourceComponent: Component {
                     SettingsPage {
-                        onLoudnessRequested: { Loudness.activate(0); loudnessDialog.open(); }
-                        onHealthRequested: healthDialog.open()
-                        onDuplicateRequested: duplicateDialog.open()
+                        onLoudnessRequested: { Loudness.activate(0); root.openLoudnessDialog(); }
+                        onHealthRequested: root.openHealthDialog()
+                        onDuplicateRequested: root.openDuplicateDialog()
                     }
                 }
             }
@@ -267,7 +336,7 @@ Item {
         id: barFrost
         /* 多取一截上方内容作为模糊采样的余量，只显示播放条范围内的部分。 */
         readonly property real bleed: Constants.customBackgroundBlurMax
-        visible: Constants.frostedSurfaceActive
+        visible: Constants.frostedSurfaceActive && Constants.customBackgroundBlur > 0.001
         x: pageHost.x
         y: root.height - Constants.playerHeight
         width: pageHost.width
@@ -470,7 +539,7 @@ Item {
                     queuePanel.opened = false;
                     queueExitTimer.restart();
                     if (Playback.queueCollectible)
-                        playlistPicker.open(Playback.queueTrackIds());
+                        root.openPlaylistPicker(Playback.queueTrackIds());
                 }
             }
         }
@@ -501,84 +570,110 @@ Item {
     }
 
     /* 挑歌单：居中弹出，各页面通过 pickerRequested 唤起 */
-    PlaylistPickerDialog {
+    LazyDialogLoader {
         id: playlistPicker
-
-        /* 弹窗里点「新建歌单」：先收起自己，再开编辑框。
-           建完之后如果带着曲目，编辑器会自己把它们放进去。 */
-        onCreateRequested: function(trackIds) {
-            playlistPicker.close();
-            playlistEditor.openCreate(trackIds);
+        sourceComponent: Component {
+            PlaylistPickerDialog {
+                onCreateRequested: function(trackIds) {
+                    playlistPicker.item.close();
+                    root.openPlaylistEditorCreate(trackIds);
+                }
+            }
         }
     }
 
     /* 曲目属性：只读信息 + 文件位置 */
-    TrackPropertiesDialog {
+    LazyDialogLoader {
         id: trackProperties
+        sourceComponent: Component { TrackPropertiesDialog {} }
     }
 
     /* 在线音乐信息检索：音乐库与独立歌单的曲目右键入口共用 */
-    OnlineMetadataDialog {
+    LazyDialogLoader {
         id: metadataDialog
-        /* 单曲弹窗关闭后，如果批量任务因它暂停就继续；普通单曲检索调用无副作用。 */
-        onClosed: MetadataSearch.resumePlaylistMetadata()
+        sourceComponent: Component {
+            OnlineMetadataDialog {
+                onClosed: MetadataSearch.resumePlaylistMetadata()
+            }
+        }
     }
 
     /* 全歌单获取元数据：歌单详情菜单进入，支持只补缺失、覆盖指定项与全部覆盖 */
-    BatchMetadataDialog {
+    LazyDialogLoader {
         id: batchMetadataDialog
-        onManualSearchRequested: function(trackId, independent, playlistId, meta) {
-            metadataDialog.openTrack(trackId, independent, playlistId, meta);
+        sourceComponent: Component {
+            BatchMetadataDialog {
+                onManualSearchRequested: function(trackId, independent, playlistId, meta) {
+                    root.openMetadataDialog(trackId, independent, playlistId, meta);
+                }
+            }
         }
     }
 
     /* 歌单编辑：新建与编辑共用同一个框 */
-    PlaylistEditorDialog {
+    LazyDialogLoader {
         id: playlistEditor
+        sourceComponent: Component { PlaylistEditorDialog {} }
     }
 
     /* 侧栏加号菜单的目录选择：与歌单页顶部按钮走同一套编辑器流程 */
-    FolderDialog {
+    LazyDialogLoader {
         id: libraryFolderImportDialog
-        title: "选择要导入的文件夹"
-        onAccepted: playlistEditor.openImportFolder(selectedFolder)
+        sourceComponent: Component {
+            FolderDialog {
+                title: "选择要导入的文件夹"
+                onAccepted: root.openPlaylistEditorImport(selectedFolder)
+            }
+        }
     }
 
-    FolderDialog {
+    LazyDialogLoader {
         id: independentFolderImportDialog
-        title: "选择独立歌单所在的文件夹"
-        onAccepted: playlistEditor.openCreateIndependent(selectedFolder)
+        sourceComponent: Component {
+            FolderDialog {
+                title: "选择独立歌单所在的文件夹"
+                onAccepted: root.openPlaylistEditorIndependent(selectedFolder)
+            }
+        }
     }
 
     /* 音量均衡：音乐库入口在设置页，独立歌单从自己的详情页唤起同一个对话框 */
-    LoudnessDialog {
+    LazyDialogLoader {
         id: loudnessDialog
+        sourceComponent: Component { LoudnessDialog {} }
     }
 
     /* 缺失文件弹窗：曲目统一描述 + 来源决定能否另选新路径 */
-    MissingTrackDialog {
+    LazyDialogLoader {
         id: missingTrackDialog
+        sourceComponent: Component { MissingTrackDialog {} }
     }
 
     /* 独立歌单目录不存在弹窗 */
-    MissingFolderDialog {
+    LazyDialogLoader {
         id: missingFolderDialog
-        onPlaylistRemoved: {
-            if (root.openPlaylistId === missingFolderDialog.playlistId) {
-                root.openPlaylistId = -1;
-                root.currentPage = 0;
+        sourceComponent: Component {
+            MissingFolderDialog {
+                onPlaylistRemoved: {
+                    if (root.openPlaylistId === missingFolderDialog.item.playlistId) {
+                        root.openPlaylistId = -1;
+                        root.currentPage = 0;
+                    }
+                }
             }
         }
     }
 
     /* 音乐库文件检查结果 */
-    LibraryHealthDialog {
+    LazyDialogLoader {
         id: healthDialog
+        sourceComponent: Component { LibraryHealthDialog {} }
     }
 
     /* 音乐特征查重结果；全盘查重结束且存在重复组时自动打开 */
-    DuplicateDialog {
+    LazyDialogLoader {
         id: duplicateDialog
+        sourceComponent: Component { DuplicateDialog {} }
     }
 
     /* 系统回收站不可安全使用时按卷询问：默认应用回收站，绝不自动永久删除 */
@@ -592,13 +687,16 @@ Item {
         function onScanCompleted(groups, presentWindow) {
             /* 启动时后台续跑不自动弹窗；用户在界面主动发起或重试扫描才展示结果。 */
             if (presentWindow && (groups > 0 || Duplicate.fingerprintFailureCount > 0 || Duplicate.mismatches.length > 0))
-                duplicateDialog.open();
+                root.openDuplicateDialog();
         }
     }
 
     /* 桌面歌词悬浮窗：置顶透明窗口，显示状态由 DesktopLyrics 持久化管理 */
-    DesktopLyricsWindow {
+    Loader {
         id: desktopLyrics
+        active: DesktopLyrics.enabled
+        asynchronous: true
+        sourceComponent: Component { DesktopLyricsWindow {} }
     }
 
     /* 一次性结果提示 */
@@ -608,39 +706,47 @@ Item {
     }
 
     /* 元数据冲突：整体数据导入与独立歌单导入共用同一个逐项比对对话框 */
-    MetadataConflictDialog {
+    LazyDialogLoader {
         id: conflictDialog
-        onResolved: function(choices) {
-            if (root.conflictSource === "backup")
-                Backup.resolveImportConflicts(choices);
-            else
-                Playlists.resolveImportConflicts(choices);
-            root.conflictSource = "";
-        }
-        onCancelled: {
-            if (root.conflictSource === "backup")
-                Backup.cancelImportConflicts();
-            else
-                Playlists.cancelImportConflicts();
-            root.conflictSource = "";
+        sourceComponent: Component {
+            MetadataConflictDialog {
+                onResolved: function(choices) {
+                    if (root.conflictSource === "backup")
+                        Backup.resolveImportConflicts(choices);
+                    else
+                        Playlists.resolveImportConflicts(choices);
+                    root.conflictSource = "";
+                }
+                onCancelled: {
+                    if (root.conflictSource === "backup")
+                        Backup.cancelImportConflicts();
+                    else
+                        Playlists.cancelImportConflicts();
+                    root.conflictSource = "";
+                }
+            }
         }
     }
 
     /* 备份带特征去重而本机未开启时询问；关闭/取消按不开启处理，不会自动永久删除任何文件。 */
-    ConfirmDialog {
+    LazyDialogLoader {
         id: backupFeatureConfirm
-        title: "是否为当前软件开启特征去重？"
-        message: "这份备份包含音乐特征指纹，说明备份端开启了特征去重；当前软件尚未开启。\n\n开启后可以复用备份内的指纹，把剩余音乐与音乐库及彼此做严格比对，并按高音质、音乐库原有内容、压缩包内音频的优先顺序管理重复项。开启后也会按设置建立本机特征库。"
-        confirmText: "开启并复用"
-        cancelText: "不开启"
-        danger: false
-        onConfirmed: Backup.resolveImportFeatureDecision(true)
-        onCancelled: Backup.resolveImportFeatureDecision(false)
+        sourceComponent: Component {
+            ConfirmDialog {
+                title: "是否为当前软件开启特征去重？"
+                message: "这份备份包含音乐特征指纹，说明备份端开启了特征去重；当前软件尚未开启。\n\n开启后可以复用备份内的指纹，把剩余音乐与音乐库及彼此做严格比对，并按高音质、音乐库原有内容、压缩包内音频的优先顺序管理重复项。开启后也会按设置建立本机特征库。"
+                confirmText: "开启并复用"
+                cancelText: "不开启"
+                danger: false
+                onConfirmed: Backup.resolveImportFeatureDecision(true)
+                onCancelled: Backup.resolveImportFeatureDecision(false)
+            }
+        }
     }
 
     Connections {
         target: Backup
-        function onImportFeatureDecisionRequested() { backupFeatureConfirm.opened = true; }
+        function onImportFeatureDecisionRequested() { root.openBackupFeatureConfirm(); }
     }
 
     Connections {
@@ -651,14 +757,14 @@ Item {
 
     Connections {
         target: Playback
-        function onFileMissing(title, canRepair) { missingTrackDialog.open(title, canRepair); }
+        function onFileMissing(title, canRepair) { root.openMissingTrackDialog(title, canRepair); }
     }
 
     Connections {
         target: Backup
         function onImportConflictsRequested(conflicts) {
             root.conflictSource = "backup";
-            conflictDialog.open(conflicts);
+            root.openConflictDialog(conflicts);
         }
     }
 
@@ -666,14 +772,14 @@ Item {
         target: Playlists
         function onMetadataConflictsRequested(conflicts) {
             root.conflictSource = "playlist";
-            conflictDialog.open(conflicts);
+            root.openConflictDialog(conflicts);
         }
     }
 
     Connections {
         target: Playlists
         function onDirectoryMissing(playlistId, name, folder) {
-            missingFolderDialog.open(playlistId, name, folder);
+            root.openMissingFolderDialog(playlistId, name, folder);
         }
     }
 }

@@ -194,10 +194,12 @@ int main(int argc, char *argv[])
 
     /* 无底图透明玻璃需要带 alpha 的交换链；由 Qt 自己合成半透明背景。 */
     QQuickWindow::setDefaultAlphaBuffer(true);
-    /* 诊断构建：打开字形/纹理上传计时，确认卡顿帧是否花在距离场图集上传上。 */
-    QLoggingCategory::setFilterRules(QStringLiteral(
-        "qt.scenegraph.time.glyph=true\n"
-        "qt.scenegraph.time.renderer=true\n"));
+    /* 只有显式诊断时才打开渲染计时；生产运行不应为每帧创建诊断日志。 */
+    if (qEnvironmentVariableIsSet("SWIZU_RENDER_LOG")) {
+        QLoggingCategory::setFilterRules(QStringLiteral(
+            "qt.scenegraph.time.glyph=true\n"
+            "qt.scenegraph.time.renderer=true\n"));
+    }
     /* Windows 的 DWM 背后模糊只对真正带 alpha 的 OpenGL/GDI 合成表面生效；
        默认 D3D11 RHI 交换链在 Win10 上按不透明模式呈现，QML 中的 alpha 只会被
        合成为纯色。固定使用 OpenGL RHI，窗口本身仍是 Qt 渲染，不涉及抓屏。
@@ -363,7 +365,8 @@ int main(int argc, char *argv[])
 
     for (QObject *root : engine.rootObjects()) {
         if (auto *window = qobject_cast<QQuickWindow *>(root)) {
-            new FrameMonitor(window);
+            if (qEnvironmentVariableIsSet("SWIZU_PERF_LOG"))
+                new FrameMonitor(window);
             break;
         }
     }

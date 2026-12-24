@@ -25,7 +25,6 @@ Item {
     z: OverlayManager.layerOf(root)
     Component.onCompleted: {
         OverlayManager.sync(root, opened);
-        console.log("[perf] EditTrackDialog completed", Date.now());
     }
     Component.onDestruction: OverlayManager.sync(root, false)
 
