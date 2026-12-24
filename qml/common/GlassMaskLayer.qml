@@ -6,9 +6,10 @@ import SwizuPlayer
 Item {
     id: root
     objectName: "swizuGlassMaskLayer"
-    /* 毛玻璃关闭时没有 MultiEffect 会读取这张蒙版纹理；停掉 layer 可以
-       释放一张与窗口同尺寸的 GPU 纹理，重新开启时再由场景图创建。 */
-    layer.enabled: Constants.frostedSurfaceActive
+    /* 必须始终保持 layer 启用：运行时从关闭切到开启毛玻璃时，若同时才启用
+       这张层纹理，MultiEffect 的 maskSource 不会重新绑定，模糊要重启才出现。
+       保留的是一张与窗口同尺寸的扁平纹理，换来开关即时生效。 */
+    layer.enabled: true
     layer.smooth: true
     /* 始终可见并由后面的不透明底色层遮住：可见的 layer 会随动态子项移动正常重录；
        之前设为 visible:false 再手动开关 layer.enabled 会丢掉模糊效果。 */

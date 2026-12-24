@@ -250,7 +250,7 @@ QtObject {
                                             : controlHover
     readonly property color glassHover: glassControls
                                         ? (dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.28))
-                                        : surface
+                                        : controlHover
     readonly property color glassSelected: glassControls
                                            ? (dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.48))
                                            : controlHigh
