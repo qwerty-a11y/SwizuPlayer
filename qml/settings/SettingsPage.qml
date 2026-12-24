@@ -309,9 +309,24 @@ Item {
                         width: navGroupColumn.width
                         height: 38
                         radius: Constants.radiusS + 4
-                        color: active ? Constants.withAlpha(Constants.accent, 0.16)
-                                      : (navMouse.containsMouse ? Constants.controlHover : "transparent")
-                        Behavior on color { ColorAnimation { duration: 110 } }
+                        color: "transparent"
+
+                        /* 底色用独立图层做 opacity 过渡，不再对 color 从 transparent(0,0,0,0) 插值；
+                           后者会在渐变途中混入黑色通道。 */
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: Constants.controlHover
+                            opacity: (!navItem.active && navMouse.containsMouse) ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: Constants.withAlpha(Constants.accent, 0.16)
+                            opacity: navItem.active ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                        }
 
                         Rectangle {
                             visible: parent.active
