@@ -15,6 +15,7 @@ Rectangle {
     id: root
 
     property var maskShape: null
+    property var maskLayer: null
     readonly property bool glassActive: Constants.frostedSurfaceActive && root.width > 0 && root.height > 0
 
     /*! 浮层/模态窗口设为 true，把身后的实际画面一起磨砂。 */
@@ -115,15 +116,23 @@ Rectangle {
     }
 
     function attachMask() {
-        if (root.maskShape)
-            return;
         const win = Window.window;
         if (!win)
             return;
         const layer = root.locateLayer(win.contentItem);
         if (!layer)
             return;
+        if (root.maskShape && root.maskLayer === layer)
+            return;
+        /* 蒙版层随毛玻璃开关销毁/新建：旧形状已随旧层销毁，需要在新层重新登记。 */
+        root.maskLayer = layer;
         root.maskShape = layer.createShape();
+        layer.layerDestroyed.connect(function() {
+            if (root.maskLayer === layer) {
+                root.maskShape = null;
+                root.maskLayer = null;
+            }
+        });
         root.syncMask();
     }
 
@@ -234,9 +243,9 @@ Rectangle {
 
     /* 兜底重试：已切到设置页等异步页面但形状尚未登记时，不让蒙版永久缺失。 */
     Timer {
-        interval: 80
+        interval: 40
         repeat: true
-        running: (root.maskShape === null || (root.blursBehind && root.sceneSource === null))
+        running: (root.maskShape === null || root.maskLayer === null || (root.blursBehind && root.sceneSource === null))
                  && Constants.frostedSurfaceActive && root.visible
         onTriggered: {
             root.attachMask();

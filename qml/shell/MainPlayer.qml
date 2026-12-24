@@ -130,36 +130,16 @@ Item {
     }
 
 
-    /* 全窗唯一的隐藏蒙版层：所有 GlassPanel 只在这里登记形状，蒙版随滚动实时移动。 */
-    GlassMaskLayer {
+    /* 全窗唯一的隐藏蒙版层：所有 GlassPanel 只在这里登记形状，蒙版随滚动实时移动。
+       毛玻璃开启时由 Loader 新建整层（layer 从创建起就启用，等价于重启后的初始状态）；
+       关闭时销毁整层，随之释放与窗口同尺寸的 GPU 蒙版纹理。这样既保留按需分配内存，
+       又避开在已有对象上运行时切换 layer.enabled 导致 MultiEffect 蒙版不生效的问题。 */
+    Loader {
         id: glassMask
         anchors.fill: parent
-    }
-
-    /* 蒙版层按需启用纹理以省内存；从关闭切到开启时，要等 layer 纹理创建后再把
-       glassMask 交给 MultiEffect 的 maskSource，否则 ShaderEffect 绑到空纹理，
-       运行时首次开启毛玻璃不生效、重启才恢复。 */
-    property bool maskSourceReady: false
-
-    Timer {
-        id: maskSourceTimer
-        interval: 16
-        repeat: false
-        onTriggered: {
-            if (Constants.frostedSurfaceActive)
-                root.maskSourceReady = true;
-        }
-    }
-
-    Connections {
-        target: Constants
-        function onFrostedSurfaceActiveChanged() {
-            if (Constants.frostedSurfaceActive) {
-                maskSourceTimer.restart();
-            } else {
-                maskSourceTimer.stop();
-                root.maskSourceReady = false;
-            }
+        active: Constants.frostedSurfaceActive
+        sourceComponent: Component {
+            GlassMaskLayer { anchors.fill: parent }
         }
     }
 
@@ -202,7 +182,7 @@ Item {
         id: frostedBackdrop
         anchors.fill: parent
         source: backdropSource
-        visible: Constants.hasCustomBackdrop && Constants.frostedSurfaceActive && root.maskSourceReady
+        visible: Constants.hasCustomBackdrop && Constants.frostedSurfaceActive && glassMask.item !== null
                  && Constants.customBackgroundOpacity > 0.001
         opacity: Constants.customBackgroundOpacity
         autoPaddingEnabled: false
@@ -211,7 +191,7 @@ Item {
         blurMax: Constants.customBackgroundBlurQualityMax
         blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
         maskEnabled: true
-        maskSource: root.maskSourceReady ? glassMask : null
+        maskSource: glassMask.item
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
     }
@@ -224,9 +204,9 @@ Item {
         visible: Constants.hasCustomBackdrop && Constants.customBackgroundOpacity > 0.001
         opacity: Constants.customBackgroundOpacity
         autoPaddingEnabled: false
-        maskEnabled: Constants.frostedSurfaceActive && root.maskSourceReady
-        maskInverted: Constants.frostedSurfaceActive && root.maskSourceReady
-        maskSource: root.maskSourceReady ? glassMask : null
+        maskEnabled: Constants.frostedSurfaceActive && glassMask.item !== null
+        maskInverted: Constants.frostedSurfaceActive && glassMask.item !== null
+        maskSource: glassMask.item
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
     }
