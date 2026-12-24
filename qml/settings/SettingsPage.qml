@@ -185,7 +185,7 @@ Item {
             /* 自定义底图/透明玻璃下用干净的中性玻璃色，避免实色灰块压在壁纸上。 */
             color: (Constants.hasCustomBackdrop || Constants.frostedWindowClear)
                    ? (Constants.dark ? Qt.rgba(0.043, 0.075, 0.133, 0.46) : Qt.rgba(1, 1, 1, 0.70))
-                   : Constants.controlHigh
+                   : Constants.glassFill
             border.width: 1
             border.color: searchInput.activeFocus
                           ? Constants.accent
@@ -323,7 +323,7 @@ Item {
                         Rectangle {
                             anchors.fill: parent
                             radius: parent.radius
-                            color: Constants.controlHover
+                            color: Constants.glassHover
                             opacity: (!navItem.active && navMouse.containsMouse) ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                         }
@@ -547,7 +547,7 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: Constants.radiusS + 2
-                                color: (deviceMouse.containsMouse || devicePopup.visible) ? Constants.controlHover : Constants.controlHigh
+                                color: (deviceMouse.containsMouse || devicePopup.visible) ? Constants.glassFillHover : Constants.glassFill
                                 border.width: 1
                                 border.color: devicePopup.visible ? Constants.accent : Constants.line
 
@@ -620,7 +620,7 @@ Item {
                                         width: deviceList.width
                                         height: 36
                                         radius: Constants.radiusS
-                                        color: deviceItemMouse.containsMouse ? Constants.controlHover : "transparent"
+                                        color: deviceItemMouse.containsMouse ? Constants.glassFillHover : "transparent"
 
                                         Txt {
                                             anchors.left: parent.left
@@ -814,7 +814,7 @@ Item {
 
                             Rectangle {
                                 width: 96; height: 52; radius: Constants.radiusM
-                                color: Constants.controlHigh
+                                color: Constants.glassFill
                                 border.width: 1
                                 border.color: Constants.line
                                 clip: true
@@ -857,7 +857,7 @@ Item {
                                 visible: Constants.customBackgroundImage.length > 0
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 72; height: 32; radius: Constants.radiusS + 2
-                                color: imgClearHover.hovered ? Constants.controlHover : Constants.controlHigh
+                                color: imgClearHover.hovered ? Constants.glassFillHover : Constants.glassFill
                                 border.width: 1
                                 border.color: Constants.line
 
@@ -973,7 +973,7 @@ Item {
                                 width: 76
                                 height: 30
                                 radius: Constants.radiusS + 2
-                                color: Constants.controlHigh
+                                color: Constants.glassFill
                                 border.width: 1
                                 border.color: fixedInput.activeFocus ? Constants.accent : Constants.line
 
@@ -1122,7 +1122,7 @@ Item {
                                 width: 76
                                 height: 30
                                 radius: Constants.radiusS + 2
-                                color: recalcHover.hovered ? Constants.controlHover : Constants.controlHigh
+                                color: recalcHover.hovered ? Constants.glassFillHover : Constants.glassFill
                                 border.width: 1
                                 border.color: Constants.line
 
@@ -1149,7 +1149,7 @@ Item {
                                 width: 76
                                 height: 30
                                 radius: Constants.radiusS + 2
-                                color: detailHover.hovered ? Constants.controlHover : Constants.controlHigh
+                                color: detailHover.hovered ? Constants.glassFillHover : Constants.glassFill
                                 border.width: 1
                                 border.color: Constants.line
 
@@ -1285,7 +1285,7 @@ Item {
                             width: 132
                             height: 32
                             radius: Constants.radiusS + 2
-                            color: resultHover.hovered ? Constants.controlHover : Constants.controlHigh
+                            color: resultHover.hovered ? Constants.glassFillHover : Constants.glassFill
                             border.width: 1
                             border.color: Constants.line
                             opacity: 1.0
@@ -1303,7 +1303,7 @@ Item {
                             width: 112
                             height: 32
                             radius: Constants.radiusS + 2
-                            color: clearHover.hovered ? Constants.controlHover : Constants.controlHigh
+                            color: clearHover.hovered ? Constants.glassFillHover : Constants.glassFill
                             border.width: 1
                             border.color: Constants.line
                             opacity: !Duplicate.busy && Duplicate.enabled ? 1.0 : 0.5
@@ -1353,7 +1353,7 @@ Item {
                             height: 34
                             radius: Constants.radiusS + 2
                             opacity: Backup.busy ? 0.55 : 1.0
-                            color: importHover.hovered && !Backup.busy ? Constants.controlHover : Constants.controlHigh
+                            color: importHover.hovered && !Backup.busy ? Constants.glassFillHover : Constants.glassFill
                             border.width: 1
                             border.color: Constants.line
 
@@ -1527,7 +1527,7 @@ Item {
                                         width: 96
                                         height: 30
                                         radius: Constants.radiusS + 2
-                                        color: Constants.controlHigh
+                                        color: Constants.glassFill
                                         border.width: 1
                                         border.color: specInput.activeFocus ? Constants.accent : Constants.line
 
@@ -1572,7 +1572,7 @@ Item {
                                         width: 200
                                         height: 30
                                         radius: Constants.radiusS + 2
-                                        color: Constants.controlHigh
+                                        color: Constants.glassFill
                                         border.width: 1
                                         border.color: Constants.line
 

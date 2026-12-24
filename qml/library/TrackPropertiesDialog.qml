@@ -172,7 +172,7 @@ Item {
                             height: 24
                             anchors.verticalCenter: parent.verticalCenter
                             radius: Constants.radiusS
-                            color: browseHover.hovered ? Constants.controlHover : Constants.controlHigh
+                            color: browseHover.hovered ? Constants.glassFillHover : Constants.glassFill
 
                             Txt {
                                 anchors.centerIn: parent

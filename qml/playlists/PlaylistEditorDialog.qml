@@ -198,7 +198,7 @@ Item {
                             width: pickLabel.width + 20
                             height: 30
                             radius: Constants.radiusS
-                            color: pickHover.hovered ? Constants.controlHover : Constants.controlHigh
+                            color: pickHover.hovered ? Constants.glassFillHover : Constants.glassFill
 
                             Txt {
                                 id: pickLabel
@@ -229,7 +229,7 @@ Item {
                             width: resetLabel.width + 20
                             height: 30
                             radius: Constants.radiusS
-                            color: resetHover.hovered ? Constants.controlHover : Constants.controlHigh
+                            color: resetHover.hovered ? Constants.glassFillHover : Constants.glassFill
                             visible: root.editing
 
                             Txt {

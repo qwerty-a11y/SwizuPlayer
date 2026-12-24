@@ -94,7 +94,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 36
                     radius: Constants.radiusS + 2
-                    color: skipHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: skipHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
                     Txt { anchors.centerIn: parent; text: "跳过此介质"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
@@ -120,7 +120,7 @@ Item {
                     Layout.preferredWidth: 106
                     Layout.preferredHeight: 30
                     radius: Constants.radiusS + 2
-                    color: cancelHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: cancelHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
                     Txt { anchors.centerIn: parent; text: "取消本次清理"; font.pixelSize: Constants.fsSmall; color: Constants.inkMuted }

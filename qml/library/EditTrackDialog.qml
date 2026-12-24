@@ -93,7 +93,7 @@ Item {
                         width: 108
                         height: 32
                         radius: Constants.radiusS + 2
-                        color: pickHover.hovered ? Constants.controlHover : Constants.controlHigh
+                        color: pickHover.hovered ? Constants.glassFillHover : Constants.glassFill
                         border.width: 1
                         border.color: Constants.line
 
@@ -255,7 +255,7 @@ Item {
                     width: 88
                     height: 34
                     radius: Constants.radiusS + 2
-                    color: cancelHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: cancelHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
 
@@ -330,7 +330,7 @@ Item {
         width: btnLabel.implicitWidth + 28
         height: 32
         radius: Constants.radiusS + 2
-        color: btnHover.hovered ? Constants.controlHover : Constants.controlHigh
+        color: btnHover.hovered ? Constants.glassFillHover : Constants.glassFill
         border.width: 1
         border.color: Constants.line
 

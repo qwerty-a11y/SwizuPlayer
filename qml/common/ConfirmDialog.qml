@@ -82,7 +82,7 @@ Item {
                     width: 92
                     height: 34
                     radius: Constants.radiusS + 2
-                    color: cancelHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: cancelHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
 

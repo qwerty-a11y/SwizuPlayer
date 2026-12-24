@@ -156,7 +156,7 @@ Item {
                     width: 88
                     height: 36
                     radius: Constants.radiusS + 2
-                    color: laterHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: laterHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
 

@@ -96,9 +96,9 @@ GlassPanel {
                     readonly property bool hovered: navHover.hovered
 
                     color: active
-                           ? Constants.controlHigh
-                           : (hovered ? Constants.surface
-                                      : Constants.transparentOf(Constants.surface))
+                           ? Constants.glassSelected
+                           : (hovered ? Constants.glassHover
+                                      : Constants.transparentOf(Constants.glassHover))
 
                     Behavior on color {
                         enabled: !Constants.suppressColorAnimation
@@ -173,7 +173,7 @@ GlassPanel {
                 radius: 8
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                color: addHover.hovered ? Constants.controlHover : Constants.transparentOf(Constants.controlHover)
+                color: addHover.hovered ? Constants.glassFillHover : Constants.transparentOf(Constants.glassFillHover)
 
                 IconGlyph {
                     anchors.centerIn: parent
@@ -221,9 +221,9 @@ GlassPanel {
                 readonly property bool hovered: plHover.hovered
 
                 color: active
-                       ? Constants.controlHigh
-                       : (hovered ? Constants.surface
-                                  : Constants.transparentOf(Constants.surface))
+                       ? Constants.glassSelected
+                       : (hovered ? Constants.glassHover
+                                  : Constants.transparentOf(Constants.glassHover))
 
                 Behavior on color {
                     enabled: !Constants.suppressColorAnimation
@@ -297,9 +297,9 @@ GlassPanel {
             readonly property bool hovered: settingsHover.hovered
 
             color: active
-                   ? Constants.controlHigh
-                   : (hovered ? Constants.surface
-                              : Constants.transparentOf(Constants.surface))
+                   ? Constants.glassSelected
+                   : (hovered ? Constants.glassHover
+                              : Constants.transparentOf(Constants.glassHover))
 
             Behavior on color {
                 enabled: !Constants.suppressColorAnimation

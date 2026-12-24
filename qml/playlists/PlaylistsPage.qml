@@ -79,7 +79,7 @@ Item {
                         width: 148
                         height: 38
                         radius: Constants.radiusM
-                        color: indepHover.hovered ? Constants.controlHover : Constants.controlHigh
+                        color: indepHover.hovered ? Constants.glassFillHover : Constants.glassFill
                         border.width: 1
                         border.color: Constants.line
 
@@ -121,7 +121,7 @@ Item {
                         width: 148
                         height: 38
                         radius: Constants.radiusM
-                        color: importHover.hovered ? Constants.controlHover : Constants.controlHigh
+                        color: importHover.hovered ? Constants.glassFillHover : Constants.glassFill
                         border.width: 1
                         border.color: Constants.line
 

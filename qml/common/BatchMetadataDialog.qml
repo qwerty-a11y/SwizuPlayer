@@ -189,7 +189,7 @@ Item {
                     Layout.preferredHeight: 28
                     radius: Constants.radiusS + 2
                     color: closeHover.hovered && !MetadataSearch.batchRunning
-                           ? Constants.controlHover : Constants.controlHigh
+                           ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
                     opacity: MetadataSearch.batchRunning ? 0.5 : 1.0
@@ -514,7 +514,7 @@ Item {
                     Layout.preferredWidth: 96
                     Layout.preferredHeight: 34
                     radius: Constants.radiusS + 2
-                    color: cancelHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: cancelHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
 

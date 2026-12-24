@@ -96,7 +96,7 @@ Item {
                     width: allKeepLabel.implicitWidth + 26
                     height: 30
                     radius: Constants.radiusS + 2
-                    color: allKeepHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: allKeepHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
 
@@ -115,7 +115,7 @@ Item {
                     width: allImportLabel.implicitWidth + 26
                     height: 30
                     radius: Constants.radiusS + 2
-                    color: allImportHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: allImportHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
 
@@ -235,7 +235,7 @@ Item {
                                 height: 30
                                 radius: Constants.radiusS + 2
                                 color: conflictCard.useImported
-                                       ? (keepHover.hovered ? Constants.controlHover : Constants.controlHigh)
+                                       ? (keepHover.hovered ? Constants.glassFillHover : Constants.glassFill)
                                        : (keepHover.hovered ? Constants.accentHover : Constants.accent)
                                 border.width: conflictCard.useImported ? 1 : 0
                                 border.color: Constants.line
@@ -257,7 +257,7 @@ Item {
                                 height: 30
                                 radius: Constants.radiusS + 2
                                 color: !conflictCard.useImported
-                                       ? (importHover.hovered ? Constants.controlHover : Constants.controlHigh)
+                                       ? (importHover.hovered ? Constants.glassFillHover : Constants.glassFill)
                                        : (importHover.hovered ? Constants.accentHover : Constants.accent)
                                 border.width: conflictCard.useImported ? 0 : 1
                                 border.color: Constants.line
@@ -288,7 +288,7 @@ Item {
                     width: 82
                     height: 32
                     radius: Constants.radiusS + 2
-                    color: cancelHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: cancelHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
 

@@ -152,7 +152,7 @@ Item {
                 Layout.preferredHeight: 32
                 Layout.alignment: Qt.AlignVCenter
                 radius: Constants.radiusS + 2
-                color: folderHover.hovered ? Constants.controlHover : Constants.controlHigh
+                color: folderHover.hovered ? Constants.glassFillHover : Constants.glassFill
                 border.width: 1
                 border.color: Constants.line
 
@@ -186,7 +186,7 @@ Item {
                 radius: Constants.radiusS + 2
                 color: table.selectionMode
                        ? (multiHover.hovered ? Constants.accentHover : Constants.accent)
-                       : (multiHover.hovered ? Constants.controlHover : Constants.controlHigh)
+                       : (multiHover.hovered ? Constants.glassFillHover : Constants.glassFill)
                 border.width: table.selectionMode ? 0 : 1
                 border.color: Constants.line
 
@@ -224,7 +224,7 @@ Item {
                 Layout.preferredHeight: 30
                 Layout.alignment: Qt.AlignVCenter
                 radius: Constants.radiusS + 2
-                color: backHover.hovered ? Constants.controlHover : Constants.controlHigh
+                color: backHover.hovered ? Constants.glassFillHover : Constants.glassFill
                 border.width: 1
                 border.color: Constants.line
 
@@ -298,7 +298,7 @@ Item {
                 width: 78
                 height: 30
                 radius: Constants.radiusS + 2
-                color: selAllHover.hovered ? Constants.controlHover : Constants.controlHigh
+                color: selAllHover.hovered ? Constants.glassFillHover : Constants.glassFill
                 border.width: 1
                 border.color: Constants.line
 
@@ -320,7 +320,7 @@ Item {
                 width: 78
                 height: 30
                 radius: Constants.radiusS + 2
-                color: selNoneHover.hovered ? Constants.controlHover : Constants.controlHigh
+                color: selNoneHover.hovered ? Constants.glassFillHover : Constants.glassFill
                 border.width: 1
                 border.color: Constants.line
 
@@ -343,7 +343,7 @@ Item {
                 width: 92
                 height: 30
                 radius: Constants.radiusS + 2
-                color: refreshHover.hovered ? Constants.controlHover : Constants.controlHigh
+                color: refreshHover.hovered ? Constants.glassFillHover : Constants.glassFill
                 border.width: 1
                 border.color: Constants.line
 
@@ -369,7 +369,7 @@ Item {
                 width: 88
                 height: 30
                 radius: Constants.radiusS + 2
-                color: addToHover.hovered ? Constants.controlHover : Constants.controlHigh
+                color: addToHover.hovered ? Constants.glassFillHover : Constants.glassFill
                 border.width: 1
                 border.color: Constants.line
 

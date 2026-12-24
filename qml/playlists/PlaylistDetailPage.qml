@@ -430,7 +430,7 @@ Item {
                     Layout.preferredWidth: 74
                     Layout.preferredHeight: 30
                     radius: Constants.radiusS + 2
-                    color: allSelHover.hovered ? Constants.controlHover : Constants.control
+                    color: allSelHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
 
@@ -452,7 +452,7 @@ Item {
                     Layout.preferredWidth: 88
                     Layout.preferredHeight: 30
                     radius: Constants.radiusS + 2
-                    color: batchAddHover.hovered ? Constants.controlHover : Constants.control
+                    color: batchAddHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
                     enabled: trackTable.selectedCount > 0

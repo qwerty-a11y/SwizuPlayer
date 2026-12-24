@@ -135,7 +135,7 @@ Item {
                     Layout.preferredWidth: 70
                     Layout.preferredHeight: 32
                     radius: Constants.radiusS + 2
-                    color: closeHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: closeHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
                     Txt { anchors.centerIn: parent; text: "关闭"; font.pixelSize: Constants.fsSmall }
@@ -179,7 +179,7 @@ Item {
                         Layout.preferredWidth: 96
                         Layout.preferredHeight: 28
                         radius: Constants.radiusS + 2
-                        color: addDirHover.hovered ? Constants.controlHover : Constants.controlHigh
+                        color: addDirHover.hovered ? Constants.glassFillHover : Constants.glassFill
                         border.width: 1
                         border.color: Constants.line
                         Txt { anchors.centerIn: parent; text: "添加目录…"; font.pixelSize: Constants.fsSmall }

@@ -444,7 +444,7 @@ Item {
                     Layout.preferredWidth: 76
                     Layout.preferredHeight: 30
                     radius: Constants.radiusS + 2
-                    color: recalcHover.hovered && !Loudness.analyzing ? Constants.controlHover : Constants.controlHigh
+                    color: recalcHover.hovered && !Loudness.analyzing ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
                     opacity: Loudness.analyzing ? 0.55 : 1.0
@@ -815,7 +815,7 @@ Item {
                     Layout.preferredHeight: 32
                     radius: Constants.radiusS + 2
                     opacity: root.adjustedCount > 0 ? 1.0 : 0.45
-                    color: revertHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: revertHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
 
@@ -841,7 +841,7 @@ Item {
                     Layout.preferredWidth: 78
                     Layout.preferredHeight: 32
                     radius: Constants.radiusS + 2
-                    color: cancelHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: cancelHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
 
@@ -1308,7 +1308,7 @@ Item {
                         Layout.preferredWidth: 92
                         Layout.preferredHeight: 30
                         radius: Constants.radiusS + 2
-                        color: resetHover.hovered ? Constants.controlHover : Constants.controlHigh
+                        color: resetHover.hovered ? Constants.glassFillHover : Constants.glassFill
                         border.width: 1
                         border.color: Constants.line
 
@@ -1330,7 +1330,7 @@ Item {
                         Layout.preferredWidth: 78
                         Layout.preferredHeight: 30
                         radius: Constants.radiusS + 2
-                        color: detailAuditionHover.hovered ? Constants.controlHover : Constants.controlHigh
+                        color: detailAuditionHover.hovered ? Constants.glassFillHover : Constants.glassFill
                         border.width: 1
                         border.color: Constants.line
 
@@ -1378,7 +1378,7 @@ Item {
                         Layout.preferredWidth: 78
                         Layout.preferredHeight: 30
                         radius: Constants.radiusS + 2
-                        color: detailCancelHover.hovered ? Constants.controlHover : Constants.controlHigh
+                        color: detailCancelHover.hovered ? Constants.glassFillHover : Constants.glassFill
                         border.width: 1
                         border.color: Constants.line
 

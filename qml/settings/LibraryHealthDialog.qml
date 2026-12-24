@@ -87,7 +87,7 @@ Item {
                     Layout.preferredWidth: 74
                     Layout.preferredHeight: 32
                     radius: Constants.radiusS + 2
-                    color: closeHover.hovered ? Constants.controlHover : Constants.controlHigh
+                    color: closeHover.hovered ? Constants.glassFillHover : Constants.glassFill
                     border.width: 1
                     border.color: Constants.line
                     Txt { anchors.centerIn: parent; text: "关闭"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
@@ -178,7 +178,7 @@ Item {
                             Layout.preferredHeight: 32
                             Layout.preferredWidth: 142
                             radius: Constants.radiusS + 2
-                            color: pickFileHover.hovered && !root.busy ? Constants.controlHover : Constants.controlHigh
+                            color: pickFileHover.hovered && !root.busy ? Constants.glassFillHover : Constants.glassFill
                             border.width: 1
                             border.color: Constants.line
                             enabled: !root.busy
@@ -191,7 +191,7 @@ Item {
                             Layout.preferredHeight: 32
                             Layout.preferredWidth: 142
                             radius: Constants.radiusS + 2
-                            color: pickFolderHover.hovered && !root.busy ? Constants.controlHover : Constants.controlHigh
+                            color: pickFolderHover.hovered && !root.busy ? Constants.glassFillHover : Constants.glassFill
                             border.width: 1
                             border.color: Constants.line
                             enabled: !root.busy
@@ -204,7 +204,7 @@ Item {
                             Layout.preferredHeight: 32
                             Layout.preferredWidth: 92
                             radius: Constants.radiusS + 2
-                            color: recheck1Hover.hovered && !root.busy ? Constants.controlHover : Constants.controlHigh
+                            color: recheck1Hover.hovered && !root.busy ? Constants.glassFillHover : Constants.glassFill
                             border.width: 1
                             border.color: Constants.line
                             opacity: root.busy ? 0.45 : 1.0
@@ -386,7 +386,7 @@ Item {
                             Layout.preferredHeight: 32
                             Layout.preferredWidth: 150
                             radius: Constants.radiusS + 2
-                            color: cleanAllHover.hovered && !root.busy ? Constants.controlHover : Constants.controlHigh
+                            color: cleanAllHover.hovered && !root.busy ? Constants.glassFillHover : Constants.glassFill
                             border.width: 1
                             border.color: Constants.line
                             opacity: root.busy ? 0.45 : 1.0
@@ -398,7 +398,7 @@ Item {
                             Layout.preferredHeight: 32
                             Layout.preferredWidth: 92
                             radius: Constants.radiusS + 2
-                            color: recheck2Hover.hovered && !root.busy ? Constants.controlHover : Constants.controlHigh
+                            color: recheck2Hover.hovered && !root.busy ? Constants.glassFillHover : Constants.glassFill
                             border.width: 1
                             border.color: Constants.line
                             opacity: root.busy ? 0.45 : 1.0
@@ -503,7 +503,7 @@ Item {
                                     width: 128
                                     height: 28
                                     radius: Constants.radiusS
-                                    color: fixPathHover.hovered ? Constants.controlHover : Constants.control
+                                    color: fixPathHover.hovered ? Constants.glassFillHover : Constants.glassFill
 
                                     Txt {
                                         anchors.centerIn: parent

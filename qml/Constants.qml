@@ -238,6 +238,22 @@ QtObject {
     readonly property color control: solidControls ? surfaceSolid : surface
     readonly property color controlHigh: solidControls ? surfaceHighSolid : surfaceHigh
     readonly property color controlHover: solidControls ? surfaceHoverSolid : surfaceHover
+    /* 交互控件（按钮、输入框、下拉框、导航选中/悬停）的中性玻璃底色。
+       自定义底图或透明玻璃模式下不再用由底色压暗的实色，改用干净的半透明白色叠层；
+       其他主题沿用 controlHigh / controlHover / surface，行为不变。 */
+    readonly property bool glassControls: hasCustomBackdrop || frostedWindowClear
+    readonly property color glassFill: glassControls
+                                         ? (dark ? Qt.rgba(1, 1, 1, 0.085) : Qt.rgba(1, 1, 1, 0.55))
+                                         : controlHigh
+    readonly property color glassFillHover: glassControls
+                                            ? (dark ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.74))
+                                            : controlHover
+    readonly property color glassHover: glassControls
+                                        ? (dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.28))
+                                        : surface
+    readonly property color glassSelected: glassControls
+                                           ? (dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.48))
+                                           : controlHigh
     /* 原生窗口模糊状态键：底色、开关、透明度和半径变化时通知原生后端更新。 */
     readonly property string nativeEffectKey: [themeMode, customFrostedEnabled, hasCustomBackdrop,
                                                 customBackgroundOpacity, customBackgroundBlur,
