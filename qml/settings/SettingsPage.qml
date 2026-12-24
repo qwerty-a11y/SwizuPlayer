@@ -34,10 +34,12 @@ Item {
     function setCustomFrostedEnabled(on) {
         if (Constants.customFrostedEnabled === on)
             return;
-        Constants.customFrostedEnabled = on;
-        /* 第一次开启给一个能看出玻璃层次的默认半径；用户仍可拖到 0。 */
+        /* 先准备模糊半径，再打开毛玻璃：让 MultiEffect 在仍处于隐藏状态时完成
+           blurEnabled / blur 的管线切换，与重启恢复时的属性顺序一致。
+           反过来先显示再首次启用 blur，子项不会生效，必须把半径拨到 0 再调回来。 */
         if (on && Constants.customBackgroundBlur < 0.5)
             Constants.customBackgroundBlur = 24;
+        Constants.customFrostedEnabled = on;
         themeSaveTimer.restart();
     }
     function setCustomBackgroundOpacity(v) {

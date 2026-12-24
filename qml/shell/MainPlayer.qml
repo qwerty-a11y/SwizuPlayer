@@ -130,17 +130,10 @@ Item {
     }
 
 
-    /* 全窗唯一的隐藏蒙版层：所有 GlassPanel 只在这里登记形状，蒙版随滚动实时移动。
-       毛玻璃开启时由 Loader 新建整层（layer 从创建起就启用，等价于重启后的初始状态）；
-       关闭时销毁整层，随之释放与窗口同尺寸的 GPU 蒙版纹理。这样既保留按需分配内存，
-       又避开在已有对象上运行时切换 layer.enabled 导致 MultiEffect 蒙版不生效的问题。 */
-    Loader {
+    /* 全窗唯一的隐藏蒙版层：所有 GlassPanel 只在这里登记形状，蒙版随滚动实时移动。 */
+    GlassMaskLayer {
         id: glassMask
         anchors.fill: parent
-        active: Constants.frostedSurfaceActive
-        sourceComponent: Component {
-            GlassMaskLayer { anchors.fill: parent }
-        }
     }
 
     /* 底层场景容器：模态窗口和播放队列的实时磨砂从这里捕获底图、页面、播放条等真实画面。
@@ -182,7 +175,7 @@ Item {
         id: frostedBackdrop
         anchors.fill: parent
         source: backdropSource
-        visible: Constants.hasCustomBackdrop && Constants.frostedSurfaceActive && glassMask.item !== null
+        visible: Constants.hasCustomBackdrop && Constants.frostedSurfaceActive
                  && Constants.customBackgroundOpacity > 0.001
         opacity: Constants.customBackgroundOpacity
         autoPaddingEnabled: false
@@ -191,7 +184,7 @@ Item {
         blurMax: Constants.customBackgroundBlurQualityMax
         blurMultiplier: Math.max(0.0, Constants.customBackgroundBlur / Constants.customBackgroundBlurQualityMax - 1.0)
         maskEnabled: true
-        maskSource: glassMask.item
+        maskSource: glassMask
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
     }
@@ -204,9 +197,9 @@ Item {
         visible: Constants.hasCustomBackdrop && Constants.customBackgroundOpacity > 0.001
         opacity: Constants.customBackgroundOpacity
         autoPaddingEnabled: false
-        maskEnabled: Constants.frostedSurfaceActive && glassMask.item !== null
-        maskInverted: Constants.frostedSurfaceActive && glassMask.item !== null
-        maskSource: glassMask.item
+        maskEnabled: Constants.frostedSurfaceActive
+        maskInverted: Constants.frostedSurfaceActive
+        maskSource: glassMask
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
     }
