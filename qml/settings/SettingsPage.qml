@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import SwizuPlayer
 
-/*! 设置 */
+/*! 设置 —— 方案 A：双栏工作台。左侧分类导航，右侧分组卡片；只保留标题、控件与必要的状态文字。 */
 Item {
     id: root
 
@@ -82,107 +82,341 @@ Item {
     readonly property real pad: Constants.pagePadding
     readonly property real contentWidth: width - pad * 2
 
-    /* 选项卡：主程序固定页 + 每个声明了设置项的插件各占一页 */
+    /* 选项卡：主程序固定 0～5 页 + 每个声明了设置项的插件各占一页 */
     property int currentTab: 0
+    property string searchText: ""
 
     readonly property var pluginTabs: Plugins.settingOwners()
-    readonly property int pluginTabBase: 6          // 主程序固定六页，插件页追加在后面
+    readonly property int pluginTabBase: 6
 
-    readonly property var tabTitles: {
-        var titles = ["播放", "音频输出", "外观", "音量均衡", "存储", "关于"];
-        for (var i = 0; i < pluginTabs.length; ++i)
-            titles.push(Plugins.displayName(pluginTabs[i]));
-        return titles;
+    /* 左侧导航：分组 + 可搜索标题/关键词 */
+    readonly property var navGroups: {
+        var groups = [
+            { title: "播放", items: [
+                { tab: 0, title: "播放", icon: "equalizer", keywords: "播放 无缝 预载 统一格式 声道 淡入淡出 采样率 位深" },
+                { tab: 1, title: "音频输出", icon: "devices", keywords: "音频 输出 后端 设备 pulseaudio alsa wasapi 扬声器 耳机 默认" },
+                { tab: 3, title: "音量均衡", icon: "volume", keywords: "音量 均衡 响度 lufs 偏移 目标 不削波 明细 固定值 自动" }
+            ] },
+            { title: "个性化", items: [
+                { tab: 2, title: "外观", icon: "palette", keywords: "外观 主题 深色 浅色 跟随系统 自定义 背景图 毛玻璃 模糊 半径 不透明度 前景色 背景色 颜色 配色" }
+            ] }
+        ];
+        if (pluginTabs.length > 0) {
+            var pluginItems = [];
+            for (var i = 0; i < pluginTabs.length; ++i) {
+                var id = pluginTabs[i];
+                pluginItems.push({ tab: pluginTabBase + i, title: Plugins.displayName(id), icon: "note",
+                                   keywords: id + " 插件 " + Plugins.displayName(id) + " midi 音色库 合成 缓冲 插值 混响 合唱 复音" });
+            }
+            groups.push({ title: "格式插件", items: pluginItems });
+        }
+        groups.push({ title: "数据", items: [
+            { tab: 4, title: "存储与备份", icon: "folder", keywords: "存储 导入 递归 子目录 检查 音乐库 查重 重复 特征 指纹 备份 导出" },
+            { tab: 5, title: "关于", icon: "info", keywords: "关于 版本 开源 许可 github gpl 声明" }
+        ] });
+        return groups;
     }
 
+    readonly property var visibleGroups: {
+        var q = root.searchText;
+        var out = [];
+        for (var g = 0; g < root.navGroups.length; ++g) {
+            var group = root.navGroups[g];
+            var items = [];
+            for (var i = 0; i < group.items.length; ++i) {
+                var it = group.items[i];
+                if (q.length === 0 || it.title.toLowerCase().indexOf(q) >= 0 || it.keywords.toLowerCase().indexOf(q) >= 0)
+                    items.push(it);
+            }
+            if (items.length > 0)
+                out.push({ title: group.title, items: items });
+        }
+        return out;
+    }
+
+    function selectTab(tab) {
+        root.currentTab = tab;
+        contentFlick.contentY = 0;
+    }
+
+    component PageHeading: Item {
+        property string title: ""
+        width: parent ? parent.width : 0
+        height: 28
+        Txt {
+            anchors.left: parent.left
+            anchors.leftMargin: 2
+            anchors.verticalCenter: parent.verticalCenter
+            text: parent.title
+            font.pixelSize: Constants.fsH2
+            font.weight: Font.DemiBold
+            font.letterSpacing: 0.2
+        }
+    }
+
+    /* ── 顶栏：标题 + 搜索（过滤左侧导航） ── */
+    Item {
+        id: header
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.leftMargin: root.pad + 4
+        anchors.rightMargin: root.pad + 4
+        anchors.topMargin: 24
+        height: 44
+
+        Txt {
+            anchors.left: parent.left
+            anchors.leftMargin: 2
+            anchors.verticalCenter: parent.verticalCenter
+            text: "设置"
+            font.pixelSize: Constants.fsH1
+            font.weight: Font.DemiBold
+            font.letterSpacing: 0.5
+        }
+
+        Rectangle {
+            id: searchBox
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: 250
+            height: 36
+            radius: Constants.radiusM
+            color: Constants.controlHigh
+            border.width: 1
+            border.color: searchInput.activeFocus ? Constants.accent : Constants.line
+
+            IconGlyph {
+                id: searchIcon
+                anchors.left: parent.left
+                anchors.leftMargin: 11
+                anchors.verticalCenter: parent.verticalCenter
+                name: "search"
+                size: 16
+                color: Constants.inkMuted
+            }
+
+            TextInput {
+                id: searchInput
+                anchors.left: searchIcon.right
+                anchors.leftMargin: 8
+                anchors.right: searchClear.left
+                anchors.rightMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                verticalAlignment: TextInput.AlignVCenter
+                color: Constants.ink
+                font.family: Constants.fontFamily
+                font.pixelSize: Constants.fsSmall
+                selectByMouse: true
+                clip: true
+                selectionColor: Constants.withAlpha(Constants.accent, 0.4)
+                selectedTextColor: Constants.ink
+                placeholderText: "搜索设置项…"
+                placeholderTextColor: Constants.inkFaint
+                onTextChanged: root.searchText = text.trim().toLowerCase()
+                Keys.onEscapePressed: function(event) {
+                    text = "";
+                    event.accepted = true;
+                }
+                onAccepted: {
+                    const groups = root.visibleGroups;
+                    if (groups.length > 0 && groups[0].items.length > 0)
+                        root.selectTab(groups[0].items[0].tab);
+                }
+            }
+
+            Item {
+                id: searchClear
+                visible: searchInput.text.length > 0
+                anchors.right: parent.right
+                anchors.rightMargin: 6
+                anchors.verticalCenter: parent.verticalCenter
+                width: 24
+                height: 24
+
+                IconGlyph {
+                    anchors.centerIn: parent
+                    name: "close"
+                    size: 13
+                    color: searchClearMouse.containsMouse ? Constants.ink : Constants.inkMuted
+                }
+                MouseArea {
+                    id: searchClearMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        searchInput.text = "";
+                        searchInput.forceActiveFocus();
+                    }
+                }
+            }
+        }
+    }
+
+    /* ── 左侧二级导航 ── */
+    Column {
+        id: navColumn
+        anchors.left: parent.left
+        anchors.leftMargin: root.pad + 4
+        anchors.top: header.bottom
+        anchors.topMargin: 18
+        width: 196
+        spacing: 18
+
+        Repeater {
+            model: root.visibleGroups
+
+            delegate: Column {
+                id: navGroupColumn
+                readonly property var groupData: modelData
+                width: navColumn.width
+                spacing: 2
+
+                Item {
+                    width: parent.width
+                    height: 24
+
+                    Txt {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: navGroupColumn.groupData.title
+                        font.pixelSize: Constants.fsTiny
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 1.4
+                        color: Constants.inkFaint
+                    }
+                }
+
+                Repeater {
+                    model: navGroupColumn.groupData.items
+
+                    delegate: Rectangle {
+                        id: navItem
+                        readonly property bool active: root.currentTab === modelData.tab
+
+                        width: navGroupColumn.width
+                        height: 38
+                        radius: Constants.radiusS + 4
+                        color: active ? Constants.withAlpha(Constants.accent, 0.16)
+                                      : (navMouse.containsMouse ? Constants.controlHover : "transparent")
+                        Behavior on color { ColorAnimation { duration: 110 } }
+
+                        Rectangle {
+                            visible: parent.active
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 3
+                            height: 18
+                            radius: 1.5
+                            color: Constants.accent
+                        }
+
+                        Row {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 10
+
+                            IconGlyph {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: modelData.icon
+                                size: 17
+                                color: navItem.active ? Constants.accent : Constants.inkMuted
+                            }
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 27
+                                text: modelData.title
+                                font.pixelSize: Constants.fsBody
+                                font.weight: navItem.active ? Font.DemiBold : Font.Normal
+                                color: navItem.active ? Constants.ink : Constants.inkSoft
+                            }
+                        }
+
+                        MouseArea {
+                            id: navMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.selectTab(modelData.tab)
+                        }
+                    }
+                }
+            }
+        }
+
+        Txt {
+            visible: root.visibleGroups.length === 0
+            width: parent.width
+            text: "没有匹配的设置项"
+            font.pixelSize: Constants.fsSmall
+            color: Constants.inkFaint
+            wrapMode: Text.WordWrap
+        }
+    }
+
+    Row {
+        anchors.left: parent.left
+        anchors.leftMargin: root.pad + 14
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Constants.playerHeight + 18
+        spacing: 7
+
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 5
+            height: 5
+            radius: 2.5
+            color: Constants.accent
+            opacity: 0.8
+        }
+        Txt {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "更改自动保存"
+            font.pixelSize: Constants.fsTiny
+            color: Constants.inkFaint
+        }
+    }
+
+    /* ── 右侧内容 ── */
     Flickable {
-        anchors.fill: parent
+        id: contentFlick
+        anchors.left: navColumn.right
+        anchors.leftMargin: 26
+        anchors.right: parent.right
+        anchors.rightMargin: root.pad + 4
+        anchors.top: header.bottom
+        anchors.topMargin: 18
+        anchors.bottom: parent.bottom
         clip: true
         contentWidth: width
-        contentHeight: body.height + root.pad * 2 + Constants.playerHeight
+        contentHeight: pagesColumn.height + Constants.playerHeight + root.pad + 16
         boundsBehavior: Flickable.StopAtBounds
+
         ScrollBar.vertical: AppScrollBar {
-            /* 轨道到播放条上沿前 6px 为止，不再伸到半透明播放条后面。 */
             trackBottomMargin: Constants.playerHeight + 6
         }
 
         Column {
-            id: body
-            x: root.pad
-            y: root.pad
-            width: root.contentWidth
-            spacing: 18
+            id: pagesColumn
+            width: contentFlick.width
+            spacing: 14
 
-            Item {
-                width: body.width
-                height: 62
-
-                Txt {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "设置"
-                    font.pixelSize: Constants.fsH1
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 0.5
-                }
-            }
-
-            /* 选项卡条 */
-            Row {
-                spacing: 6
-
-                Repeater {
-                    model: root.tabTitles
-
-                    delegate: Rectangle {
-                        readonly property bool active: root.currentTab === index
-
-                        height: 32
-                        width: tabLabel.implicitWidth + 30
-                        radius: Constants.radiusS + 2
-                        color: active ? Constants.accent : Constants.controlHigh
-                        border.width: 1
-                        border.color: active ? Constants.accent : Constants.line
-
-                        Txt {
-                            id: tabLabel
-                            anchors.centerIn: parent
-                            text: modelData
-                            font.pixelSize: Constants.fsSmall
-                            color: parent.active ? Constants.accentInk : Constants.ink
-                        }
-
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: root.currentTab = index
-                        }
-                    }
-                }
-            }
-
-            /* ── 播放 ── */
-            GlassPanel {
+            /* ══ 播放 ══ */
+            Column {
                 visible: root.currentTab === 0
-                width: body.width
-                height: playCard.height + 36
-                radius: Constants.radiusL
-                color: Constants.surface
+                width: pagesColumn.width
+                spacing: 14
 
-                Column {
-                    id: playCard
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 18
-                    spacing: 6
+                PageHeading { title: "播放" }
 
-                    Row {
-                        height: 26
-                        spacing: 9
-
-                        IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "equalizer"; size: 17; color: Constants.accent }
-                        Txt { anchors.verticalCenter: parent.verticalCenter; text: "播放"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
-                    }
+                SettingsCard {
+                    title: "播放体验"
+                    icon: "equalizer"
 
                     SettingRow {
                         width: parent.width
@@ -196,23 +430,10 @@ Item {
                         }
                     }
 
-                    /* 采样率与位深不设选项：共享模式下输出规格由设备混音格式唯一决定，
-                       给了也只是摆设。这里如实说明，只保留还有意义的声道数。 */
-                    Txt {
-                        width: parent.width
-                        visible: Player.gaplessMode === Constants.GaplessMode.UnifyFormat
-                        text: "统一模式下所有曲目都按设备支持的最高音质输出：采样率与位深取设备混音格式，"
-                            + "源文件之间的差异由内置重采样器转换。"
-                        font.pixelSize: Constants.fsSmall
-                        color: Constants.inkMuted
-                        wrapMode: Text.WordWrap
-                        elide: Text.ElideNone
-                    }
-
                     SettingRow {
+                        visible: Player.gaplessMode === Constants.GaplessMode.UnifyFormat
                         width: parent.width
                         title: "目标声道数"
-                        visible: Player.gaplessMode === Constants.GaplessMode.UnifyFormat
 
                         Segmented {
                             options: ["设备", "单声道", "立体声"]
@@ -246,29 +467,17 @@ Item {
                 }
             }
 
-            /* ── 音频输出 ── */
-            GlassPanel {
+            /* ══ 音频输出 ══ */
+            Column {
                 visible: root.currentTab === 1
-                width: body.width
-                height: outCard.height + 36
-                radius: Constants.radiusL
-                color: Constants.surface
+                width: pagesColumn.width
+                spacing: 14
 
-                Column {
-                    id: outCard
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 18
-                    spacing: 6
+                PageHeading { title: "音频输出" }
 
-                    Row {
-                        height: 26
-                        spacing: 9
-
-                        IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "devices"; size: 17; color: Constants.accent }
-                        Txt { anchors.verticalCenter: parent.verticalCenter; text: "音频输出"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
-                    }
+                SettingsCard {
+                    title: "输出"
+                    icon: "devices"
 
                     /* Linux 可选输出后端；其他平台由各自固定后端提供，不显示该选项。 */
                     SettingRow {
@@ -287,16 +496,6 @@ Item {
                                     Player.audioBackend = ids[i];
                             }
                         }
-                    }
-
-                    Txt {
-                        width: parent.width
-                        visible: Qt.platform.os === "linux"
-                        text: "选择系统层音频后端；切换会立即重建当前输出。"
-                        font.pixelSize: Constants.fsSmall
-                        color: Constants.inkMuted
-                        wrapMode: Text.WordWrap
-                        elide: Text.ElideNone
                     }
 
                     SettingRow {
@@ -429,236 +628,150 @@ Item {
                 }
             }
 
-            /* ── 格式插件声明的设置 ── */
-            Repeater {
-                model: Plugins.settingOwners()
+            /* ══ 外观 ══ */
+            Column {
+                visible: root.currentTab === 2
+                width: pagesColumn.width
+                spacing: 14
 
-                delegate: GlassPanel {
-                    id: pluginCard
-                    visible: root.currentTab === root.pluginTabBase + index
+                PageHeading { title: "外观" }
 
-                    readonly property string pluginId: modelData
-                    property var items: Plugins.settings(pluginId)
+                SettingsCard {
+                    title: "主题"
+                    icon: "palette"
 
-                    function enumValues(options) {
-                        if (!options || options.length === 0)
-                            return [];
-                        var parts = options.split("|");
-                        var out = [];
-                        for (var i = 0; i < parts.length; ++i)
-                            out.push(parseInt(parts[i].split(":")[0], 10));
-                        return out;
-                    }
-
-                    function enumLabels(options) {
-                        if (!options || options.length === 0)
-                            return [];
-                        var parts = options.split("|");
-                        var out = [];
-                        for (var i = 0; i < parts.length; ++i) {
-                            var named = parts[i].split(":");
-                            out.push(named.length > 1 ? named[1] : named[0]);
-                        }
-                        return out;
-                    }
-
-                    Connections {
-                        target: Plugins
-                        function onSettingsChanged(id) {
-                            if (id === pluginCard.pluginId)
-                                pluginCard.items = Plugins.settings(pluginCard.pluginId);
-                        }
-                    }
-
-                    width: body.width
-                    height: pluginBody.height + 36
-                    radius: Constants.radiusL
-                    color: Constants.surface
-
-                    Column {
-                        id: pluginBody
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 18
-                        spacing: 6
-
-                        Row {
-                            height: 26
-                            spacing: 9
-
-                            IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "note"; size: 17; color: Constants.accent }
-                            Txt { anchors.verticalCenter: parent.verticalCenter; text: Plugins.displayName(pluginCard.pluginId); font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
-                        }
+                    Row {
+                        id: themeRow
+                        width: parent.width
+                        spacing: 12
 
                         Repeater {
-                            model: pluginCard.items
+                            model: ["深色", "浅色", "跟随系统", "自定义"]
 
-                            delegate: SettingRow {
-                                readonly property var spec: modelData
+                            delegate: Rectangle {
+                                id: themeTile
+                                readonly property bool active: Constants.themeMode === index
+                                readonly property color pvBg: index === 0 ? Constants.presetDarkBackground
+                                                             : index === 1 ? Constants.presetLightBackground
+                                                             : index === 2 ? Constants.presetDarkBackground
+                                                             : Constants.customBackgroundColor
+                                readonly property color pvInk: index === 0 ? Constants.presetDarkForeground
+                                                             : index === 1 ? Constants.presetLightForeground
+                                                             : index === 2 ? Constants.presetDarkForeground
+                                                             : Constants.customForegroundColor
+                                readonly property color pvSide: index === 1 ? "#E9EEF6"
+                                                             : index === 3 ? Constants.withAlpha(Constants.customForegroundColor, 0.18)
+                                                             : "#111827"
 
-                                width: pluginBody.width
-                                title: spec.label
+                                width: (themeRow.width - themeRow.spacing * 3) / 4
+                                height: 106
+                                radius: Constants.radiusM + 2
+                                color: active ? Constants.withAlpha(Constants.accent, 0.10)
+                                              : (themeMouse.containsMouse ? Constants.controlHover : Constants.controlHigh)
+                                border.width: active ? 2 : 1
+                                border.color: active ? Constants.accent : Constants.line
 
-                                Row {
-                                    spacing: 8
+                                Rectangle {
+                                    x: 8
+                                    y: 8
+                                    width: parent.width - 16
+                                    height: 64
+                                    radius: 8
+                                    clip: true
+                                    color: themeTile.pvBg
+                                    border.width: 1
+                                    border.color: Constants.withAlpha(Constants.ink, 0.08)
 
-                                    /* INT / DOUBLE / STRING */
                                     Rectangle {
-                                        visible: spec.type === 0 || spec.type === 1 || spec.type === 4
-                                        width: 96
-                                        height: 30
-                                        radius: Constants.radiusS + 2
-                                        color: Constants.controlHigh
-                                        border.width: 1
-                                        border.color: specInput.activeFocus ? Constants.accent : Constants.line
-
-                                        TextInput {
-                                            id: specInput
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 8
-                                            anchors.rightMargin: 8
-                                            verticalAlignment: TextInput.AlignVCenter
-                                            color: Constants.ink
-                                            font.family: Constants.fontFamily
-                                            font.pixelSize: Constants.fsSmall
-                                            selectByMouse: true
-                                            clip: true
-                                            text: spec.value
-                                            onEditingFinished: Plugins.setSetting(pluginCard.pluginId, spec.key, text)
-                                        }
+                                        visible: index === 2
+                                        anchors.right: parent.right
+                                        width: parent.width / 2
+                                        height: parent.height
+                                        color: Constants.presetLightBackground
                                     }
-
-                                    /* ENUM */
-                                    Segmented {
-                                        visible: spec.type === 3
-                                        small: true
-                                        options: pluginCard.enumLabels(spec.options)
-                                        currentIndex: Math.max(0, pluginCard.enumValues(spec.options).indexOf(parseInt(spec.value, 10)))
-                                        onActivated: function(i) {
-                                            Plugins.setSetting(pluginCard.pluginId, spec.key,
-                                                                 pluginCard.enumValues(spec.options)[i]);
-                                        }
-                                    }
-
-                                    /* BOOL */
-                                    ToggleSwitch {
-                                        visible: spec.type === 2
-                                        checked: spec.value === "1"
-                                        onToggled: function(v) { Plugins.setSetting(pluginCard.pluginId, spec.key, v ? 1 : 0); }
-                                    }
-
-                                    /* PATH */
                                     Rectangle {
-                                        visible: spec.type === 5
-                                        width: 200
-                                        height: 30
-                                        radius: Constants.radiusS + 2
-                                        color: Constants.controlHigh
-                                        border.width: 1
-                                        border.color: Constants.line
-
-                                        Txt {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 10
-                                            anchors.rightMargin: 10
-                                            text: spec.value.length > 0 ? spec.value : "未设置"
-                                            font.pixelSize: Constants.fsSmall
-                                            color: spec.value.length > 0 ? Constants.ink : Constants.inkMuted
-                                        }
-
-                                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            onClicked: {
-                                                pluginFileDialog.pluginId = pluginCard.pluginId;
-                                                pluginFileDialog.settingKey = spec.key;
-                                                pluginFileDialog.nameFilters = spec.filter.length > 0
-                                                        ? [spec.filter] : ["所有文件 (*)"];
-                                                pluginFileDialog.open();
-                                            }
-                                        }
+                                        width: parent.width * 0.27
+                                        height: parent.height
+                                        color: themeTile.pvSide
+                                    }
+                                    Rectangle {
+                                        x: parent.width * 0.36
+                                        y: 13
+                                        width: parent.width * 0.26
+                                        height: 5
+                                        radius: 2.5
+                                        color: themeTile.pvInk
+                                        opacity: 0.9
+                                    }
+                                    Rectangle {
+                                        x: parent.width * 0.36
+                                        y: 25
+                                        width: parent.width * 0.44
+                                        height: 4
+                                        radius: 2
+                                        color: themeTile.pvInk
+                                        opacity: 0.32
+                                    }
+                                    Rectangle {
+                                        x: parent.width * 0.36
+                                        y: 35
+                                        width: parent.width * 0.32
+                                        height: 4
+                                        radius: 2
+                                        color: themeTile.pvInk
+                                        opacity: 0.32
+                                    }
+                                    Rectangle {
+                                        x: parent.width * 0.36
+                                        y: 46
+                                        width: parent.width * 0.5
+                                        height: 10
+                                        radius: 4
+                                        color: themeTile.pvInk
+                                        opacity: 0.85
                                     }
                                 }
-                            }
-                        }
 
-                        /* MIDI 是独立格式插件，相关许可只随其设置页展示，不混入本体关于页 */
-                        Column {
-                            visible: pluginCard.pluginId === "midi"
-                            width: pluginBody.width
-                            spacing: 8
+                                Txt {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 3
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 8
+                                    text: modelData
+                                    font.pixelSize: Constants.fsSmall
+                                    font.weight: themeTile.active ? Font.DemiBold : Font.Normal
+                                    color: themeTile.active ? Constants.ink : Constants.inkMuted
+                                }
+                                IconGlyph {
+                                    visible: themeTile.active
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 9
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 8
+                                    name: "check"
+                                    size: 14
+                                    color: Constants.accent
+                                }
 
-                            Rectangle {
-                                width: parent.width
-                                height: 1
-                                color: Constants.lineSoft
-                            }
-
-                            Txt {
-                                width: parent.width
-                                text: "MIDI 开源组件声明"
-                                font.pixelSize: Constants.fsBody
-                                font.weight: Font.DemiBold
-                            }
-
-                            Txt {
-                                width: parent.width
-                                text: "MIDI 支持由独立格式插件提供，使用了以下开源组件：\n"
-                                    + "• FluidSynth — GNU Lesser General Public License v2.1 or later\n"
-                                    + "• TinyMidiLoader — zlib License\n"
-                                    + "• libsndfile — GNU Lesser General Public License v2.1 or later\n"
-                                    + "• MuseScore General SoundFont — MIT License"
-                                font.pixelSize: Constants.fsSmall
-                                color: Constants.inkMuted
-                                wrapMode: Text.WordWrap
-                                elide: Text.ElideNone
-                                lineHeight: 1.5
+                                MouseArea {
+                                    id: themeMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.activateTheme(index)
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            /* ── 外观 ── */
-            GlassPanel {
-                visible: root.currentTab === 2
-                width: body.width
-                height: lookCard.height + 36
-                radius: Constants.radiusL
-                color: Constants.surface
-
-                Column {
-                    id: lookCard
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 18
-                    spacing: 6
-
-                    Row {
-                        height: 26
-                        spacing: 9
-
-                        IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "palette"; size: 17; color: Constants.accent }
-                        Txt { anchors.verticalCenter: parent.verticalCenter; text: "外观"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
-                    }
+                /* 自定义主题设置：只在主题为「自定义」时出现 */
+                SettingsCard {
+                    visible: Constants.themeMode === 3
+                    title: "背景与毛玻璃"
+                    icon: "settings"
 
                     SettingRow {
-                        width: parent.width
-                        title: "主题"
-
-                        Segmented {
-                            options: ["深色", "浅色", "跟随系统", "自定义"]
-                            currentIndex: Constants.themeMode
-                            small: true
-                            onActivated: function(i) { root.activateTheme(i); }
-                        }
-                    }
-
-                    /* ── 自定义主题：背景图 + 前景色 + 背景色 ── */
-                    SettingRow {
-                        visible: Constants.themeMode === 3
                         width: parent.width
                         title: "背景图"
 
@@ -722,12 +835,11 @@ Item {
                     }
 
                     SettingRow {
-                        visible: Constants.themeMode === 3
                         width: parent.width
                         title: "毛玻璃"
                         subtitle: (!Constants.hasCustomBackdrop && !Platform.blurAvailable)
                                   ? Platform.blurUnavailableReason
-                                  : "开启后可能影响性能"
+                                  : ""
 
                         ToggleSwitch {
                             enabled: Constants.hasCustomBackdrop || Platform.blurAvailable
@@ -770,9 +882,9 @@ Item {
                     }
 
                     SettingRow {
-                        visible: Constants.themeMode === 3
                         width: parent.width
                         title: "前景色"
+
                         ThemeColorField {
                             value: Constants.customForegroundColor
                             onPicked: function(c) { root.setCustomForeground(c); }
@@ -780,326 +892,28 @@ Item {
                     }
 
                     SettingRow {
-                        visible: Constants.themeMode === 3
                         width: parent.width
                         title: "背景色"
+
                         ThemeColorField {
                             value: Constants.customBackgroundColor
                             onPicked: function(c) { root.setCustomBackground(c); }
                         }
                     }
-
                 }
             }
 
-            /* ── 存储 ── */
-            GlassPanel {
-                visible: root.currentTab === 4
-                width: body.width
-                height: storeCard.height + 36
-                radius: Constants.radiusL
-                color: Constants.surface
-
-                Column {
-                    id: storeCard
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 18
-                    spacing: 6
-
-                    Row {
-                        height: 26
-                        spacing: 9
-
-                        IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "folder"; size: 17; color: Constants.accent }
-                        Txt { anchors.verticalCenter: parent.verticalCenter; text: "存储"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
-                    }
-
-                    SettingRow {
-                        width: parent.width
-                        title: "导入时递归子目录"
-
-                        ToggleSwitch {
-                            checked: Ui.recursiveScan
-                            onToggled: function(v) { Ui.recursiveScan = v; }
-                        }
-                    }
-
-                    /* 曲目检查并入存储页：导入、扫描与文件体检统一在这里管理 */
-                    Column {
-                        width: parent.width
-                        spacing: 10
-
-                        Item { width: 1; height: 8 }
-
-                        Row {
-                            height: 26
-                            spacing: 9
-
-                            IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 17; color: Constants.accent }
-                            Txt { anchors.verticalCenter: parent.verticalCenter; text: "音乐库文件检查"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
-                        }
-
-                        Txt {
-                            width: parent.width
-                            text: "逐个检查音乐库曲目登记的每一条存放路径。有多个位置的文件会依次核对；"
-                                + "一个副本都找不到的曲目与至少还有一个可用副本的曲目分开列出，并可选择文件或文件夹自动补齐、更新单个条目、清理失效路径或移除不可用曲目。"
-                            font.pixelSize: Constants.fsSmall
-                            color: Constants.inkMuted
-                            wrapMode: Text.WordWrap
-                            lineHeight: 1.4
-                        }
-
-                        SettingRow {
-                            width: parent.width
-                            title: "检查音乐库中音乐的可用性"
-                            subtitle: Health.hasReport ? Health.lastSummary : "尚未检查"
-
-                            Rectangle {
-                                width: 132
-                                height: 34
-                                radius: Constants.radiusS + 2
-                                color: checkHover.hovered && !Health.checking ? Constants.accentHover : Constants.accent
-                                opacity: Health.checking ? 0.55 : 1.0
-
-                                Txt {
-                                    anchors.centerIn: parent
-                                    text: Health.checking ? "正在检查…" : "一键检查"
-                                    font.pixelSize: Constants.fsSmall
-                                    font.weight: Font.DemiBold
-                                    color: Constants.accentInk
-                                }
-                                HoverHandler { id: checkHover; cursorShape: Qt.PointingHandCursor }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    enabled: !Health.checking
-                                    onClicked: {
-                                        Health.check();
-                                        root.healthRequested();
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    /* 音乐特征查重：可选，默认关闭；识别结果只读，清理走受控回收站流程。 */
-                    Column {
-                        width: parent.width
-                        spacing: 10
-
-                        Item { width: 1; height: 8 }
-
-                        Row {
-                            height: 26
-                            spacing: 9
-
-                            IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 17; color: Constants.accent }
-                            Txt { anchors.verticalCenter: parent.verticalCenter; text: "音乐特征查重"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
-                        }
-
-                        Txt {
-                            width: parent.width
-                            text: "可选功能，默认关闭。开启后导入音乐时会逐首与本机声学指纹库严格比对，命中同一音乐则并入已有曲目的路径列表；关闭时仍会把字节相同的重复文件加入同一路径列表，并可在重复列表中查看。"
-                                + "只认完整解码时长相差小于 2 秒且整曲特征严格相似的录音；同一条目内若有不匹配的路径，会单独提醒试听核实并允许拆分，不自动判为不同音乐。"
-                                + "首次开启需要为全库建立指纹并比对，可能较慢；之后复用已有指纹。全程不联网，不自动删除或修改音频。"
-                            font.pixelSize: Constants.fsSmall
-                            color: Constants.inkMuted
-                            wrapMode: Text.WordWrap
-                            lineHeight: 1.4
-                        }
-
-                        SettingRow {
-                            width: parent.width
-                            title: "启用音乐特征查重"
-                            subtitle: {
-                                if (Duplicate.importMerging)
-                                    return "正在比对导入音乐特征 " + Math.min(Duplicate.importDone, Duplicate.importTotal) + " / " + Duplicate.importTotal;
-                                if (Duplicate.scanning) {
-                                    if (Duplicate.stage === "comparing")
-                                        return "正在全库比对 " + Duplicate.compared + " / " + Duplicate.compareTotal;
-                                    return "正在分析 " + Duplicate.analyzed + " / " + Duplicate.analyzeTotal;
-                                }
-                                if (Duplicate.cleanupRunning)
-                                    return "正在执行清理…";
-                                if (Duplicate.groups.length > 0)
-                                    return "发现 " + Duplicate.groups.length + " 组重复音乐";
-                                if (Duplicate.mismatches.length > 0)
-                                    return "有 " + Duplicate.mismatches.length + " 条路径待试听核实";
-                                if (Duplicate.fingerprintFailureCount > 0)
-                                    return Duplicate.fingerprintFailureCount + " 条音频无法分析特征，已跳过；可在重复列表查看原因或重试";
-                                return Duplicate.enabled ? "已开启，尚未发现严格匹配的重复组" : "默认关闭，不占用后台线程";
-                            }
-
-                            ToggleSwitch {
-                                checked: Duplicate.enabled
-                                onToggled: function(v) { Duplicate.enabled = v; }
-                            }
-                        }
-
-                        Row {
-                            spacing: 10
-
-                            Rectangle {
-                                width: 148
-                                height: 32
-                                radius: Constants.radiusS + 2
-                                color: scanHover.hovered && !Duplicate.busy ? Constants.accentHover : Constants.accent
-                                opacity: Duplicate.enabled && !Duplicate.busy ? 1.0 : 0.5
-                                Txt { anchors.centerIn: parent; text: "开始全盘查重"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.accentInk }
-                                HoverHandler { id: scanHover; cursorShape: Qt.PointingHandCursor }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    enabled: Duplicate.enabled && !Duplicate.busy
-                                    onClicked: Duplicate.startScan()
-                                }
-                            }
-
-                            Rectangle {
-                                width: 132
-                                height: 32
-                                radius: Constants.radiusS + 2
-                                color: resultHover.hovered ? Constants.controlHover : Constants.controlHigh
-                                border.width: 1
-                                border.color: Constants.line
-                                opacity: 1.0
-                                Txt { anchors.centerIn: parent; text: "查看重复列表 (" + Duplicate.groups.length + ")"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
-                                HoverHandler { id: resultHover; cursorShape: Qt.PointingHandCursor }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    /* 没有重复组时也允许打开：可能仍有待试听核实或无法分析特征的路径。 */
-                                    enabled: true
-                                    onClicked: root.duplicateRequested()
-                                }
-                            }
-
-                            Rectangle {
-                                width: 112
-                                height: 32
-                                radius: Constants.radiusS + 2
-                                color: clearHover.hovered ? Constants.controlHover : Constants.controlHigh
-                                border.width: 1
-                                border.color: Constants.line
-                                opacity: !Duplicate.busy && Duplicate.enabled ? 1.0 : 0.5
-                                Txt { anchors.centerIn: parent; text: "清除查重数据"; font.pixelSize: Constants.fsSmall; color: Constants.inkMuted }
-                                HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    enabled: !Duplicate.busy && Duplicate.enabled
-                                    onClicked: Duplicate.clearFingerprintCache()
-                                }
-                            }
-                        }
-                    }
-
-                    /* 整体备份：数据库 + 音乐库全部音频，仅存储（不压缩）打包 */
-                    Column {
-                        width: parent.width
-                        spacing: 10
-
-                        Item { width: 1; height: 8 }
-
-                        Row {
-                            height: 26
-                            spacing: 9
-
-                            IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "download"; size: 17; color: Constants.accent }
-                            Txt { anchors.verticalCenter: parent.verticalCenter; text: "所有数据备份"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
-                        }
-
-                        Txt {
-                            width: parent.width
-                            text: "把音乐库内的全部音乐和数据库本身打包为仅存储（不压缩）的 ZIP，包含曲目信息、歌单、歌词、封面与均衡数据。"
-                                + "导入时会与当前数据库合并；同一首曲目元数据不同时可以逐项比较并选择保留当前或使用导入，也可对全部冲突统一选择一种处理方式。"
-                            font.pixelSize: Constants.fsSmall
-                            color: Constants.inkMuted
-                            wrapMode: Text.WordWrap
-                            lineHeight: 1.4
-                        }
-
-                        Row {
-                            spacing: 10
-
-                            Rectangle {
-                                width: 136
-                                height: 34
-                                radius: Constants.radiusS + 2
-                                opacity: Backup.busy ? 0.55 : 1.0
-                                color: exportHover.hovered && !Backup.busy ? Constants.accentHover : Constants.accent
-
-                                Txt {
-                                    anchors.centerIn: parent
-                                    text: "导出所有数据…"
-                                    font.pixelSize: Constants.fsSmall
-                                    font.weight: Font.DemiBold
-                                    color: Constants.accentInk
-                                }
-                                HoverHandler { id: exportHover; cursorShape: Qt.PointingHandCursor }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    enabled: !Backup.busy
-                                    onClicked: backupExportDialog.open()
-                                }
-                            }
-
-                            Rectangle {
-                                width: 136
-                                height: 34
-                                radius: Constants.radiusS + 2
-                                opacity: Backup.busy ? 0.55 : 1.0
-                                color: importHover.hovered && !Backup.busy ? Constants.controlHover : Constants.controlHigh
-                                border.width: 1
-                                border.color: Constants.line
-
-                                Txt {
-                                    anchors.centerIn: parent
-                                    text: "导入所有数据…"
-                                    font.pixelSize: Constants.fsSmall
-                                    color: Constants.ink
-                                }
-                                HoverHandler { id: importHover; cursorShape: Qt.PointingHandCursor }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    enabled: !Backup.busy
-                                    onClicked: backupImportDialog.open()
-                                }
-                            }
-
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: Backup.status
-                                visible: text.length > 0
-                                font.pixelSize: Constants.fsSmall
-                                color: Constants.inkMuted
-                            }
-                        }
-                    }
-                }
-            }
-
-            /* ── 音量均衡 ── */
-            GlassPanel {
+            /* ══ 音量均衡 ══ */
+            Column {
                 visible: root.currentTab === 3
-                width: body.width
-                height: loudCard.height + 36
-                radius: Constants.radiusL
-                color: Constants.surface
+                width: pagesColumn.width
+                spacing: 14
 
-                Column {
-                    id: loudCard
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 18
-                    spacing: 6
+                PageHeading { title: "音量均衡" }
 
-                    Row {
-                        height: 26
-                        spacing: 9
-
-                        IconGlyph { anchors.verticalCenter: parent.verticalCenter; name: "equalizer"; size: 17; color: Constants.accent }
-                        Txt { anchors.verticalCenter: parent.verticalCenter; text: "音量均衡"; font.pixelSize: Constants.fsH3; font.weight: Font.DemiBold }
-                    }
+                SettingsCard {
+                    title: "均衡策略"
+                    icon: "volume"
 
                     SettingRow {
                         width: parent.width
@@ -1270,7 +1084,6 @@ Item {
                                 color: Loudness.hasUpper ? Constants.ink : Constants.inkFaint
                             }
 
-
                             Rectangle {
                                 width: 76
                                 height: 30
@@ -1321,57 +1134,234 @@ Item {
                             }
                         }
                     }
-
-                    /* 推荐值下的音量为什么比在线平台小：
-                       那些平台的曲目动态余量本来就被压得很小 */
-                    Txt {
-                        width: parent.width
-                        visible: Loudness.mode !== 0
-                        text: "主流在线音乐平台上的音乐响度峰值普遍可达 0 dBFS、"
-                            + "平均响度在 -10 LUFS 以上，因此这些音乐的音量会明显较大，但相应的音质会降低。"
-                            + "本软件默认提供的固定响度值以及自动模式下计算的响度值以音质优先，为保护音质，音乐音量可能偏低。"
-                        font.pixelSize: Constants.fsSmall
-                        color: Constants.inkFaint
-                        wrapMode: Text.WordWrap
-                        elide: Text.ElideNone
-                        lineHeight: 1.4
-                    }
                 }
             }
 
-            /* ── 关于 ── */
-            GlassPanel {
-                visible: root.currentTab === 5
-                width: body.width
-                height: aboutBody.height + 36
-                radius: Constants.radiusL
-                color: Constants.surface
+            /* ══ 存储与备份 ══ */
+            Column {
+                visible: root.currentTab === 4
+                width: pagesColumn.width
+                spacing: 14
 
-                Column {
-                    id: aboutBody
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 18
-                    spacing: 10
+                PageHeading { title: "存储与备份" }
+
+                SettingsCard {
+                    title: "导入"
+                    icon: "folder"
+
+                    SettingRow {
+                        width: parent.width
+                        title: "导入时递归子目录"
+
+                        ToggleSwitch {
+                            checked: Ui.recursiveScan
+                            onToggled: function(v) { Ui.recursiveScan = v; }
+                        }
+                    }
+                }
+
+                SettingsCard {
+                    title: "音乐库文件检查"
+                    icon: "search"
+
+                    SettingRow {
+                        width: parent.width
+                        title: "检查音乐库中音乐的可用性"
+                        subtitle: Health.hasReport ? Health.lastSummary : "尚未检查"
+
+                        Rectangle {
+                            width: 132
+                            height: 34
+                            radius: Constants.radiusS + 2
+                            color: checkHover.hovered && !Health.checking ? Constants.accentHover : Constants.accent
+                            opacity: Health.checking ? 0.55 : 1.0
+
+                            Txt {
+                                anchors.centerIn: parent
+                                text: Health.checking ? "正在检查…" : "一键检查"
+                                font.pixelSize: Constants.fsSmall
+                                font.weight: Font.DemiBold
+                                color: Constants.accentInk
+                            }
+                            HoverHandler { id: checkHover; cursorShape: Qt.PointingHandCursor }
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: !Health.checking
+                                onClicked: {
+                                    Health.check();
+                                    root.healthRequested();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                /* 音乐特征查重：可选，默认关闭；识别结果只读，清理走受控回收站流程。 */
+                SettingsCard {
+                    title: "音乐特征查重"
+                    icon: "checklist"
+
+                    SettingRow {
+                        width: parent.width
+                        title: "启用音乐特征查重"
+                        subtitle: {
+                            if (Duplicate.importMerging)
+                                return "正在比对导入音乐特征 " + Math.min(Duplicate.importDone, Duplicate.importTotal) + " / " + Duplicate.importTotal;
+                            if (Duplicate.scanning) {
+                                if (Duplicate.stage === "comparing")
+                                    return "正在全库比对 " + Duplicate.compared + " / " + Duplicate.compareTotal;
+                                return "正在分析 " + Duplicate.analyzed + " / " + Duplicate.analyzeTotal;
+                            }
+                            if (Duplicate.cleanupRunning)
+                                return "正在执行清理…";
+                            if (Duplicate.groups.length > 0)
+                                return "发现 " + Duplicate.groups.length + " 组重复音乐";
+                            if (Duplicate.mismatches.length > 0)
+                                return "有 " + Duplicate.mismatches.length + " 条路径待试听核实";
+                            if (Duplicate.fingerprintFailureCount > 0)
+                                return Duplicate.fingerprintFailureCount + " 条音频无法分析特征，已跳过；可在重复列表查看原因或重试";
+                            return Duplicate.enabled ? "已开启" : "默认关闭";
+                        }
+
+                        ToggleSwitch {
+                            checked: Duplicate.enabled
+                            onToggled: function(v) { Duplicate.enabled = v; }
+                        }
+                    }
 
                     Row {
-                        height: 26
-                        spacing: 9
+                        spacing: 10
 
-                        IconGlyph {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: "info"
-                            size: 18
-                            color: Constants.accent
+                        Rectangle {
+                            width: 148
+                            height: 32
+                            radius: Constants.radiusS + 2
+                            color: scanHover.hovered && !Duplicate.busy ? Constants.accentHover : Constants.accent
+                            opacity: Duplicate.enabled && !Duplicate.busy ? 1.0 : 0.5
+                            Txt { anchors.centerIn: parent; text: "开始全盘查重"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.accentInk }
+                            HoverHandler { id: scanHover; cursorShape: Qt.PointingHandCursor }
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: Duplicate.enabled && !Duplicate.busy
+                                onClicked: Duplicate.startScan()
+                            }
+                        }
+
+                        Rectangle {
+                            width: 132
+                            height: 32
+                            radius: Constants.radiusS + 2
+                            color: resultHover.hovered ? Constants.controlHover : Constants.controlHigh
+                            border.width: 1
+                            border.color: Constants.line
+                            opacity: 1.0
+                            Txt { anchors.centerIn: parent; text: "查看重复列表 (" + Duplicate.groups.length + ")"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
+                            HoverHandler { id: resultHover; cursorShape: Qt.PointingHandCursor }
+                            MouseArea {
+                                anchors.fill: parent
+                                /* 没有重复组时也允许打开：可能仍有待试听核实或无法分析特征的路径。 */
+                                enabled: true
+                                onClicked: root.duplicateRequested()
+                            }
+                        }
+
+                        Rectangle {
+                            width: 112
+                            height: 32
+                            radius: Constants.radiusS + 2
+                            color: clearHover.hovered ? Constants.controlHover : Constants.controlHigh
+                            border.width: 1
+                            border.color: Constants.line
+                            opacity: !Duplicate.busy && Duplicate.enabled ? 1.0 : 0.5
+                            Txt { anchors.centerIn: parent; text: "清除查重数据"; font.pixelSize: Constants.fsSmall; color: Constants.inkMuted }
+                            HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: !Duplicate.busy && Duplicate.enabled
+                                onClicked: Duplicate.clearFingerprintCache()
+                            }
+                        }
+                    }
+                }
+
+                /* 整体备份：数据库 + 音乐库全部音频，仅存储（不压缩）打包 */
+                SettingsCard {
+                    title: "所有数据备份"
+                    icon: "download"
+
+                    Row {
+                        spacing: 10
+
+                        Rectangle {
+                            width: 136
+                            height: 34
+                            radius: Constants.radiusS + 2
+                            opacity: Backup.busy ? 0.55 : 1.0
+                            color: exportHover.hovered && !Backup.busy ? Constants.accentHover : Constants.accent
+
+                            Txt {
+                                anchors.centerIn: parent
+                                text: "导出所有数据…"
+                                font.pixelSize: Constants.fsSmall
+                                font.weight: Font.DemiBold
+                                color: Constants.accentInk
+                            }
+                            HoverHandler { id: exportHover; cursorShape: Qt.PointingHandCursor }
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: !Backup.busy
+                                onClicked: backupExportDialog.open()
+                            }
+                        }
+
+                        Rectangle {
+                            width: 136
+                            height: 34
+                            radius: Constants.radiusS + 2
+                            opacity: Backup.busy ? 0.55 : 1.0
+                            color: importHover.hovered && !Backup.busy ? Constants.controlHover : Constants.controlHigh
+                            border.width: 1
+                            border.color: Constants.line
+
+                            Txt {
+                                anchors.centerIn: parent
+                                text: "导入所有数据…"
+                                font.pixelSize: Constants.fsSmall
+                                color: Constants.ink
+                            }
+                            HoverHandler { id: importHover; cursorShape: Qt.PointingHandCursor }
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: !Backup.busy
+                                onClicked: backupImportDialog.open()
+                            }
                         }
 
                         Txt {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Swizu Player 0.2"
-                            font.pixelSize: Constants.fsH3
-                            font.weight: Font.DemiBold
+                            text: Backup.status
+                            visible: text.length > 0
+                            font.pixelSize: Constants.fsSmall
+                            color: Constants.inkMuted
                         }
+                    }
+                }
+            }
+
+            /* ══ 关于 ══ */
+            Column {
+                visible: root.currentTab === 5
+                width: pagesColumn.width
+                spacing: 14
+
+                PageHeading { title: "关于" }
+
+                SettingsCard {
+                    title: "Swizu Player 0.2"
+                    icon: "info"
+
+                    Row {
+                        spacing: 8
 
                         Txt {
                             anchors.verticalCenter: parent.verticalCenter
@@ -1382,12 +1372,13 @@ Item {
                     }
 
                     Row {
+                        width: parent.width
                         spacing: 8
 
                         Txt {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "GitHub"
-                            font.pixelSize: Constants.fsBody
+                            font.pixelSize: Constants.fsSmall
                             color: Constants.inkMuted
                         }
 
@@ -1397,7 +1388,7 @@ Item {
                             textFormat: Text.StyledText
                             linkColor: githubHover.hovered ? Constants.accentHover : Constants.accent
                             text: '<a href="https://github.com/qwerty-a11y/SwizuPlayer">https://github.com/qwerty-a11y/SwizuPlayer</a>'
-                            font.pixelSize: Constants.fsBody
+                            font.pixelSize: Constants.fsSmall
                             onLinkActivated: function(link) { Qt.openUrlExternally(link); }
 
                             HoverHandler { id: githubHover; cursorShape: Qt.PointingHandCursor }
@@ -1435,7 +1426,170 @@ Item {
                 }
             }
 
-            Item { width: 1; height: 8 }
+            /* ══ 格式插件声明的设置 ══ */
+            Repeater {
+                model: root.pluginTabs
+
+                delegate: Column {
+                    id: pluginPage
+                    visible: root.currentTab === root.pluginTabBase + index
+                    width: pagesColumn.width
+                    spacing: 14
+
+                    readonly property string pluginId: modelData
+                    property var items: Plugins.settings(pluginId)
+
+                    function enumValues(options) {
+                        if (!options || options.length === 0)
+                            return [];
+                        var parts = options.split("|");
+                        var out = [];
+                        for (var i = 0; i < parts.length; ++i)
+                            out.push(parseInt(parts[i].split(":")[0], 10));
+                        return out;
+                    }
+
+                    function enumLabels(options) {
+                        if (!options || options.length === 0)
+                            return [];
+                        var parts = options.split("|");
+                        var out = [];
+                        for (var i = 0; i < parts.length; ++i) {
+                            var named = parts[i].split(":");
+                            out.push(named.length > 1 ? named[1] : named[0]);
+                        }
+                        return out;
+                    }
+
+                    Connections {
+                        target: Plugins
+                        function onSettingsChanged(id) {
+                            if (id === pluginPage.pluginId)
+                                pluginPage.items = Plugins.settings(pluginPage.pluginId);
+                        }
+                    }
+
+                    PageHeading { title: Plugins.displayName(pluginPage.pluginId) }
+
+                    SettingsCard {
+                        title: "插件设置"
+                        icon: "note"
+
+                        Repeater {
+                            model: pluginPage.items
+
+                            delegate: SettingRow {
+                                readonly property var spec: modelData
+
+                                width: parent.width
+                                title: spec.label
+
+                                Row {
+                                    spacing: 8
+
+                                    /* INT / DOUBLE / STRING */
+                                    Rectangle {
+                                        visible: spec.type === 0 || spec.type === 1 || spec.type === 4
+                                        width: 96
+                                        height: 30
+                                        radius: Constants.radiusS + 2
+                                        color: Constants.controlHigh
+                                        border.width: 1
+                                        border.color: specInput.activeFocus ? Constants.accent : Constants.line
+
+                                        TextInput {
+                                            id: specInput
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 8
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            color: Constants.ink
+                                            font.family: Constants.fontFamily
+                                            font.pixelSize: Constants.fsSmall
+                                            selectByMouse: true
+                                            clip: true
+                                            text: spec.value
+                                            onEditingFinished: Plugins.setSetting(pluginPage.pluginId, spec.key, text)
+                                        }
+                                    }
+
+                                    /* ENUM */
+                                    Segmented {
+                                        visible: spec.type === 3
+                                        small: true
+                                        options: pluginPage.enumLabels(spec.options)
+                                        currentIndex: Math.max(0, pluginPage.enumValues(spec.options).indexOf(parseInt(spec.value, 10)))
+                                        onActivated: function(i) {
+                                            Plugins.setSetting(pluginPage.pluginId, spec.key,
+                                                                 pluginPage.enumValues(spec.options)[i]);
+                                        }
+                                    }
+
+                                    /* BOOL */
+                                    ToggleSwitch {
+                                        visible: spec.type === 2
+                                        checked: spec.value === "1"
+                                        onToggled: function(v) { Plugins.setSetting(pluginPage.pluginId, spec.key, v ? 1 : 0); }
+                                    }
+
+                                    /* PATH */
+                                    Rectangle {
+                                        visible: spec.type === 5
+                                        width: 200
+                                        height: 30
+                                        radius: Constants.radiusS + 2
+                                        color: Constants.controlHigh
+                                        border.width: 1
+                                        border.color: Constants.line
+
+                                        Txt {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            text: spec.value.length > 0 ? spec.value : "未设置"
+                                            font.pixelSize: Constants.fsSmall
+                                            color: spec.value.length > 0 ? Constants.ink : Constants.inkMuted
+                                        }
+
+                                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: {
+                                                pluginFileDialog.pluginId = pluginPage.pluginId;
+                                                pluginFileDialog.settingKey = spec.key;
+                                                pluginFileDialog.nameFilters = spec.filter.length > 0
+                                                        ? [spec.filter] : ["所有文件 (*)"];
+                                                pluginFileDialog.open();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    /* MIDI 是独立格式插件，相关许可只随其设置页展示，不混入本体关于页 */
+                    SettingsCard {
+                        visible: pluginPage.pluginId === "midi"
+                        title: "开源组件声明"
+                        icon: "info"
+
+                        Txt {
+                            width: parent.width
+                            text: "MIDI 支持由独立格式插件提供，使用了以下开源组件：\n"
+                                + "• FluidSynth — GNU Lesser General Public License v2.1 or later\n"
+                                + "• TinyMidiLoader — zlib License\n"
+                                + "• libsndfile — GNU Lesser General Public License v2.1 or later\n"
+                                + "• MuseScore General SoundFont — MIT License"
+                            font.pixelSize: Constants.fsSmall
+                            color: Constants.inkMuted
+                            wrapMode: Text.WordWrap
+                            elide: Text.ElideNone
+                            lineHeight: 1.5
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1469,5 +1623,4 @@ Item {
         nameFilters: ["Swizu 备份 (*.zip)", "所有文件 (*)"]
         onAccepted: Backup.importAllData(selectedFile)
     }
-
 }

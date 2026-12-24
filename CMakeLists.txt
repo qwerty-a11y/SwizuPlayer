@@ -399,6 +399,7 @@ qt_add_qml_module(appSwizuPlayer
         # 设置：设置页、音量均衡、设置项控件
         qml/settings/SettingsPage.qml
         qml/settings/LoudnessDialog.qml
+        qml/settings/SettingsCard.qml
         qml/settings/SettingRow.qml
         qml/settings/ToggleSwitch.qml
         qml/settings/ThemeColorField.qml

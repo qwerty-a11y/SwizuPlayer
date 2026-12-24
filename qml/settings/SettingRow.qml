@@ -22,6 +22,7 @@ Item {
         Txt {
             text: root.title
             font.pixelSize: Constants.fsBody
+            font.weight: Font.Medium
             width: parent.width
         }
 
@@ -29,7 +30,7 @@ Item {
             text: root.subtitle
             visible: root.subtitle.length > 0
             font.pixelSize: Constants.fsSmall
-            color: Constants.inkFaint
+            color: Constants.inkMuted
             width: parent.width
         }
     }
