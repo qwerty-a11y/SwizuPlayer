@@ -728,7 +728,28 @@ Item {
                     model: root.filteredRows
                     spacing: 2
                     boundsBehavior: Flickable.StopAtBounds
+                    interactive: false
                     ScrollBar.vertical: AppScrollBar { }
+
+                    /* 滚轮只滚曲目列表；到边界才把事件交回外层设置页，避免两条滚动条同时移动。 */
+                    WheelHandler {
+                        acceptedButtons: Qt.NoButton
+                        onWheel: function(event) {
+                            var maxY = Math.max(0, list.contentHeight - list.height);
+                            if (maxY <= 0) {
+                                event.accepted = false;
+                                return;
+                            }
+                            var dy = event.angleDelta.y !== 0 ? event.angleDelta.y / 120 * 66 : event.pixelDelta.y;
+                            var next = Math.max(0, Math.min(maxY, list.contentY - dy));
+                            if (next === list.contentY) {
+                                event.accepted = false;
+                                return;
+                            }
+                            list.contentY = next;
+                            event.accepted = true;
+                        }
+                    }
 
                     delegate: Column {
                         id: trackItem
