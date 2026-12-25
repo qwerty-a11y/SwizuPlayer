@@ -10,8 +10,9 @@ Item {
     id: root
 
     width: parent ? parent.width : 800
-    implicitHeight: content.height
-    height: implicitHeight
+    property real availableHeight: 600
+    implicitHeight: height
+    height: availableHeight
 
     property string tab: "repeat"
     property string view: "groups"
@@ -386,81 +387,6 @@ Item {
             }
         }
 
-        /* ══ 回收站视图 ══ */
-        Column {
-            visible: root.view === "trash"
-            width: parent.width
-            spacing: 12
-
-            Card {
-                Row {
-                    width: parent.width
-                    height: 28
-                    spacing: 10
-                    Txt {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "应用回收站"
-                        font.pixelSize: Constants.fsH3
-                        font.weight: Font.DemiBold
-                    }
-                    Tag { anchors.verticalCenter: parent.verticalCenter; text: Duplicate.appTrashEntries.length + " 个文件"; kind: "plain" }
-                    Item { width: parent.width - 320; height: 1 }
-                    FlatBtn {
-                        anchors.verticalCenter: parent.verticalCenter
-                        label: "在资源管理器中打开"
-                        onClicked: Duplicate.openAppTrashFolder()
-                    }
-                }
-            }
-
-            Card {
-                visible: Duplicate.appTrashEntries.length === 0
-                Item {
-                    width: parent.width
-                    height: 180
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 10
-                        Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 46; height: 46; radius: 14
-                            color: Constants.glassFill
-                            IconGlyph { anchors.centerIn: parent; name: "delete"; size: 22; color: Constants.inkMuted }
-                        }
-                        Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "应用回收站为空"; font.pixelSize: Constants.fsBody; font.weight: Font.Medium; color: Constants.ink }
-                    }
-                }
-            }
-
-            Repeater {
-                model: Duplicate.appTrashEntries
-                delegate: Card {
-                    property var entry: modelData
-                    Row {
-                        width: parent.width
-                        height: 46
-                        spacing: 12
-
-                        Column {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 92
-                            spacing: 3
-                            Txt { width: parent.width; text: entry.originalName; font.pixelSize: Constants.fsBody; font.weight: Font.Medium; color: Constants.ink; elide: Text.ElideRight }
-                            Txt { width: parent.width; text: entry.originalPath; font.pixelSize: Constants.fsTiny; color: Constants.inkFaint; elide: Text.ElideMiddle }
-                            Txt { text: root.fmtSize(entry.size) + " · 移入时间 " + root.fmtTime(entry.movedAtMs); font.pixelSize: Constants.fsTiny; color: Constants.inkFaint }
-                        }
-
-                        FlatBtn {
-                            anchors.verticalCenter: parent.verticalCenter
-                            primary: true
-                            label: "还原"
-                            onClicked: Duplicate.restoreAppTrashEntry(entry.entryId)
-                        }
-                    }
-                }
-            }
-        }
-
         /* ══ 顶部导航 ══ */
         Item {
             visible: root.view === "groups"
@@ -551,535 +477,629 @@ Item {
             }
         }
 
-        /* ══ 重复音乐 ══ */
-        Column {
-            visible: root.view === "groups" && root.tab === "repeat"
+        /* 内容区在页面内滚动，页面总高不超过可用高度 */
+        Flickable {
+            id: bodyFlick
             width: parent.width
-            spacing: 12
+            height: Math.max(200, root.height - bodyFlick.y)
+            contentWidth: width
+            contentHeight: bodyColumn.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: AppScrollBar { }
 
-            /* 处理中（分析 / 比对 / 清理） */
-            Card {
-                visible: Duplicate.scanning || Duplicate.cleanupRunning
-                Item {
-                    width: parent.width
-                    height: 210
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 9
+            Column {
+                id: bodyColumn
+                width: bodyFlick.width - 14
+                spacing: 12
 
-                        Txt {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            visible: Duplicate.scanning
-                            text: root.progressPct() + "%"
-                            font.pixelSize: 42
-                            font.weight: Font.DemiBold
-                            color: Constants.accent
-                        }
-                        Txt {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: Duplicate.cleanupRunning ? "正在清理"
-                                  : (Duplicate.stage === "comparing" ? "正在全库比对" : "正在分析音乐特征")
-                            font.pixelSize: Constants.fsBody
-                            font.weight: Font.Medium
-                            color: Constants.ink
-                        }
-                        Txt {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            visible: Duplicate.scanning
-                            text: root.progressText()
-                            font.pixelSize: Constants.fsSmall
-                            color: Constants.inkMuted
-                        }
-                        Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 320
-                            height: 4
-                            radius: 2
-                            color: Constants.line
-                            Rectangle {
-                                width: parent.width * (Duplicate.scanning ? root.progressRatio() : 0.34)
-                                height: parent.height
-                                radius: 2
-                                color: Constants.accent
-                            }
-                        }
-                    }
-                }
-            }
-
-            Card {
-                visible: !Duplicate.scanning && !Duplicate.cleanupRunning && Duplicate.groups.length === 0
-                Item {
-                    width: parent.width
-                    height: 200
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 10
-                        Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 46; height: 46; radius: 14
-                            color: Constants.glassFill
-                            IconGlyph {
-                                anchors.centerIn: parent
-                                name: Duplicate.enabled ? "check" : "lock"
-                                size: 22
-                                color: Constants.inkMuted
-                            }
-                        }
-                        Txt {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: !Duplicate.enabled ? "音乐特征查重未开启"
-                                  : (Duplicate.mismatches.length > 0 ? "没有重复组" : "没有发现重复音乐")
-                            font.pixelSize: Constants.fsBody
-                            font.weight: Font.Medium
-                            color: Constants.ink
-                        }
-                        FlatBtn {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            visible: Duplicate.enabled
-                            primary: true
-                            label: "重新查重"
-                            onClicked: Duplicate.startScan()
-                        }
-                    }
-                }
-            }
-
-            Repeater {
-                model: Duplicate.scanning || Duplicate.cleanupRunning ? [] : root.sortedGroups
-                delegate: Card {
-                    id: groupCard
-                    property var gd: modelData
-
+            /* ══ 回收站视图 ══ */
+            Column {
+                visible: root.view === "trash"
+                width: parent.width
+                spacing: 12
+    
+                Card {
                     Row {
                         width: parent.width
-                        height: 30
-                        spacing: 8
-
+                        height: 28
+                        spacing: 10
                         Txt {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: (index + 1 < 10 ? "0" : "") + (index + 1)
-                            font.pixelSize: Constants.fsTiny
-                            color: Constants.inkFaint
-                            width: 18
-                        }
-                        Txt {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "重复组 · " + gd.memberCount + " 首"
-                            font.pixelSize: Constants.fsSmall
+                            text: "应用回收站"
+                            font.pixelSize: Constants.fsH3
                             font.weight: Font.DemiBold
-                            color: Constants.inkMuted
                         }
-                        Tag {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: gd.needsChoice ? "待确认" : "已保留"
-                            kind: gd.needsChoice ? "warn" : "good"
-                        }
-                        Item { width: parent.width - 330; height: 1 }
+                        Tag { anchors.verticalCenter: parent.verticalCenter; text: Duplicate.appTrashEntries.length + " 个文件"; kind: "plain" }
+                        Item { width: parent.width - 320; height: 1 }
                         FlatBtn {
                             anchors.verticalCenter: parent.verticalCenter
-                            label: "忽略此组"
-                            active: false
-                            onClicked: Duplicate.ignoreGroup(gd.id)
+                            label: "在资源管理器中打开"
+                            onClicked: Duplicate.openAppTrashFolder()
                         }
                     }
-
-                    Repeater {
-                        model: gd.members
-                        delegate: Item {
-                            property var md: modelData
-                            property var grp: parent && parent.parent ? parent.parent.gd : null
-                            width: parent.width
-                            height: 62
+                }
+    
+                Card {
+                    visible: Duplicate.appTrashEntries.length === 0
+                    Item {
+                        width: parent.width
+                        height: 180
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 10
                             Rectangle {
-                                anchors.fill: parent
-                                anchors.topMargin: 4
-                                radius: Constants.radiusS + 2
-                                color: md.keeper ? Constants.withAlpha(Constants.accent, Constants.dark ? 0.12 : 0.09) : "transparent"
-                                border.width: 1
-                                border.color: md.keeper ? Constants.withAlpha(Constants.accent, 0.35) : Constants.lineSoft
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 46; height: 46; radius: 14
+                                color: Constants.glassFill
+                                IconGlyph { anchors.centerIn: parent; name: "delete"; size: 22; color: Constants.inkMuted }
+                            }
+                            Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "应用回收站为空"; font.pixelSize: Constants.fsBody; font.weight: Font.Medium; color: Constants.ink }
+                        }
+                    }
+                }
+    
+                Repeater {
+                    model: Duplicate.appTrashEntries
+                    delegate: Card {
+                        property var entry: modelData
+                        Row {
+                            width: parent.width
+                            height: 46
+                            spacing: 12
+    
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 92
+                                spacing: 3
+                                Txt { width: parent.width; text: entry.originalName; font.pixelSize: Constants.fsBody; font.weight: Font.Medium; color: Constants.ink; elide: Text.ElideRight }
+                                Txt { width: parent.width; text: entry.originalPath; font.pixelSize: Constants.fsTiny; color: Constants.inkFaint; elide: Text.ElideMiddle }
+                                Txt { text: root.fmtSize(entry.size) + " · 移入时间 " + root.fmtTime(entry.movedAtMs); font.pixelSize: Constants.fsTiny; color: Constants.inkFaint }
+                            }
+    
+                            FlatBtn {
+                                anchors.verticalCenter: parent.verticalCenter
+                                primary: true
+                                label: "还原"
+                                onClicked: Duplicate.restoreAppTrashEntry(entry.entryId)
+                            }
+                        }
+                    }
+                }
+            }
+
+            /* ══ 重复音乐 ══ */
+            Column {
+                visible: root.view === "groups" && root.tab === "repeat"
+                width: parent.width
+                spacing: 12
+    
+                /* 处理中（分析 / 比对 / 清理） */
+                Card {
+                    visible: Duplicate.scanning || Duplicate.cleanupRunning
+                    Item {
+                        width: parent.width
+                        height: 210
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 9
+    
+                            Txt {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                visible: Duplicate.scanning
+                                text: root.progressPct() + "%"
+                                font.pixelSize: 42
+                                font.weight: Font.DemiBold
+                                color: Constants.accent
+                            }
+                            Txt {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: Duplicate.cleanupRunning ? "正在清理"
+                                      : (Duplicate.stage === "comparing" ? "正在全库比对" : "正在分析音乐特征")
+                                font.pixelSize: Constants.fsBody
+                                font.weight: Font.Medium
+                                color: Constants.ink
+                            }
+                            Txt {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                visible: Duplicate.scanning
+                                text: root.progressText()
+                                font.pixelSize: Constants.fsSmall
+                                color: Constants.inkMuted
+                            }
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 320
+                                height: 4
+                                radius: 2
+                                color: Constants.line
                                 Rectangle {
-                                    visible: md.keeper
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 3; height: 38; radius: 1.5
+                                    width: parent.width * (Duplicate.scanning ? root.progressRatio() : 0.34)
+                                    height: parent.height
+                                    radius: 2
                                     color: Constants.accent
                                 }
                             }
-
-                            Row {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 10
-                                anchors.topMargin: 4
-                                spacing: 11
-
-                                Tag {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 52
-                                    text: md.keeper ? "保留" : (grp && grp.needsChoice ? "待确认" : "待处理")
-                                    kind: md.keeper ? "keep" : (grp && grp.needsChoice ? "warn" : "plain")
-                                }
-
-                                Column {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width - 52 - 84 - 30
-                                    spacing: 3
-
-                                    Row {
-                                        width: parent.width
-                                        spacing: 6
-                                        Txt {
-                                            text: md.title
-                                            font.pixelSize: Constants.fsBody
-                                            font.weight: Font.Medium
-                                            color: Constants.ink
-                                            elide: Text.ElideRight
-                                            width: Math.min(implicitWidth, parent.width - (md.artist.length > 0 ? 120 : 60))
-                                        }
-                                        Txt {
-                                            visible: md.artist.length > 0
-                                            anchors.baseline: parent.bottom
-                                            text: "— " + md.artist
-                                            font.pixelSize: Constants.fsSmall
-                                            color: Constants.inkMuted
-                                            elide: Text.ElideRight
-                                        }
-                                        Txt {
-                                            anchors.baseline: parent.bottom
-                                            text: md.durationText
-                                            font.pixelSize: Constants.fsTiny
-                                            color: Constants.inkFaint
-                                        }
-                                    }
-
-                                    Row {
-                                        width: parent.width
-                                        spacing: 6
-                                        Txt { text: md.qualityLabel; font.pixelSize: Constants.fsTiny; color: Constants.accent }
-                                        Txt { visible: !md.available; text: "· 文件不可用"; font.pixelSize: Constants.fsTiny; color: Constants.danger }
-                                    }
-
-                                    Txt {
-                                        width: parent.width
-                                        text: md.path
-                                        font.family: "Consolas"
-                                        font.pixelSize: Constants.fsTiny
-                                        color: Constants.inkFaint
-                                        elide: Text.ElideMiddle
-                                    }
-                                }
-
-                                FlatBtn {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    visible: !md.keeper
-                                    label: "设为保留"
-                                    onClicked: Duplicate.setKeeper(grp.id, md.path)
-                                }
-                            }
                         }
                     }
                 }
-            }
-        }
-
-        /* ══ 特征不一致 ══ */
-        Column {
-            visible: root.view === "groups" && root.tab === "mismatch"
-            width: parent.width
-            spacing: 12
-
-            Repeater {
-                model: Duplicate.mismatches
-                delegate: Card {
-                    property var mm: modelData
-                    property int mmIndex: index
-
-                    Row {
-                        width: parent.width
-                        height: 24
-                        spacing: 8
-                        Txt {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: mm.title + (mm.artist.length > 0 ? " — " + mm.artist : "")
-                            font.pixelSize: Constants.fsBody
-                            font.weight: Font.DemiBold
-                            color: Constants.ink
-                        }
-                        Item { width: parent.width - 400; height: 1 }
-                        Txt {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: mm.reason
-                            font.pixelSize: Constants.fsSmall
-                            color: Constants.dark ? "#ffd08a" : "#8a5a12"
-                        }
-                    }
-
-                    /* 条目 1：该路径 */
+    
+                Card {
+                    visible: !Duplicate.scanning && !Duplicate.cleanupRunning && Duplicate.groups.length === 0
                     Item {
                         width: parent.width
-                        height: 48
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.topMargin: 5
-                            radius: Constants.radiusS + 2
-                            color: Qt.rgba(0, 0, 0, Constants.dark ? 0.18 : 0.04)
-                            border.width: 1
-                            border.color: Constants.lineSoft
-                        }
-                        Row {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            anchors.topMargin: 5
-                            spacing: 9
-
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 18; height: 18; radius: 9
-                                color: Constants.glassFill
-                                Txt { anchors.centerIn: parent; text: "1"; font.pixelSize: Constants.fsTiny; color: Constants.inkMuted }
-                            }
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - 18 - 9 - 9 - 130 - 30 - 34
-                                text: mm.path
-                                font.family: "Consolas"
-                                font.pixelSize: Constants.fsSmall
-                                color: Constants.ink
-                                elide: Text.ElideMiddle
-                            }
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: mm.qualityLabel
-                                font.pixelSize: Constants.fsTiny
-                                color: Constants.inkFaint
-                            }
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 28; height: 28; radius: 14
-                                color: auditionHover1.hovered ? Constants.glassHover : "transparent"
-                                IconGlyph { anchors.centerIn: parent; name: "play"; size: 12; color: Constants.inkMuted }
-                                HoverHandler { id: auditionHover1; cursorShape: Qt.PointingHandCursor }
-                                MouseArea { anchors.fill: parent; onClicked: Loudness.auditionPath(mm.path) }
-                            }
-                        }
-                    }
-
-                    /* 条目 2：参照路径 */
-                    Item {
-                        width: parent.width
-                        height: 48
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.topMargin: 5
-                            radius: Constants.radiusS + 2
-                            color: Qt.rgba(0, 0, 0, Constants.dark ? 0.18 : 0.04)
-                            border.width: 1
-                            border.color: Constants.lineSoft
-                        }
-                        Row {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            anchors.topMargin: 5
-                            spacing: 9
-
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 18; height: 18; radius: 9
-                                color: Constants.glassFill
-                                Txt { anchors.centerIn: parent; text: "2"; font.pixelSize: Constants.fsTiny; color: Constants.inkMuted }
-                            }
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - 18 - 9 - 9 - 130 - 30 - 34
-                                text: mm.referencePath
-                                font.family: "Consolas"
-                                font.pixelSize: Constants.fsSmall
-                                color: Constants.ink
-                                elide: Text.ElideMiddle
-                            }
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: mm.referenceQualityLabel
-                                font.pixelSize: Constants.fsTiny
-                                color: Constants.inkFaint
-                            }
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 28; height: 28; radius: 14
-                                color: auditionHover2.hovered ? Constants.glassHover : "transparent"
-                                IconGlyph { anchors.centerIn: parent; name: "play"; size: 12; color: Constants.inkMuted }
-                                HoverHandler { id: auditionHover2; cursorShape: Qt.PointingHandCursor }
-                                MouseArea { anchors.fill: parent; onClicked: Loudness.auditionPath(mm.referencePath) }
-                            }
-                        }
-                    }
-
-                    Item {
-                        width: parent.width
-                        height: 34
-                        FlatBtn {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            primary: true
-                            label: "拆分为独立曲目"
-                            onClicked: Library.splitTrackPath(mm.trackId, mm.path)
-                        }
-                    }
-                }
-            }
-        }
-
-        /* ══ 无法建立特征 ══ */
-        Column {
-            visible: root.view === "groups" && root.tab === "failures"
-            width: parent.width
-            spacing: 12
-
-            Card {
-                Row {
-                    width: parent.width
-                    height: 28
-                    spacing: 10
-                    Txt {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "无法建立特征"
-                        font.pixelSize: Constants.fsH3
-                        font.weight: Font.DemiBold
-                    }
-                    Tag { anchors.verticalCenter: parent.verticalCenter; text: Duplicate.fingerprintFailureCount + " 条"; kind: "danger" }
-                    Item { width: parent.width - 320; height: 1 }
-                    FlatBtn {
-                        anchors.verticalCenter: parent.verticalCenter
-                        label: "重试分析"
-                        onClicked: Duplicate.retryFailedFingerprints()
-                    }
-                }
-            }
-
-            Card {
-                Repeater {
-                    model: Duplicate.fingerprintFailures
-                    delegate: Item {
-                        property var ff: modelData
-                        width: parent.width
-                        height: 44
-                        Row {
-                            anchors.fill: parent
+                        height: 200
+                        Column {
+                            anchors.centerIn: parent
                             spacing: 10
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 46; height: 46; radius: 14
+                                color: Constants.glassFill
+                                IconGlyph {
+                                    anchors.centerIn: parent
+                                    name: Duplicate.enabled ? "check" : "lock"
+                                    size: 22
+                                    color: Constants.inkMuted
+                                }
+                            }
+                            Txt {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: !Duplicate.enabled ? "音乐特征查重未开启"
+                                      : (Duplicate.mismatches.length > 0 ? "没有重复组" : "没有发现重复音乐")
+                                font.pixelSize: Constants.fsBody
+                                font.weight: Font.Medium
+                                color: Constants.ink
+                            }
+                            FlatBtn {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                visible: Duplicate.enabled
+                                primary: true
+                                label: "重新查重"
+                                onClicked: Duplicate.startScan()
+                            }
+                        }
+                    }
+                }
+    
+                Repeater {
+                    model: Duplicate.scanning || Duplicate.cleanupRunning ? [] : root.sortedGroups
+                    delegate: Card {
+                        id: groupCard
+                        property var gd: modelData
+    
+                        Row {
+                            width: parent.width
+                            height: 30
+                            spacing: 8
+    
                             Txt {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 130
-                                text: ff.title
+                                text: (index + 1 < 10 ? "0" : "") + (index + 1)
+                                font.pixelSize: Constants.fsTiny
+                                color: Constants.inkFaint
+                                width: 18
+                            }
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "重复组 · " + gd.memberCount + " 首"
                                 font.pixelSize: Constants.fsSmall
                                 font.weight: Font.DemiBold
-                                color: Constants.ink
-                                elide: Text.ElideRight
+                                color: Constants.inkMuted
                             }
-                            Txt {
+                            Tag {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - 130 - 10 - 270 - 10
-                                text: ff.path
-                                font.family: "Consolas"
-                                font.pixelSize: Constants.fsTiny
-                                color: Constants.inkFaint
-                                elide: Text.ElideMiddle
+                                text: gd.needsChoice ? "待确认" : "已保留"
+                                kind: gd.needsChoice ? "warn" : "good"
                             }
-                            Txt {
+                            Item { width: parent.width - 330; height: 1 }
+                            FlatBtn {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 270
-                                horizontalAlignment: Text.AlignRight
-                                text: ff.reason
-                                font.pixelSize: Constants.fsTiny
-                                color: Constants.danger
-                                elide: Text.ElideRight
+                                label: "忽略此组"
+                                active: false
+                                onClicked: Duplicate.ignoreGroup(gd.id)
                             }
                         }
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Constants.lineSoft }
+    
+                        Repeater {
+                            model: gd.members
+                            delegate: Item {
+                                property var md: modelData
+                                property var grp: parent && parent.parent ? parent.parent.gd : null
+                                width: parent.width
+                                height: 62
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.topMargin: 4
+                                    radius: Constants.radiusS + 2
+                                    color: md.keeper ? Constants.withAlpha(Constants.accent, Constants.dark ? 0.12 : 0.09) : "transparent"
+                                    border.width: 1
+                                    border.color: md.keeper ? Constants.withAlpha(Constants.accent, 0.35) : Constants.lineSoft
+                                    Rectangle {
+                                        visible: md.keeper
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 3; height: 38; radius: 1.5
+                                        color: Constants.accent
+                                    }
+                                }
+    
+                                Row {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 10
+                                    anchors.topMargin: 4
+                                    spacing: 11
+    
+                                    Tag {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 52
+                                        text: md.keeper ? "保留" : (grp && grp.needsChoice ? "待确认" : "待处理")
+                                        kind: md.keeper ? "keep" : (grp && grp.needsChoice ? "warn" : "plain")
+                                    }
+    
+                                    Column {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width - 52 - 84 - 30
+                                        spacing: 3
+    
+                                        Row {
+                                            width: parent.width
+                                            spacing: 6
+                                            Txt {
+                                                text: md.title
+                                                font.pixelSize: Constants.fsBody
+                                                font.weight: Font.Medium
+                                                color: Constants.ink
+                                                elide: Text.ElideRight
+                                                width: Math.min(implicitWidth, parent.width - (md.artist.length > 0 ? 120 : 60))
+                                            }
+                                            Txt {
+                                                visible: md.artist.length > 0
+                                                anchors.baseline: parent.bottom
+                                                text: "— " + md.artist
+                                                font.pixelSize: Constants.fsSmall
+                                                color: Constants.inkMuted
+                                                elide: Text.ElideRight
+                                            }
+                                            Txt {
+                                                anchors.baseline: parent.bottom
+                                                text: md.durationText
+                                                font.pixelSize: Constants.fsTiny
+                                                color: Constants.inkFaint
+                                            }
+                                        }
+    
+                                        Row {
+                                            width: parent.width
+                                            spacing: 6
+                                            Txt { text: md.qualityLabel; font.pixelSize: Constants.fsTiny; color: Constants.accent }
+                                            Txt { visible: !md.available; text: "· 文件不可用"; font.pixelSize: Constants.fsTiny; color: Constants.danger }
+                                        }
+    
+                                        Txt {
+                                            width: parent.width
+                                            text: md.path
+                                            font.family: "Consolas"
+                                            font.pixelSize: Constants.fsTiny
+                                            color: Constants.inkFaint
+                                            elide: Text.ElideMiddle
+                                        }
+                                    }
+    
+                                    FlatBtn {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: !md.keeper
+                                        label: "设为保留"
+                                        onClicked: Duplicate.setKeeper(grp.id, md.path)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-
-        /* ══ 目录优先级 ══ */
-        Column {
-            visible: root.view === "groups" && root.tab === "priority"
-            width: parent.width
-            spacing: 12
-
-            Card {
+    
+            /* ══ 特征不一致 ══ */
+            Column {
+                visible: root.view === "groups" && root.tab === "mismatch"
+                width: parent.width
+                spacing: 12
+    
                 Repeater {
-                    model: Duplicate.directoryPriority
-                    delegate: Item {
-                        property string dirPath: modelData
-                        property int dirIndex: index
-                        width: parent.width
-                        height: 38
-
+                    model: Duplicate.mismatches
+                    delegate: Card {
+                        property var mm: modelData
+                        property int mmIndex: index
+    
                         Row {
-                            anchors.fill: parent
+                            width: parent.width
+                            height: 24
                             spacing: 8
                             Txt {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 18
-                                text: (parent.parent.dirIndex + 1)
-                                font.pixelSize: Constants.fsSmall
-                                color: Constants.accent
+                                text: mm.title + (mm.artist.length > 0 ? " — " + mm.artist : "")
+                                font.pixelSize: Constants.fsBody
+                                font.weight: Font.DemiBold
+                                color: Constants.ink
                             }
+                            Item { width: parent.width - 400; height: 1 }
                             Txt {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - 18 - 8 - 120
-                                text: parent.parent.dirPath
+                                text: mm.reason
                                 font.pixelSize: Constants.fsSmall
-                                color: Constants.ink
-                                elide: Text.ElideMiddle
-                            }
-                            FlatBtn {
-                                anchors.verticalCenter: parent.verticalCenter
-                                label: "↑"
-                                enabled: parent.parent.dirIndex > 0
-                                onClicked: Duplicate.movePriorityDirectory(parent.parent.dirIndex, -1)
-                            }
-                            FlatBtn {
-                                anchors.verticalCenter: parent.verticalCenter
-                                label: "↓"
-                                enabled: parent.parent.dirIndex + 1 < Duplicate.directoryPriority.length
-                                onClicked: Duplicate.movePriorityDirectory(parent.parent.dirIndex, 1)
-                            }
-                            FlatBtn {
-                                anchors.verticalCenter: parent.verticalCenter
-                                label: "×"
-                                onClicked: Duplicate.removePriorityDirectory(parent.parent.dirIndex)
+                                color: Constants.dark ? "#ffd08a" : "#8a5a12"
                             }
                         }
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Constants.lineSoft }
-                    }
-                }
-
-                Item {
-                    width: parent.width
-                    height: 40
-
-                    Txt {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: Duplicate.directoryPriority.length === 0
-                        text: "尚未设置目录优先级"
-                        font.pixelSize: Constants.fsSmall
-                        color: Constants.inkFaint
-                    }
-
-                    FlatBtn {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        icon: "add"
-                        label: "添加目录…"
-                        onClicked: priorityFolderDialog.open()
+    
+                        /* 条目 1：该路径 */
+                        Item {
+                            width: parent.width
+                            height: 48
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.topMargin: 5
+                                radius: Constants.radiusS + 2
+                                color: Qt.rgba(0, 0, 0, Constants.dark ? 0.18 : 0.04)
+                                border.width: 1
+                                border.color: Constants.lineSoft
+                            }
+                            Row {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                anchors.topMargin: 5
+                                spacing: 9
+    
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 18; height: 18; radius: 9
+                                    color: Constants.glassFill
+                                    Txt { anchors.centerIn: parent; text: "1"; font.pixelSize: Constants.fsTiny; color: Constants.inkMuted }
+                                }
+                                Txt {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 18 - 9 - 9 - 130 - 30 - 34
+                                    text: mm.path
+                                    font.family: "Consolas"
+                                    font.pixelSize: Constants.fsSmall
+                                    color: Constants.ink
+                                    elide: Text.ElideMiddle
+                                }
+                                Txt {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: mm.qualityLabel
+                                    font.pixelSize: Constants.fsTiny
+                                    color: Constants.inkFaint
+                                }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 28; height: 28; radius: 14
+                                    color: auditionHover1.hovered ? Constants.glassHover : "transparent"
+                                    IconGlyph { anchors.centerIn: parent; name: "play"; size: 12; color: Constants.inkMuted }
+                                    HoverHandler { id: auditionHover1; cursorShape: Qt.PointingHandCursor }
+                                    MouseArea { anchors.fill: parent; onClicked: Loudness.auditionPath(mm.path) }
+                                }
+                            }
+                        }
+    
+                        /* 条目 2：参照路径 */
+                        Item {
+                            width: parent.width
+                            height: 48
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.topMargin: 5
+                                radius: Constants.radiusS + 2
+                                color: Qt.rgba(0, 0, 0, Constants.dark ? 0.18 : 0.04)
+                                border.width: 1
+                                border.color: Constants.lineSoft
+                            }
+                            Row {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                anchors.topMargin: 5
+                                spacing: 9
+    
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 18; height: 18; radius: 9
+                                    color: Constants.glassFill
+                                    Txt { anchors.centerIn: parent; text: "2"; font.pixelSize: Constants.fsTiny; color: Constants.inkMuted }
+                                }
+                                Txt {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 18 - 9 - 9 - 130 - 30 - 34
+                                    text: mm.referencePath
+                                    font.family: "Consolas"
+                                    font.pixelSize: Constants.fsSmall
+                                    color: Constants.ink
+                                    elide: Text.ElideMiddle
+                                }
+                                Txt {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: mm.referenceQualityLabel
+                                    font.pixelSize: Constants.fsTiny
+                                    color: Constants.inkFaint
+                                }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 28; height: 28; radius: 14
+                                    color: auditionHover2.hovered ? Constants.glassHover : "transparent"
+                                    IconGlyph { anchors.centerIn: parent; name: "play"; size: 12; color: Constants.inkMuted }
+                                    HoverHandler { id: auditionHover2; cursorShape: Qt.PointingHandCursor }
+                                    MouseArea { anchors.fill: parent; onClicked: Loudness.auditionPath(mm.referencePath) }
+                                }
+                            }
+                        }
+    
+                        Item {
+                            width: parent.width
+                            height: 34
+                            FlatBtn {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                primary: true
+                                label: "拆分为独立曲目"
+                                onClicked: Library.splitTrackPath(mm.trackId, mm.path)
+                            }
+                        }
                     }
                 }
             }
+    
+            /* ══ 无法建立特征 ══ */
+            Column {
+                visible: root.view === "groups" && root.tab === "failures"
+                width: parent.width
+                spacing: 12
+    
+                Card {
+                    Row {
+                        width: parent.width
+                        height: 28
+                        spacing: 10
+                        Txt {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "无法建立特征"
+                            font.pixelSize: Constants.fsH3
+                            font.weight: Font.DemiBold
+                        }
+                        Tag { anchors.verticalCenter: parent.verticalCenter; text: Duplicate.fingerprintFailureCount + " 条"; kind: "danger" }
+                        Item { width: parent.width - 320; height: 1 }
+                        FlatBtn {
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: "重试分析"
+                            onClicked: Duplicate.retryFailedFingerprints()
+                        }
+                    }
+                }
+    
+                Card {
+                    Repeater {
+                        model: Duplicate.fingerprintFailures
+                        delegate: Item {
+                            property var ff: modelData
+                            width: parent.width
+                            height: 44
+                            Row {
+                                anchors.fill: parent
+                                spacing: 10
+                                Txt {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 130
+                                    text: ff.title
+                                    font.pixelSize: Constants.fsSmall
+                                    font.weight: Font.DemiBold
+                                    color: Constants.ink
+                                    elide: Text.ElideRight
+                                }
+                                Txt {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 130 - 10 - 270 - 10
+                                    text: ff.path
+                                    font.family: "Consolas"
+                                    font.pixelSize: Constants.fsTiny
+                                    color: Constants.inkFaint
+                                    elide: Text.ElideMiddle
+                                }
+                                Txt {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 270
+                                    horizontalAlignment: Text.AlignRight
+                                    text: ff.reason
+                                    font.pixelSize: Constants.fsTiny
+                                    color: Constants.danger
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Constants.lineSoft }
+                        }
+                    }
+                }
+            }
+    
+            /* ══ 目录优先级 ══ */
+            Column {
+                visible: root.view === "groups" && root.tab === "priority"
+                width: parent.width
+                spacing: 12
+    
+                Card {
+                    Repeater {
+                        model: Duplicate.directoryPriority
+                        delegate: Item {
+                            property string dirPath: modelData
+                            property int dirIndex: index
+                            width: parent.width
+                            height: 38
+    
+                            Row {
+                                anchors.fill: parent
+                                spacing: 8
+                                Txt {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 18
+                                    text: (parent.parent.dirIndex + 1)
+                                    font.pixelSize: Constants.fsSmall
+                                    color: Constants.accent
+                                }
+                                Txt {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 18 - 8 - 120
+                                    text: parent.parent.dirPath
+                                    font.pixelSize: Constants.fsSmall
+                                    color: Constants.ink
+                                    elide: Text.ElideMiddle
+                                }
+                                FlatBtn {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    label: "↑"
+                                    enabled: parent.parent.dirIndex > 0
+                                    onClicked: Duplicate.movePriorityDirectory(parent.parent.dirIndex, -1)
+                                }
+                                FlatBtn {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    label: "↓"
+                                    enabled: parent.parent.dirIndex + 1 < Duplicate.directoryPriority.length
+                                    onClicked: Duplicate.movePriorityDirectory(parent.parent.dirIndex, 1)
+                                }
+                                FlatBtn {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    label: "×"
+                                    onClicked: Duplicate.removePriorityDirectory(parent.parent.dirIndex)
+                                }
+                            }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Constants.lineSoft }
+                        }
+                    }
+    
+                    Item {
+                        width: parent.width
+                        height: 40
+    
+                        Txt {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: Duplicate.directoryPriority.length === 0
+                            text: "尚未设置目录优先级"
+                            font.pixelSize: Constants.fsSmall
+                            color: Constants.inkFaint
+                        }
+    
+                        FlatBtn {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            icon: "add"
+                            label: "添加目录…"
+                            onClicked: priorityFolderDialog.open()
+                        }
+                    }
+                }
+            }
+            }
         }
+
     }
 }

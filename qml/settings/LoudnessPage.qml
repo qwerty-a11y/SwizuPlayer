@@ -8,8 +8,9 @@ Item {
     id: root
 
     width: parent ? parent.width : 800
-    implicitHeight: content.height
-    height: implicitHeight
+    property real availableHeight: 600
+    implicitHeight: height
+    height: availableHeight
 
     property string searchText: ""
     property int sortMode: 0
@@ -450,10 +451,11 @@ Item {
             }
         }
 
-        /* 曲目明细 */
+        /* 曲目明细：占满剩余高度，列表在卡内滚动 */
         GlassPanel {
+            id: tracksCard
             width: parent.width
-            height: tracksColumn.height
+            height: Math.max(220, root.height - tracksCard.y)
             radius: Constants.radiusL
             color: Constants.surface
             border.width: 1
@@ -461,7 +463,7 @@ Item {
 
             Column {
                 id: tracksColumn
-                width: parent.width
+                anchors.fill: parent
 
                 /* 卡头：标题 + 计数 + 搜索 + 排序 */
                 Item {
@@ -663,9 +665,10 @@ Item {
 
                 /* 空态 / 搜索无结果 / 首次测量 */
                 Item {
+                    id: emptyBox
                     visible: root.filteredRows.length === 0
                     width: parent.width
-                    height: visible ? 220 : 0
+                    height: visible ? Math.max(120, tracksCard.height - emptyBox.y - 12) : 0
 
                     Column {
                         anchors.centerIn: parent
@@ -723,7 +726,7 @@ Item {
                     id: list
                     visible: root.filteredRows.length > 0
                     width: parent.width - 14
-                    height: visible ? Math.min(contentHeight, 560) : 0
+                    height: visible ? Math.max(120, tracksCard.height - list.y - 12) : 0
                     clip: true
                     model: root.filteredRows
                     spacing: 2
@@ -1209,7 +1212,6 @@ Item {
                     }
                 }
 
-                Item { width: 1; height: 10 }
             }
         }
     }

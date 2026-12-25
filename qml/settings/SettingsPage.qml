@@ -83,6 +83,8 @@ Item {
 
     readonly property real pad: Constants.pagePadding
     readonly property real contentWidth: width - pad * 2
+    /*! 页面可用高度：视口高度扣掉底部播放条与留白，列表页以此为最大高度，不触发外层滚动。 */
+    readonly property real pageAvailableHeight: Math.max(320, contentFlick.height - Constants.playerHeight - root.pad - 16)
 
     /* 选项卡：主程序固定 0～5 页 + 每个声明了设置项的插件各占一页 */
     property int currentTab: 0
@@ -948,7 +950,7 @@ Item {
                 width: pagesColumn.width
                 spacing: 14
 
-                LoudnessPage { width: parent.width }
+                LoudnessPage { width: parent.width; availableHeight: root.pageAvailableHeight }
             }
 
             /* ══ 存储与备份 ══ */
@@ -1111,7 +1113,7 @@ Item {
                 width: pagesColumn.width
                 spacing: 14
 
-                DuplicatePage { width: parent.width }
+                DuplicatePage { width: parent.width; availableHeight: root.pageAvailableHeight }
             }
 
             /* ══ 关于 ══ */
