@@ -90,7 +90,7 @@ Item {
                 font.weight: Font.DemiBold
             }
 
-            Rectangle {
+            GlassPanel {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 width: resetRow.width + 24
@@ -108,7 +108,7 @@ Item {
 
                     IconGlyph {
                         anchors.verticalCenter: parent.verticalCenter
-                        name: "refresh"
+                        name: "restore"
                         size: 13
                         color: Constants.ink
                     }
@@ -179,7 +179,7 @@ Item {
         }
 
         /* 均衡设置 */
-        Rectangle {
+        GlassPanel {
             width: parent.width
             height: eqBody.height + 32
             radius: Constants.radiusL
@@ -451,7 +451,7 @@ Item {
         }
 
         /* 曲目明细 */
-        Rectangle {
+        GlassPanel {
             width: parent.width
             height: tracksColumn.height
             radius: Constants.radiusL

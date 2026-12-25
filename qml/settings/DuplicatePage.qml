@@ -103,15 +103,29 @@ Item {
         property string icon: ""
         property bool primary: false
         property bool active: true
+        /*! 直接放在背景上的按钮才单独铺一层模糊；卡片上的按钮透出卡片即可。 */
+        property bool overBackground: false
         signal clicked()
         width: fbRow.width + 24
         height: 32
         radius: Constants.radiusS + 2
         opacity: enabled ? 1.0 : 0.4
-        color: primary ? (fbHover.hovered && enabled ? Constants.accentHover : Constants.accent)
-             : (fbHover.hovered && enabled ? Constants.glassFillHover : Constants.glassFill)
-        border.width: primary ? 0 : 1
+        color: fb.overBackground ? "transparent"
+             : (primary ? (fbHover.hovered && enabled ? Constants.accentHover : Constants.accent)
+                        : (fbHover.hovered && enabled ? Constants.glassFillHover : Constants.glassFill))
+        border.width: fb.overBackground || primary ? 0 : 1
         border.color: Constants.line
+
+        GlassPanel {
+            visible: fb.overBackground
+            anchors.fill: parent
+            radius: fb.radius
+            color: fb.primary ? (fbHover.hovered && fb.enabled ? Constants.accentHover : Constants.accent)
+                 : (fbHover.hovered && fb.enabled ? Constants.glassFillHover : Constants.glassFill)
+            border.width: fb.primary ? 0 : 1
+            border.color: Constants.line
+        }
+
         Row {
             id: fbRow
             anchors.centerIn: parent
@@ -137,7 +151,7 @@ Item {
         MouseArea { anchors.fill: parent; enabled: fb.enabled; onClicked: fb.clicked() }
     }
 
-    component Card: Rectangle {
+    component Card: GlassPanel {
         default property alias body: cardCol.data
         property int spacing: 0
         width: parent ? parent.width : 0
@@ -202,6 +216,7 @@ Item {
 
                 FlatBtn {
                     anchors.verticalCenter: parent.verticalCenter
+                    overBackground: true
                     label: "清除查重数据"
                     active: false
                     enabled: Duplicate.enabled && !Duplicate.busy
@@ -210,6 +225,7 @@ Item {
 
                 FlatBtn {
                     anchors.verticalCenter: parent.verticalCenter
+                    overBackground: true
                     icon: root.view === "trash" ? "arrowBack" : "folder"
                     label: root.view === "trash" ? "返回重复组" : "应用回收站 (" + Duplicate.appTrashEntries.length + ")"
                     onClicked: root.view = root.view === "trash" ? "groups" : "trash"
@@ -217,6 +233,7 @@ Item {
 
                 FlatBtn {
                     anchors.verticalCenter: parent.verticalCenter
+                    overBackground: true
                     primary: true
                     icon: Duplicate.scanning ? "stop" : "search"
                     label: Duplicate.scanning ? "停止查重" : "开始全盘查重"
@@ -526,6 +543,7 @@ Item {
                 anchors.rightMargin: 2
                 anchors.verticalCenter: parent.verticalCenter
                 small: true
+                glassTrack: true
                 segWidth: 68
                 options: ["默认排序", "未选择置顶"]
                 currentIndex: root.sortMode

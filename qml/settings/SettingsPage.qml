@@ -180,7 +180,7 @@ Item {
             font.letterSpacing: 0.5
         }
 
-        Rectangle {
+        GlassPanel {
             id: searchBox
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter

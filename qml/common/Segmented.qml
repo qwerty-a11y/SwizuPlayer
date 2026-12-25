@@ -8,6 +8,8 @@ Item {
     property var options: []
     property int currentIndex: 0
     property bool small: false
+    /*! 分段控件直接放在背景上时置 true，轨道单独铺模糊；在玻璃卡片内保持 false。 */
+    property bool glassTrack: false
     property real segWidth: small ? 74 : 94
 
     signal activated(int index)
@@ -20,7 +22,19 @@ Item {
     width: implicitWidth
     height: implicitHeight
 
+    GlassPanel {
+        visible: root.glassTrack
+        anchors.fill: parent
+        radius: Constants.radiusM
+        color: Constants.dark ? Qt.rgba(0, 0, 0, 0.22)
+                              : Qt.rgba(0.047, 0.078, 0.141, 0.055)
+        border.width: 1
+        border.color: Constants.dark ? Qt.rgba(1, 1, 1, 0.07)
+                                     : Qt.rgba(0.047, 0.078, 0.141, 0.05)
+    }
+
     Rectangle {
+        visible: !root.glassTrack
         anchors.fill: parent
         radius: Constants.radiusM
         /* 中性半透明轨道，不再用由底色压暗得到的实色；自定义背景图上不会带出脏灰。 */
