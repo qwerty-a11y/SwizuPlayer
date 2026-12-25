@@ -440,7 +440,7 @@ Item {
 
         Column {
             id: pagesColumn
-            width: contentFlick.width
+            width: Math.max(0, contentFlick.width - 18)
             spacing: 14
 
             /* ══ 播放 ══ */

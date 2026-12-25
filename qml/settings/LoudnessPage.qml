@@ -270,10 +270,16 @@ Item {
                 }
 
                 /* 自动模式一行：目标读数 + 偏移 + 重新推算 */
-                Row {
+                Item {
                     visible: Loudness.mode === 2
                     width: parent.width
-                    spacing: 18
+                    height: Math.max(mainRow.height, 46)
+
+                    Row {
+                        id: mainRow
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 18
 
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
@@ -362,9 +368,11 @@ Item {
                         }
                     }
 
-                    Item { width: Math.max(0, parent.width - 600); height: 1 }
+                    }
+
 
                     Rectangle {
+                        anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         width: 86
                         height: 30
@@ -635,13 +643,13 @@ Item {
                 /* 表头 */
                 Item {
                     visible: root.filteredRows.length > 0
-                    width: parent.width
+                    width: parent.width - 14
                     height: 34
 
                     Row {
                         anchors.fill: parent
-                        anchors.leftMargin: 18
-                        anchors.rightMargin: 18
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
                         spacing: 0
 
                         Txt { width: parent.width - 96*2 - 108 - 64; anchors.verticalCenter: parent.verticalCenter; text: "曲目"; font.pixelSize: Constants.fsTiny; color: Constants.inkFaint }
@@ -714,7 +722,7 @@ Item {
                 ListView {
                     id: list
                     visible: root.filteredRows.length > 0
-                    width: parent.width
+                    width: parent.width - 14
                     height: visible ? Math.min(contentHeight, 560) : 0
                     clip: true
                     model: root.filteredRows

@@ -17,6 +17,8 @@ Item {
     property string view: "groups"
     property int sortMode: 0
     property string noticeText: ""
+    readonly property string noticeKind: noticeText.indexOf("失败") >= 0 ? "danger"
+        : ((noticeText.indexOf("无法") >= 0 || noticeText.indexOf("跳过") >= 0 || noticeText.indexOf("中断") >= 0) ? "warn" : "info")
 
     readonly property bool busy: Duplicate.busy
     readonly property bool scanning: Duplicate.scanning
@@ -113,9 +115,11 @@ Item {
         Row {
             id: fbRow
             anchors.centerIn: parent
-            spacing: 6
+            spacing: fb.icon.length > 0 ? 6 : 0
             IconGlyph {
                 visible: fb.icon.length > 0
+                width: visible ? 13 : 0
+                height: 13
                 anchors.verticalCenter: parent.verticalCenter
                 name: fb.icon
                 size: 13
@@ -206,7 +210,7 @@ Item {
 
                 FlatBtn {
                     anchors.verticalCenter: parent.verticalCenter
-                    icon: root.view === "trash" ? "arrowBack" : "delete"
+                    icon: root.view === "trash" ? "arrowBack" : "folder"
                     label: root.view === "trash" ? "返回重复组" : "应用回收站 (" + Duplicate.appTrashEntries.length + ")"
                     onClicked: root.view = root.view === "trash" ? "groups" : "trash"
                 }
@@ -233,15 +237,29 @@ Item {
             width: parent.width
             height: visible ? noticeTxt.height + 20 : 0
             radius: Constants.radiusM
-            color: Constants.dangerSoft
+            color: root.noticeKind === "danger" ? Constants.dangerSoft
+                 : root.noticeKind === "warn" ? Qt.rgba(0.96, 0.73, 0.37, 0.10)
+                 : Constants.glassFill
             border.width: 1
-            border.color: Constants.danger
+            border.color: root.noticeKind === "danger" ? Constants.danger
+                        : root.noticeKind === "warn" ? Qt.rgba(0.96, 0.73, 0.37, 0.30)
+                        : Constants.line
+
+            IconGlyph {
+                x: 12
+                y: 11
+                name: root.noticeKind === "danger" ? "info" : (root.noticeText.indexOf("完成") >= 0 ? "check" : "info")
+                size: 14
+                color: root.noticeKind === "danger" ? Constants.danger
+                     : root.noticeKind === "warn" ? (Constants.dark ? "#ffd08a" : "#8a5a12")
+                     : Constants.accent
+            }
 
             Txt {
                 id: noticeTxt
-                x: 12
+                x: 34
                 y: 10
-                width: parent.width - 44
+                width: parent.width - 66
                 text: root.noticeText
                 font.pixelSize: Constants.fsSmall
                 color: Constants.ink
