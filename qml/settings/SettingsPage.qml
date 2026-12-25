@@ -89,7 +89,7 @@ Item {
     property string searchText: ""
 
     readonly property var pluginTabs: Plugins.settingOwners()
-    readonly property int pluginTabBase: 6
+    readonly property int pluginTabBase: 7
 
     /* 左侧导航：分组 + 可搜索标题/关键词 */
     readonly property var navGroups: {
@@ -114,6 +114,7 @@ Item {
         }
         groups.push({ title: "数据", items: [
             { tab: 4, title: "存储与备份", icon: "folder", keywords: "存储 导入 递归 子目录 检查 音乐库 查重 重复 特征 指纹 备份 导出" },
+            { tab: 6, title: "特征查重", icon: "checklist", keywords: "查重 重复 特征 指纹 不一致 试听 拆分 合并 回收站 目录 优先级" },
             { tab: 5, title: "关于", icon: "info", keywords: "关于 版本 开源 许可 github gpl 声明" }
         ] });
         return groups;
@@ -137,6 +138,8 @@ Item {
     }
 
     function selectTab(tab) {
+        if (tab === 3)
+            Loudness.activate(0);
         root.currentTab = tab;
         contentFlick.contentY = 0;
     }
@@ -945,232 +948,7 @@ Item {
                 width: pagesColumn.width
                 spacing: 14
 
-                PageHeading { title: "音量均衡" }
-
-                SettingsCard {
-                    title: "均衡策略"
-                    icon: "volume"
-
-                    SettingRow {
-                        width: parent.width
-                        title: "模式"
-
-                        Segmented {
-                            options: ["关闭", "固定值", "自动"]
-                            currentIndex: Loudness.mode
-                            small: true
-                            onActivated: function(i) { Loudness.mode = i; }
-                        }
-                    }
-
-                    SettingRow {
-                        width: parent.width
-                        title: "目标响度"
-                        visible: Loudness.mode === 1
-
-                        Row {
-                            spacing: 6
-
-                            Rectangle {
-                                width: 76
-                                height: 30
-                                radius: Constants.radiusS + 2
-                                color: Constants.glassFill
-                                border.width: 1
-                                border.color: fixedInput.activeFocus ? Constants.accent : Constants.line
-
-                                TextInput {
-                                    id: fixedInput
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    horizontalAlignment: TextInput.AlignRight
-                                    color: Constants.ink
-                                    font.family: Constants.fontFamily
-                                    font.pixelSize: Constants.fsSmall
-                                    selectByMouse: true
-                                    text: Loudness.fixedTargetDb.toFixed(1)
-                                    onEditingFinished: {
-                                        const v = parseFloat(text);
-                                        if (!isNaN(v))
-                                            Loudness.fixedTargetDb = v;
-                                        text = Loudness.fixedTargetDb.toFixed(1);
-                                    }
-                                }
-                            }
-
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "LUFS"
-                                font.pixelSize: Constants.fsTiny
-                                color: Constants.inkFaint
-                            }
-
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "常见 -16 ~ -14"
-                                font.pixelSize: Constants.fsTiny
-                                color: Constants.inkFaint
-                            }
-                        }
-                    }
-
-                    SettingRow {
-                        width: parent.width
-                        title: "偏移"
-                        visible: Loudness.mode === 2
-
-                        Row {
-                            spacing: 8
-
-                            Item {
-                                id: deltaSlider
-                                width: 150
-                                height: 22
-                                anchors.verticalCenter: parent.verticalCenter
-
-                                readonly property real span: 24
-                                readonly property real current: Loudness.globalDeltaDb
-                                readonly property real ratio: Math.max(0, Math.min(1, (current + 12) / span))
-
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    height: 3
-                                    radius: 1.5
-                                    color: Constants.line
-
-                                    Rectangle {
-                                        width: parent.width * deltaSlider.ratio
-                                        height: parent.height
-                                        radius: parent.radius
-                                        color: Constants.accent
-                                    }
-                                }
-
-                                Rectangle {
-                                    x: deltaSlider.ratio * (deltaSlider.width - width)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 16
-                                    height: 16
-                                    radius: 8
-                                    color: Constants.control
-                                    border.width: 2
-                                    border.color: Constants.accent
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-
-                                    function commit(x) {
-                                        const r = Math.max(0, Math.min(1, x / width));
-                                        const v = Math.round((-12 + r * deltaSlider.span) * 2) / 2;
-                                        if (v !== Loudness.globalDeltaDb)
-                                            Loudness.globalDeltaDb = v;
-                                    }
-
-                                    onPressed: function(mouse) { commit(mouse.x); }
-                                    onPositionChanged: function(mouse) {
-                                        if (pressed)
-                                            commit(mouse.x);
-                                    }
-                                }
-                            }
-
-                            /* 定宽右对齐：这一格宽度一变，整行跟着变宽，
-                               右锚之后左边的滑条就会左右跳 */
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 58
-                                horizontalAlignment: Text.AlignRight
-                                elide: Text.ElideNone
-                                readonly property real d: Loudness.globalDeltaDb
-                                text: (d >= 0 ? "+" : "") + d.toFixed(1) + " dB"
-                                font.pixelSize: Constants.fsSmall
-                                color: Constants.ink
-                            }
-
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "> 0 可能损失音质"
-                                font.pixelSize: Constants.fsTiny
-                                color: Loudness.globalDeltaDb > 0
-                                       ? Constants.danger : Constants.inkFaint
-                            }
-                        }
-                    }
-
-                    SettingRow {
-                        width: parent.width
-                        title: "目标"
-                        visible: Loudness.mode === 2
-
-                        Row {
-                            spacing: 10
-
-                            Txt {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: Loudness.hasUpper
-                                      ? Loudness.targetDb.toFixed(1) + " LUFS"
-                                      : "尚未测量"
-                                font.pixelSize: Constants.fsSmall
-                                color: Loudness.hasUpper ? Constants.ink : Constants.inkFaint
-                            }
-
-                            Rectangle {
-                                width: 76
-                                height: 30
-                                radius: Constants.radiusS + 2
-                                color: recalcHover.hovered ? Constants.glassFillHover : Constants.glassFill
-                                border.width: 1
-                                border.color: Constants.line
-
-                                readonly property bool busy: Loudness.analyzing
-
-                                Txt {
-                                    anchors.centerIn: parent
-                                    text: parent.busy
-                                          ? Loudness.done + " / " + Loudness.total
-                                          : "重新推算"
-                                    font.pixelSize: Constants.fsSmall
-                                    color: Constants.ink
-                                }
-
-                                HoverHandler { id: recalcHover; cursorShape: Qt.PointingHandCursor }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    enabled: !Loudness.analyzing
-                                    onClicked: Loudness.recomputeUpper()
-                                }
-                            }
-
-                            Rectangle {
-                                width: 76
-                                height: 30
-                                radius: Constants.radiusS + 2
-                                color: detailHover.hovered ? Constants.glassFillHover : Constants.glassFill
-                                border.width: 1
-                                border.color: Constants.line
-
-                                Txt {
-                                    anchors.centerIn: parent
-                                    text: "查看明细"
-                                    font.pixelSize: Constants.fsSmall
-                                    color: Constants.ink
-                                }
-
-                                HoverHandler { id: detailHover; cursorShape: Qt.PointingHandCursor }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    onClicked: root.loudnessRequested()
-                                }
-                            }
-                        }
-                    }
-                }
+                LoudnessPage { width: parent.width }
             }
 
             /* ══ 存储与备份 ══ */
@@ -1232,90 +1010,33 @@ Item {
                     }
                 }
 
-                /* 音乐特征查重：可选，默认关闭；识别结果只读，清理走受控回收站流程。 */
+                /* 音乐特征查重入口：完整界面在数据 → 特征查重 */
                 SettingsCard {
                     title: "音乐特征查重"
                     icon: "checklist"
 
-                    SettingRow {
-                        width: parent.width
-                        title: "启用音乐特征查重"
-                        subtitle: {
-                            if (Duplicate.importMerging)
-                                return "正在比对导入音乐特征 " + Math.min(Duplicate.importDone, Duplicate.importTotal) + " / " + Duplicate.importTotal;
-                            if (Duplicate.scanning) {
-                                if (Duplicate.stage === "comparing")
-                                    return "正在全库比对 " + Duplicate.compared + " / " + Duplicate.compareTotal;
-                                return "正在分析 " + Duplicate.analyzed + " / " + Duplicate.analyzeTotal;
-                            }
-                            if (Duplicate.cleanupRunning)
-                                return "正在执行清理…";
-                            if (Duplicate.groups.length > 0)
-                                return "发现 " + Duplicate.groups.length + " 组重复音乐";
-                            if (Duplicate.mismatches.length > 0)
-                                return "有 " + Duplicate.mismatches.length + " 条路径待试听核实";
-                            if (Duplicate.fingerprintFailureCount > 0)
-                                return Duplicate.fingerprintFailureCount + " 条音频无法分析特征，已跳过；可在重复列表查看原因或重试";
-                            return Duplicate.enabled ? "已开启" : "默认关闭";
-                        }
-
-                        ToggleSwitch {
-                            checked: Duplicate.enabled
-                            onToggled: function(v) { Duplicate.enabled = v; }
-                        }
-                    }
-
                     Row {
+                        width: parent.width
                         spacing: 10
 
-                        Rectangle {
-                            width: 148
-                            height: 32
-                            radius: Constants.radiusS + 2
-                            color: scanHover.hovered && !Duplicate.busy ? Constants.accentHover : Constants.accent
-                            opacity: Duplicate.enabled && !Duplicate.busy ? 1.0 : 0.5
-                            Txt { anchors.centerIn: parent; text: "开始全盘查重"; font.pixelSize: Constants.fsSmall; font.weight: Font.DemiBold; color: Constants.accentInk }
-                            HoverHandler { id: scanHover; cursorShape: Qt.PointingHandCursor }
-                            MouseArea {
-                                anchors.fill: parent
-                                enabled: Duplicate.enabled && !Duplicate.busy
-                                onClicked: Duplicate.startScan()
-                            }
+                        Txt {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 110
+                            text: Duplicate.enabled ? "已开启" : "未开启"
+                            font.pixelSize: Constants.fsSmall
+                            color: Constants.inkMuted
                         }
 
                         Rectangle {
-                            width: 132
+                            width: 96
                             height: 32
                             radius: Constants.radiusS + 2
-                            color: resultHover.hovered ? Constants.glassFillHover : Constants.glassFill
+                            color: openDupHover.hovered ? Constants.glassFillHover : Constants.glassFill
                             border.width: 1
                             border.color: Constants.line
-                            opacity: 1.0
-                            Txt { anchors.centerIn: parent; text: "查看重复列表 (" + Duplicate.groups.length + ")"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
-                            HoverHandler { id: resultHover; cursorShape: Qt.PointingHandCursor }
-                            MouseArea {
-                                anchors.fill: parent
-                                /* 没有重复组时也允许打开：可能仍有待试听核实或无法分析特征的路径。 */
-                                enabled: true
-                                onClicked: root.duplicateRequested()
-                            }
-                        }
-
-                        Rectangle {
-                            width: 112
-                            height: 32
-                            radius: Constants.radiusS + 2
-                            color: clearHover.hovered ? Constants.glassFillHover : Constants.glassFill
-                            border.width: 1
-                            border.color: Constants.line
-                            opacity: !Duplicate.busy && Duplicate.enabled ? 1.0 : 0.5
-                            Txt { anchors.centerIn: parent; text: "清除查重数据"; font.pixelSize: Constants.fsSmall; color: Constants.inkMuted }
-                            HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-                            MouseArea {
-                                anchors.fill: parent
-                                enabled: !Duplicate.busy && Duplicate.enabled
-                                onClicked: Duplicate.clearFingerprintCache()
-                            }
+                            Txt { anchors.centerIn: parent; text: "打开特征查重"; font.pixelSize: Constants.fsSmall; color: Constants.ink }
+                            HoverHandler { id: openDupHover; cursorShape: Qt.PointingHandCursor }
+                            MouseArea { anchors.fill: parent; onClicked: root.selectTab(6) }
                         }
                     }
                 }
@@ -1382,6 +1103,15 @@ Item {
                         }
                     }
                 }
+            }
+
+            /* ══ 特征查重 ══ */
+            Column {
+                visible: root.currentTab === 6
+                width: pagesColumn.width
+                spacing: 14
+
+                DuplicatePage { width: parent.width }
             }
 
             /* ══ 关于 ══ */
