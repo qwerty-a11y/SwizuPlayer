@@ -2,7 +2,7 @@
 ; 含 MIDI 支持：ISCC installer\SwizuPlayer.iss
 ; 无 MIDI 支持：ISCC /DNoMIDI installer\SwizuPlayer.iss
 
-#define MyAppVersion "0.2"
+#define MyAppVersion "0.2.1"
 #define MyAppPublisher "qwerty-a11y"
 #define MyAppURL "https://github.com/qwerty-a11y/SwizuPlayer"
 #define MyAppExeName "appSwizuPlayer.exe"
@@ -45,8 +45,8 @@ SolidCompression=yes
 WizardStyle=modern
 LicenseFile={#MyProjectDir}\LICENSE
 UninstallDisplayIcon={app}\{#MyAppExeName}
-VersionInfoVersion=0.2.0.0
-VersionInfoProductVersion=0.2
+VersionInfoVersion=0.2.1.0
+VersionInfoProductVersion=0.2.1
 VersionInfoProductName={#MyAppName}
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} {#MyAppVersion} 安装程序（{#MyEdition}）

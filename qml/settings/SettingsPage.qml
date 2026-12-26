@@ -1125,7 +1125,7 @@ Item {
                 PageHeading { title: "关于" }
 
                 SettingsCard {
-                    title: "Swizu Player 0.2"
+                    title: "Swizu Player 0.2.1"
                     icon: "info"
 
                     Row {

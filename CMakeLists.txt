@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(SwizuPlayer VERSION 0.2 LANGUAGES CXX)
+project(SwizuPlayer VERSION 0.2.1 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 
